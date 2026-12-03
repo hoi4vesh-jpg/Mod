@@ -51,7 +51,7 @@ public final class CraftAutomation {
         IDLE, WAITING_FOR_TABLE, PLACE_INPUTS, WAIT_RECIPE_BOOK_FILL, WAIT_RECIPE_BOOK_CLEAR, WAIT_RESULT, WAIT_BATCH_DONE,
         WAIT_FALLBACK_OUTPUT, WAIT_FALLBACK_STORE, CLEANUP,
         SCAN_CHESTS, WAIT_CHEST_OPEN, LOOT_CHEST, WAIT_CHEST_TRANSFER,
-        CLOSE_CHEST, WAIT_CHEST_CLOSE, WAITING_FOR_RESOURCES, WAITING_FOR_OUTPUT_SPACE
+        CLOSE_CHEST, WAIT_CHEST_CLOSE, WAITING_FOR_RESOURCES, WAITING_FOR_RESCAN, WAITING_FOR_OUTPUT_SPACE
     }
 
     private static final int MAX_BATCH_CRAFTS = 64;
@@ -60,7 +60,8 @@ public final class CraftAutomation {
     private static final int RECIPE_BOOK_RESULT_TIMEOUT_TICKS = 200;
     private static final int CONTAINER_RESPONSE_TIMEOUT_TICKS = 200;
     private static final int MAX_RESULT_WAIT_RETRIES = 3;
-    private static final int RESOURCE_RESCAN_INTERVAL_TICKS = 40;
+    private static final int POST_CRAFT_RESCAN_DELAY_TICKS = 20;
+    private static final double RESOURCE_PRELOAD_RATIO = 0.95;
 
     private final RecipeStore store;
     private final Deque<ClickAction> actions = new ArrayDeque<>();
@@ -81,7 +82,6 @@ public final class CraftAutomation {
     private int lastSourceSlot = -1;
     private int timeout;
     private int stableTicks;
-    private int resourceWaitTicks;
     private int resultWaitRetries;
     private int resultWaitTicks;
     private int actionCooldownTicks;
@@ -93,6 +93,9 @@ public final class CraftAutomation {
     private Recipe<?> pendingRecipeBookRecipe;
     private int chestIndex;
     private int chestSlot;
+    private int chestSweepsWithoutProgress;
+    private long chestSweepMovedTotal;
+    private long lastObservedResourceInventoryCount;
     private int tableOpenCooldown;
     private BlockPos lastChestSearchCenter;
     private ItemStack pendingChestStack = ItemStack.EMPTY;
@@ -121,6 +124,9 @@ public final class CraftAutomation {
         autoEffectiveDelayTicks = 0;
         resultWaitTicks = 0;
         actionCooldownTicks = 0;
+        chestSweepsWithoutProgress = 0;
+        chestSweepMovedTotal = 0;
+        lastObservedResourceInventoryCount = 0;
 
         try {
             CraftPlanner.Plan created = buildPlan(client, targetRecipe);
@@ -140,22 +146,15 @@ public final class CraftAutomation {
             active = true;
             status = "План готов: " + created.scheduledCrafts() + " крафтов";
 
-            if (!created.missingResources().isEmpty()) {
-                // Start with the available part of the current step. Do not wait
-                // for every resource needed by the entire chain.
-                setMissing(missingForCurrentStep(client.player));
-                if (canCraftOneCurrentStep(client.player)) {
-                    stage = Stage.WAITING_FOR_TABLE;
-                    status = "Начинаю с доступных ресурсов. Недостающие материалы буду искать по ходу цепочки.";
-                    notify(client.player, status);
-                    client.setScreen(null);
-                } else {
-                    beginChestSearch(client);
-                }
+            // Preload the current step from every available nearby container
+            // before the first crafting batch. The target is 95% of the remaining
+            // step resources, limited by what can actually be moved to inventory.
+            setMissing(missingForCurrentStep(client.player));
+            if (!allResourcesFound()) {
+                beginChestSearch(client);
             } else {
                 stage = Stage.WAITING_FOR_TABLE;
-                notify(client.player, "План готов: " + created.scheduledCrafts()
-                        + " крафтов. Открываю ближайший верстак, когда он будет в пределах досягаемости.");
+                notify(client.player, "Ресурсов для текущего шага уже достаточно. Открываю верстак.");
                 client.setScreen(null);
             }
         } catch (CraftPlanner.PlanningException exception) {
@@ -276,6 +275,11 @@ public final class CraftAutomation {
             return;
         }
 
+        if (stage == Stage.WAITING_FOR_RESCAN) {
+            if (--timeout <= 0) beginChestSearch(client);
+            return;
+        }
+
         if (isChestStage()) {
             tickChestSearch(client);
             return;
@@ -389,19 +393,43 @@ public final class CraftAutomation {
 
     private void tickWaitingForResources(MinecraftClient client) {
         if (canCraftOneCurrentStep(client.player)) {
-            resourceWaitTicks = 0;
             stage = Stage.WAITING_FOR_TABLE;
             status = "Появились ресурсы для следующего крафта. Продолжаю цепочку.";
             notify(client.player, status);
             return;
         }
 
+        long currentResourceCount = countCurrentStepResourcesInInventory(client.player);
+        boolean inventoryChanged = currentResourceCount != lastObservedResourceInventoryCount;
         boolean movedToAnotherArea = hasMovedSinceChestSearch(client.player);
-        if (movedToAnotherArea || ++resourceWaitTicks >= RESOURCE_RESCAN_INTERVAL_TICKS) {
-            resourceWaitTicks = 0;
+        if (inventoryChanged || movedToAnotherArea) {
+                chestSweepsWithoutProgress = 0;
             setMissing(missingForCurrentStep(client.player));
-            beginChestSearch(client);
+            stage = Stage.WAITING_FOR_RESCAN;
+            timeout = POST_CRAFT_RESCAN_DELAY_TICKS;
+            status = movedToAnotherArea
+                    ? "Ты переместился к новым контейнерам. Повторный обход через 1 секунду."
+                    : "Инвентарь изменился. Повторно проверю ресурсы через 1 секунду.";
         }
+    }
+
+    private long countCurrentStepResourcesInInventory(PlayerEntity player) {
+        if (stepIndex >= plan.size()) return 0;
+        long total = 0;
+        RecipeDefinition recipe = plan.get(stepIndex).recipe();
+        for (String key : requirementsPerCraft(recipe).keySet()) {
+            total += countInPlayerInventory(player, stackForRequirement(recipe, key));
+        }
+        return total;
+    }
+
+    private void scheduleResourceRescan(MinecraftClient client) {
+        if (client.player == null) return;
+        setMissing(missingForCurrentStep(client.player));
+        timeout = POST_CRAFT_RESCAN_DELAY_TICKS;
+        stage = Stage.WAITING_FOR_RESCAN;
+        status = "Партия завершена. Через 1 секунду повторно проверю все контейнеры.";
+        notify(client.player, status);
     }
 
     private boolean hasMovedSinceChestSearch(PlayerEntity player) {
@@ -457,6 +485,14 @@ public final class CraftAutomation {
     private void beginChestSearch(MinecraftClient client) {
         if (client.player == null || client.world == null) return;
 
+        setMissing(missingForCurrentStep(client.player));
+        if (allResourcesFound()) {
+            lastObservedResourceInventoryCount = countCurrentStepResourcesInInventory(client.player);
+            stage = Stage.WAITING_FOR_TABLE;
+            status = "В инвентаре уже есть не менее 95% ресурсов текущего шага.";
+            return;
+        }
+
         if (client.player.currentScreenHandler instanceof CraftingScreenHandler
                 || client.player.currentScreenHandler instanceof GenericContainerScreenHandler) {
             client.player.closeHandledScreen();
@@ -468,26 +504,25 @@ public final class CraftAutomation {
         lastChestSearchCenter = client.player.getBlockPos().toImmutable();
         chestIndex = 0;
         chestSlot = 0;
-        resourceWaitTicks = 0;
+        chestSweepMovedTotal = 0;
 
         if (chestCandidates.isEmpty()) {
-            stage = Stage.WAITING_FOR_RESOURCES;
-            status = "Не хватает " + describeMissing() + ". Жду пополнения инвентаря или контейнеров.";
-            notify(client.player, status);
-            return;
-        }
-
-        stage = Stage.SCAN_CHESTS;
-        status = "Ищу " + describeMissing() + " в " + chestCandidates.size() + " контейнерах";
-        notify(client.player, status);
-    }
-
-    private void openNextChest(MinecraftClient client) {
-        if (canCraftOneCurrentStep(client.player) || allResourcesFound()) {
             finishChestSearch(client);
             return;
         }
 
+        stage = Stage.SCAN_CHESTS;
+        status = "Полный обход: собираю до 95% ресурсов в " + chestCandidates.size() + " контейнерах";
+        notify(client.player, status);
+    }
+
+    private void openNextChest(MinecraftClient client) {
+        // Do not stop merely because one craft is possible. Continue until the
+        // 95 percent preload target is reached, or every candidate is visited.
+        if (allResourcesFound()) {
+            finishChestSearch(client);
+            return;
+        }
         while (chestIndex < chestCandidates.size()) {
             BlockPos pos = chestCandidates.get(chestIndex);
             BlockEntity blockEntity = client.world.getBlockEntity(pos);
@@ -555,7 +590,7 @@ public final class CraftAutomation {
             stage = Stage.SCAN_CHESTS;
             return;
         }
-        if (canCraftOneCurrentStep(client.player) || allResourcesFound()) {
+        if (allResourcesFound()) {
             stage = Stage.CLOSE_CHEST;
             return;
         }
@@ -567,6 +602,10 @@ public final class CraftAutomation {
             if (!stack.isEmpty() && slot.inventory != client.player.getInventory()) {
                 MissingRequirement requirement = findMissing(stack);
                 if (requirement != null && requirement.remaining > 0) {
+                    if (!hasInventorySpace(client.player, stack)) {
+                        chestSlot++;
+                        continue;
+                    }
                     pendingChestStack = stack.copy();
                     inventoryCountBefore = countInPlayerInventory(handler, pendingChestStack, client.player);
                     click(client, handler, chestSlot, 0, SlotActionType.QUICK_MOVE);
@@ -591,6 +630,7 @@ public final class CraftAutomation {
         long now = countInPlayerInventory(handler, pendingChestStack, client.player);
         long moved = now - inventoryCountBefore;
         if (moved > 0) {
+            chestSweepMovedTotal += moved;
             MissingRequirement requirement = findMissing(pendingChestStack);
             if (requirement != null) requirement.remaining = Math.max(0, requirement.remaining - moved);
             ItemStack left = handler.getSlot(chestSlot).getStack();
@@ -620,18 +660,40 @@ public final class CraftAutomation {
 
     private void finishChestSearch(MinecraftClient client) {
         if (client.player == null) return;
-        if (canCraftOneCurrentStep(client.player)) {
-            missing.clear();
-            stage = Stage.WAITING_FOR_TABLE;
-            status = "Ресурсы найдены. Открой верстак — продолжаю.";
-            notify(client.player, status);
+
+        if (chestSweepMovedTotal > 0) {
+            chestSweepsWithoutProgress = 0;
         } else {
-            setMissing(missingForCurrentStep(client.player));
-            stage = Stage.WAITING_FOR_RESOURCES;
-            resourceWaitTicks = 0;
-            status = "Пауза: не хватает " + describeMissing() + ". Задача сохранена.";
-            notify(client.player, status + " Автопоиск контейнеров повторится.");
+            chestSweepsWithoutProgress++;
         }
+        lastObservedResourceInventoryCount = countCurrentStepResourcesInInventory(client.player);
+        setMissing(missingForCurrentStep(client.player));
+
+        if (canCraftOneCurrentStep(client.player)) {
+            stage = Stage.WAITING_FOR_TABLE;
+            status = allResourcesFound()
+                    ? "Цель сбора 95% достигнута. Собрано " + chestSweepMovedTotal + " предметов; запускаю крафт."
+                    : "Полный обход завершён. Собрано " + chestSweepMovedTotal
+                    + " предметов; запускаю крафт из доступных ресурсов.";
+            notify(client.player, status);
+            return;
+        }
+
+        if (chestSweepsWithoutProgress < store.getMaxContainerSweeps()) {
+            stage = Stage.WAITING_FOR_RESCAN;
+            timeout = POST_CRAFT_RESCAN_DELAY_TICKS;
+            status = "Обход " + chestSweepsWithoutProgress + "/"
+                    + store.getMaxContainerSweeps() + " завершён без достаточных ресурсов. "
+                    + "Повторная проверка через 1 секунду.";
+            notify(client.player, status);
+            return;
+        }
+
+        stage = Stage.WAITING_FOR_RESOURCES;
+
+        status = "После " + chestSweepsWithoutProgress + " полных обходов новых ресурсов не найдено. "
+                + "Задача сохранена; подойди к другим сундукам или подбери материалы.";
+        notify(client.player, status);
     }
 
     private List<BlockPos> findNearbyContainers(MinecraftClient client, int radius) {
@@ -1056,6 +1118,7 @@ public final class CraftAutomation {
         remainingInStep -= completedBatchCrafts;
         if (remainingInStep <= 0) {
             stepIndex++;
+            chestSweepsWithoutProgress = 0;
             recipeBookDisabledForStep = false;
             if (stepIndex >= plan.size()) {
                 complete(client);
@@ -1064,10 +1127,9 @@ public final class CraftAutomation {
             remainingInStep = plan.get(stepIndex).crafts();
         }
 
-        status = "Партия завершена. Осталось крафтов на шаге: " + remainingInStep;
         currentBatchUsesRecipeBook = false;
         pendingRecipeBookRecipe = null;
-        stage = Stage.PLACE_INPUTS;
+        scheduleResourceRescan(client);
     }
 
     private boolean canCraftOneCurrentStep(PlayerEntity player) {
@@ -1088,8 +1150,10 @@ public final class CraftAutomation {
         for (Map.Entry<String, Long> entry : requirementsPerCraft(recipe).entrySet()) {
             ItemStack template = stackForRequirement(recipe, entry.getKey());
             long available = countInPlayerInventory(player, template);
-            if (available < entry.getValue()) {
-                result.add(new CraftPlanner.MissingResource(template, entry.getValue() - available));
+            long requiredForStep = (long) Math.ceil(
+                    entry.getValue() * (double) remainingInStep * RESOURCE_PRELOAD_RATIO);
+            if (available < requiredForStep) {
+                result.add(new CraftPlanner.MissingResource(template, requiredForStep - available));
             }
         }
         return result;
@@ -1354,7 +1418,7 @@ public final class CraftAutomation {
         actions.clear();
         timeout = 0;
         stableTicks = 0;
-        resourceWaitTicks = 0;
+
         resultWaitRetries = 0;
         resultWaitTicks = 0;
         actionCooldownTicks = 0;
@@ -1365,6 +1429,9 @@ public final class CraftAutomation {
         currentBatchUsesRecipeBook = false;
         pendingRecipeBookRecipe = null;
         lastChestSearchCenter = null;
+        chestSweepsWithoutProgress = 0;
+        chestSweepMovedTotal = 0;
+        lastObservedResourceInventoryCount = 0;
         lastSourceSlot = -1;
         cleanupQueued = false;
         chestCandidates.clear();

@@ -1,52 +1,66 @@
-# Craft Assistant 0.1.0-alpha.11 — Minecraft Java 1.20.0
+# Craft Assistant 0.1.0-alpha.12 — Minecraft Java 1.20.0
 
 Client-side Fabric mod for Minecraft Java 1.20.0. It records server-visible 3×3 crafting recipes and automates crafting through ordinary client/server inventory interactions. The server does not need the mod.
 
-## Alpha.11 changes
+## Alpha.12 changes
 
-- Uses the vanilla Minecraft recipe-book protocol whenever a recorded recipe can be resolved to a server-synchronised crafting recipe. The mod calls `ClientPlayerInteractionManager.clickRecipe(syncId, recipe, true)`, equivalent to shift-clicking the recipe-book entry to fill the grid with the maximum supported ingredients.
-- Stores the recipe's server recipe identifier in each saved entry. Existing alpha.8–alpha.10 recipe files remain readable; old entries attempt to recover their recipe ID by matching their saved 3×3 ingredients and output against the client's synchronised recipe manager.
-- Waits for the server to populate the grid, validates the real recipe against the filled grid, calculates the actual number of crafts in the grid (position-aware for shaped recipes and item-count aggregated for shapeless recipes), then shift-clicks the result slot to move output into inventory.
-- If recipe-book placement exceeds the remaining target quantity, the mod waits until the grid is confirmed empty before switching to exact manual placement; it does not race a cleanup click against a new fill.
-- Recipe-book placement is used only when the maximum available fill will not exceed the requested remaining amount. Smaller exact quantities retain the precise manual fallback rather than silently overcrafting.
-- If the server does not answer the recipe-book fill, the mod records `CA-RECIPEBOOK-FILL`; if it fills ingredients but does not calculate the output, it records `CA-RECIPEBOOK-OUTPUT` and preserves the grid for inspection.
-- Manual placement remains available for server-defined crafting recipes that are not present in the client's recipe manager.
-- Added a configurable-by-Minecraft-controls quick-craft key with default N. In Settings, select a recipe and choose `N: Назначить выбранный рецепт`. Press N in the world or at a crafting table to run a maximum-size batch of that recipe; it uses the normal multi-step planner and resource recovery.
-- The quick-craft key appears in Options → Controls → Craft Assistant and can be rebound to another key.
-- Diagnostics now include the stored recipe ID and whether the current batch used the native recipe-book path.
+- Stop hotkey default changed to NumPad 1 (`GLFW_KEY_KP_1`). It is registered as a normal Minecraft key binding and can be rebound in Options → Controls → Craft Assistant. H is retained as a stop key while a screen is open for backward compatibility.
+- Resource preload now targets 95% of the total ingredients needed for the entire remaining quantity of the active recipe step, not merely enough for a single craft.
+- The container search no longer stops when the inventory contains enough for one craft. It continues until the 95% preload target is reached; if that target cannot be reached, it completes the full accessible nearby container list before starting the batch.
+- During a pass, matching stacks are shift-clicked into inventory until the 95% target is met or inventory space runs out. The rest of the known container list is still visited before the crafting phase begins.
+- After every completed crafting batch, the mod waits 1 second and recalculates the remaining-step resource target before scanning containers again.
+- Added a configurable number of full no-progress sweeps before the automation pauses: 1–20, default 3. A sweep means attempting every nearby loaded chest, barrel and shulker box within configured radius/normal interaction range. Only a sweep that transfers no new matching resources increments the counter.
+- Once the configured number of full sweeps yields no new resources and the current step cannot craft, the task is kept and paused. It resumes after the player moves to another container area or the relevant inventory resource count changes.
+- Prevented futile shift-click attempts when the player's inventory has no available slot/merge capacity for the matching item.
+- Rebuilt the settings form for Minecraft's scaled GUI sizes. Short screens hide the selected-item preview and help/message paragraphs, place fields in a compact non-overlapping layout, and keep the status above the bottom action buttons. Wider/taller screens use a second controls row where needed.
+- Added regression checks for 95% whole-step resource calculations, complete container sweeps, the configured retry count, one-second rechecks, NumPad 1 stop and responsive form layout.
 
-## Quick recipe hotkey
+## Container collection behavior
 
-1. Open the recipe library with G and select the recipe you want to use as a shortcut.
-2. Open Settings and click `N: Назначить выбранный рецепт`.
-3. Press N in the world or while a crafting table is open. The shortcut requests up to one grid-sized batch (up to 64 recipe operations), uses the same resource search and multi-step planning, and pauses for missing materials rather than deleting the task.
-4. Rebind N from Options → Controls → Craft Assistant if another key is more convenient.
+1. At task start, calculate the amount of each ingredient needed for 95% of the remaining crafts in the current recipe step.
+2. Search accessible loaded chests, barrels and shulker boxes in the configured radius (subject to normal block-interaction reach). Finding enough for one craft is not a reason to stop; it continues until the 95% preload target is reached or the candidate list is exhausted.
+3. Transfer matching stacks to inventory while there is still a shortage and inventory capacity is available. Once the 95% target is reached, it can start crafting immediately; if the target is not reached, it completes the entire candidate list. The final amount can exceed the exact target slightly because Shift-click moves legal stacks rather than arbitrary partial amounts.
+4. After the full pass, start crafting if at least one craft can be made from inventory. If not, repeat a complete pass after one second until the configured no-progress sweep count is reached.
+5. After each completed batch, wait one second, recalculate the resource target for the remaining current step, and search again if materials are still missing.
+6. If the no-progress sweep limit is reached, the task is paused, not deleted. Move near another group of containers or collect relevant dropped resources to resume the search.
 
-## Native recipe book versus fallback
+**Important:** The 95% target is based on the ingredients for the current recipe step and the remaining number of crafts in that step. It is not a promise that 95% of a multi-step plan's total materials will fit in the player's 36 inventory slots. If the inventory becomes full, the mod crafts from what it has, then checks again after the next batch.
 
-When a recipe exists in the server-synchronised vanilla recipe manager, Craft Assistant asks the server to fill the crafting grid using Minecraft's own recipe-book placement. This should match the same result as shift-clicking the recipe entry manually and avoids sending one click per ingredient. A recorded recipe that has no matching recipe-book identifier falls back to the mod's exact slot-placement routine.
+## Settings
 
-The recipe-book path uses craft-all only when its maximum fill does not exceed the remaining requested quantity. When the remaining request is smaller than the available maximum, the exact manual route is used to avoid producing extra items.
+| Setting | Range | Default | Meaning |
+|---|---:|---:|---|
+| Container radius | 1–5 | 4 | Search radius around player; normal interaction reach still applies |
+| Container sweeps | 1–20 | 3 | Number of full passes without new items before pausing |
+| Interval | 0–20 ticks | 0 | Manual action-burst interval |
+| Clicks/tick | 1–32 | 8 | Manual burst size; auto mode uses this as upper cap |
+| Auto speed | On/Off | On | Adjusts click burst based on visible server result latency |
 
-## Existing features retained
+## Hotkeys
 
-- Adaptable two-page recipe library and settings interface.
-- Manual interval (0–20 ticks), click burst (1–32) and automatic speed calibration based on visible result latency.
-- Search of nearby chests, barrels and shulker boxes; rescans after movement and periodically while waiting.
-- Progressive crafting from resources currently available for the active recipe step.
-- Cursor recovery, stop hotkey H and diagnostic log at `.minecraft/config/craft-assistant-diagnostics.log`.
+| Key | Action |
+|---|---|
+| G | Open recipe library |
+| R | Record recipe from an open crafting table |
+| N | Run the assigned quick recipe |
+| NumPad 1 | Stop automation |
+| H | Legacy stop key while a screen is open |
 
-## Diagnostics
+Rebind the normal key bindings through Options → Controls → Craft Assistant.
 
-If the server still does not fill the grid or show the result, send `.minecraft/config/craft-assistant-diagnostics.log`. The important new codes are `CA-RECIPEBOOK-FILL` and `CA-RECIPEBOOK-OUTPUT`. The log includes the exact recipe ID, active stage, cursor and grid contents.
+## Regression guard and diagnostics
+
+`tools/regression_guard.py` checks the recipe-book path, exact requested amounts, cursor recovery, 95% resource target calculation, complete container sweeps, no-progress sweep limit, post-batch one-second delay, NumPad 1 stop key and UI layout invariants before Gradle compilation.
+
+Runtime errors are written to `.minecraft/config/craft-assistant-diagnostics.log`. Send this file if the server still rejects transfers or crafting; it includes the active plan step, recipe ID, state, cursor and crafting grid contents.
 
 ## Limitations
 
-- The native recipe-book path requires the recipe to be present in the server-synchronised client recipe manager and usable by the player's recipe book. Recipes that are not synchronised use the manual fallback.
-- Some server plugins implement custom crafting outside Minecraft's recipe manager. A client cannot send a vanilla recipe-book click for a recipe that the server has not registered/synchronised; the manual fallback may be required.
-- Quick craft N runs the selected recipe through the multi-step planner and is intended for a maximum grid-sized batch. It does not add custom server recipes or bypass server cooldowns/anti-cheat.
-- Nearby container search is limited to loaded containers in the configured radius and normal server interaction range. It does not walk to remote containers or bypass protections.
-- Furnace-like crafting outputs are handled as crafting recipes. Automated smelting and fuel management are not included.
+- Container searches operate only on loaded nearby chests, barrels and shulker boxes within the configured search radius and normal interaction range. The mod does not walk to remote containers or bypass protections.
+- The server may reject inventory transfers, impose cooldowns or restrict access to containers. The client cannot force server acceptance.
+- A dropped resource is usable after Minecraft picks it up into the player's inventory.
+- Recipe-book filling requires the recipe to exist in the server-synchronised client recipe manager; custom recipes not synchronised to the client use the recorded manual fallback.
+- Furnace-like outputs are handled as crafting recipes. Automated smelting and fuel management are not included.
 
 ## Install and build
 

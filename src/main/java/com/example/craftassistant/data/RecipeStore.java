@@ -27,6 +27,7 @@ public final class RecipeStore {
     private int clickBurstSize = 8;
     private boolean autoSpeedEnabled = true;
     private String quickRecipeSignature = "";
+    private int maxContainerSweeps = 3;
 
     public void load() {
         recipes.clear();
@@ -38,6 +39,7 @@ public final class RecipeStore {
             clickBurstSize = Math.max(1, Math.min(32, intOr(root, "clickBurstSize", 8)));
             autoSpeedEnabled = boolOr(root, "autoSpeedEnabled", true);
             quickRecipeSignature = stringOr(root, "quickRecipeSignature", "");
+            maxContainerSweeps = Math.max(1, Math.min(20, intOr(root, "maxContainerSweeps", 3)));
             JsonArray array = root.getAsJsonArray("recipes");
             if (array == null) return;
             for (JsonElement element : array) {
@@ -74,12 +76,13 @@ public final class RecipeStore {
         try {
             Files.createDirectories(file.getParent());
             JsonObject root = new JsonObject();
-            root.addProperty("format", 6);
+            root.addProperty("format", 7);
             root.addProperty("chestSearchRadius", chestSearchRadius);
             root.addProperty("actionDelayTicks", actionDelayTicks);
             root.addProperty("clickBurstSize", clickBurstSize);
             root.addProperty("autoSpeedEnabled", autoSpeedEnabled);
             root.addProperty("quickRecipeSignature", quickRecipeSignature);
+            root.addProperty("maxContainerSweeps", maxContainerSweeps);
             JsonArray array = new JsonArray();
             for (RecipeDefinition recipe : recipes) {
                 JsonObject object = new JsonObject();
@@ -125,6 +128,13 @@ public final class RecipeStore {
 
     public void setClickBurstSize(int size) {
         clickBurstSize = Math.max(1, Math.min(32, size));
+        save();
+    }
+
+    public int getMaxContainerSweeps() { return maxContainerSweeps; }
+
+    public void setMaxContainerSweeps(int sweeps) {
+        maxContainerSweeps = Math.max(1, Math.min(20, sweeps));
         save();
     }
 

@@ -2,6 +2,7 @@
 """Static regression guard and deterministic checks for Craft Assistant."""
 from pathlib import Path
 import sys
+import math
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -85,13 +86,36 @@ checks = {
     "cursor recovery does not interrupt a queued placement": (
         "if (actions.isEmpty() && client.player.currentScreenHandler != null" in automation
     ),
-    "partial-resource crafting starts with the available current step": (
+    "task performs 95 percent preload before first craft": (
         "setMissing(missingForCurrentStep(client.player));" in automation
-        and "Начинаю с доступных ресурсов" in automation
+        and "if (!allResourcesFound())" in automation
+        and "beginChestSearch(client);" in automation
     ),
-    "resource wait rescans after movement and on a timer": (
+    "resource wait resumes when inventory changes or player reaches new containers": (
         "hasMovedSinceChestSearch(client.player)" in automation
-        and "RESOURCE_RESCAN_INTERVAL_TICKS = 40" in automation
+        and "currentResourceCount != lastObservedResourceInventoryCount" in automation
+        and "stage = Stage.WAITING_FOR_RESCAN" in automation
+    ),
+    "resource preload targets 95 percent of the remaining current step": (
+        "RESOURCE_PRELOAD_RATIO = 0.95" in automation
+        and "remainingInStep * RESOURCE_PRELOAD_RATIO" in automation
+    ),
+    "container sweeps do not stop after one craft and stop early only at the 95 percent target": (
+        "Do not stop merely because one craft is possible" in automation
+        and "if (allResourcesFound())" in automation
+        and "if (canCraftOneCurrentStep(client.player) || allResourcesFound())" not in automation
+    ),
+    "container sweeps repeat for a configurable count before pausing without cancelling": (
+        "chestSweepsWithoutProgress < store.getMaxContainerSweeps()" in automation
+        and "getMaxContainerSweeps()" in store
+        and "Задача сохранена" in automation
+    ),
+    "every completed batch schedules a one-second container rescan": (
+        "POST_CRAFT_RESCAN_DELAY_TICKS = 20" in automation
+        and "scheduleResourceRescan(client);" in automation
+    ),
+    "preload sweep skips resources when inventory has no capacity": (
+        "if (!hasInventorySpace(client.player, stack))" in automation
     ),
     "container search still supports chests, barrels and shulkers": all(
         token in automation for token in ("ChestBlock", "BarrelBlock", "ShulkerBoxBlock")
@@ -102,11 +126,21 @@ checks = {
         and "GLFW.GLFW_KEY_N" in client
         and "armQuickCraft(client, quickRecipe)" in client
     ),
+    "numeric keypad 1 is the default global stop hotkey": (
+        "GLFW.GLFW_KEY_KP_1" in client
+        and "key == GLFW.GLFW_KEY_KP_1" in client
+    ),
     "recipe library search and adaptive settings UI remain present": (
         "initRecipePage" in screen
         and "rebuildFilter" in screen
-        and "settingsTightWidth = innerWidth < 560" in screen
-        and "settingsTightWidth && panelHeight >= 390" in screen
+        and "settingsCompactHeight = panelHeight < 330" in screen
+        and "settingsFooterY = panelY + panelHeight - 26" in screen
+    ),
+    "settings UI persists the container sweep count and avoids compact-screen overlap": (
+        "sweepsField" in screen
+        and "setMaxContainerSweeps(sweeps)" in screen
+        and "settingsShowMessage = !settingsCompactHeight" in screen
+        and "if (!settingsCompactHeight)" in screen
     ),
     "selected target recipe and recipe output identity remain exact": (
         "selectedRecipe, requestedAmount" in automation
@@ -131,6 +165,15 @@ checks["transfer model handles full, half and uneven counts"] = (
     and planned_clicks(64, 20) == 22
     and planned_clicks(9, 5) == 2
     and planned_clicks(9, 4) == 6
+)
+
+def preload_target(per_craft: int, remaining_crafts: int) -> int:
+    return math.ceil(per_craft * remaining_crafts * 0.95)
+
+checks["95 percent preloading is calculated across the full remaining step"] = (
+    preload_target(9, 100) == 855
+    and preload_target(3, 10) == 29
+    and preload_target(1, 1) == 1
 )
 
 failed = [name for name, ok in checks.items() if not ok]

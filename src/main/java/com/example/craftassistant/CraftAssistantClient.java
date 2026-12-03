@@ -40,7 +40,7 @@ public final class CraftAssistantClient implements ClientModInitializer {
                 "key.craft_assistant.open", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_G,
                 "category.craft_assistant"));
         stopBinding = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-                "key.craft_assistant.stop", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_H,
+                "key.craft_assistant.stop", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_KP_1,
                 "category.craft_assistant"));
         quickCraftBinding = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.craft_assistant.quick_craft", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_N,
@@ -70,6 +70,14 @@ public final class CraftAssistantClient implements ClientModInitializer {
         });
 
         ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
+            ScreenKeyboardEvents.beforeKeyPress(screen).register((currentScreen, key, scancode, modifiers) -> {
+                if (key == GLFW.GLFW_KEY_KP_1 || key == GLFW.GLFW_KEY_H) {
+                    AUTOMATION.stop(client);
+                } else if (key == GLFW.GLFW_KEY_R && currentScreen instanceof CraftingScreen) {
+                    recordCurrentRecipe(client);
+                }
+            });
+
             if (!(screen instanceof CraftingScreen)) return;
 
             int buttonX = Math.max(4, scaledWidth - 142);
@@ -80,13 +88,6 @@ public final class CraftAssistantClient implements ClientModInitializer {
                     Text.literal("Craft Assistant [G]"), button -> client.setScreen(new CraftAssistantScreen()))
                     .dimensions(buttonX, 32, 138, 20).build());
 
-            ScreenKeyboardEvents.beforeKeyPress(screen).register((currentScreen, key, scancode, modifiers) -> {
-                if (key == GLFW.GLFW_KEY_R) {
-                    recordCurrentRecipe(client);
-                } else if (key == GLFW.GLFW_KEY_H) {
-                    AUTOMATION.stop(client);
-                }
-            });
         });
     }
 

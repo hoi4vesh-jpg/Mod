@@ -1,7 +1,7 @@
 {
   "key.craft_assistant.open": "Открыть Craft Assistant",
   "key.craft_assistant.record": "Записать рецепт из верстака",
-  "key.craft_assistant.stop": "Остановить Craft Assistant",
+  "key.craft_assistant.stop": "Остановить автокрафт (NumPad 1)",
   "key.craft_assistant.quick_craft": "Быстрый крафт назначенного рецепта",
   "category.craft_assistant": "Craft Assistant"
 }
