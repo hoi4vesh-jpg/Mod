@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.20 — 2026-12-03
+- Always request native maximum recipe-book fill (Shift+LMB), accept the verified physical batch even above the outstanding target, and replan from live inventory after collecting it. The target is a minimum, not a strict cap. Local fallback remains exact and conservative.
+- Persistent resource source selector: nearby containers or held pickaxe storage; inventory remains first in both modes.
+- Pickaxe mode uses normal sneak and main-hand item interaction, then waits for a verified generic container. Learn the actual server storage title/row count once via a button in the manually opened storage. Unknown menus are never clicked.
+- Reuse the existing resource transfer loop for matching materials only; no automatic chest fallback in pickaxe mode. Stop on unknown interface or opening timeout. Real server validation required.
+
 ## 0.1.0-alpha.19 — 2026-12-03
 - Prioritize crafting the selected output from available inventory before planning missing intermediate items. Replan against actual inventory after every completed batch or container sweep.
 - Collect up to the full outstanding requirement, not 95%; traverse nearby containers until the demand is satisfied or the list is exhausted.

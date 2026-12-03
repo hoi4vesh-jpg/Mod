@@ -18,6 +18,9 @@ import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.item.ItemStack;
+import net.minecraft.item.PickaxeItem;
+import net.minecraft.client.gui.screen.ingame.GenericContainerScreen;
+import com.example.craftassistant.data.ResourceSource;
 import net.minecraft.screen.CraftingScreenHandler;
 import net.minecraft.text.Text;
 import org.lwjgl.glfw.GLFW;
@@ -99,6 +102,25 @@ public final class CraftAssistantClient implements ClientModInitializer {
                     recordCurrentRecipe(client);
                 }
             });
+
+            // Explicitly learn the server's real storage once. No assumptions
+            // about a plugin's arbitrary menu names or upgrade buttons.
+            if (screen instanceof GenericContainerScreen container
+                    && client.player != null && client.player.getMainHandStack().getItem() instanceof PickaxeItem
+                    && STORE.getResourceSource() == ResourceSource.PICKAXE
+                    && !AUTOMATION.isActive() && !QUICK_AUTOMATION.isActive()) {
+                Screens.getButtons(screen).add(ButtonWidget.builder(
+                        Text.literal("Запомнить хранилище кирки"), button -> {
+                            if (client.currentScreen != container || client.player == null
+                                    || !(client.player.getMainHandStack().getItem() instanceof PickaxeItem)
+                                    || AUTOMATION.isActive() || QUICK_AUTOMATION.isActive()) return;
+                            STORE.learnPickaxeStorage(container.getTitle().getString(),
+                                    container.getScreenHandler().getRows());
+                            button.setMessage(Text.literal("Хранилище запомнено"));
+                            client.player.sendMessage(Text.literal("[Craft Assistant] Запомнено меню кирки: "
+                                    + container.getTitle().getString()), false);
+                        }).dimensions(Math.max(4, scaledWidth - 176), 4, 172, 20).build());
+            }
 
             if (!(screen instanceof CraftingScreen)) return;
 

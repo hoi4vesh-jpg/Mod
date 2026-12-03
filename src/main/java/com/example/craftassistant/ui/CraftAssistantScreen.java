@@ -2,6 +2,7 @@ package com.example.craftassistant.ui;
 
 import com.example.craftassistant.CraftAssistantClient;
 import com.example.craftassistant.data.RecipeDefinition;
+import com.example.craftassistant.data.ResourceSource;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
@@ -74,6 +75,7 @@ public final class CraftAssistantScreen extends Screen {
     private ButtonWidget startButton;
     private ButtonWidget stopButton;
     private ButtonWidget autoSpeedButton;
+    private ButtonWidget resourceSourceButton;
     private ButtonWidget quickBindButton;
 
     private String message = "Запиши рецепт в обычном верстаке клавишей R.";
@@ -355,7 +357,20 @@ public final class CraftAssistantScreen extends Screen {
         boolean sideBySide = innerWidth >= 320;
         settingsAutoY = settingsCompactHeight ? panelY + 165
                 : settingsNarrow ? panelY + 228 : panelY + 188;
-        int autoWidth = sideBySide ? Math.min(190, innerWidth / 2 - 4) : innerWidth;
+        int sourceWidth = Math.max(1, (innerWidth - 8) / (sideBySide ? 3 : 2));
+        int autoWidth = sourceWidth;
+        resourceSourceButton = addDrawableChild(ButtonWidget.builder(
+                uiText(resourceSourceButtonText()), button -> {
+                    if (CraftAssistantClient.AUTOMATION.isActive() || CraftAssistantClient.QUICK_AUTOMATION.isActive()) {
+                        setMessage("Сначала останови текущую автоматизацию.", 0xFFFFCC66);
+                        return;
+                    }
+                    CraftAssistantClient.STORE.toggleResourceSource();
+                    button.setMessage(uiText(resourceSourceButtonText()));
+                    setMessage(CraftAssistantClient.STORE.getResourceSource() == ResourceSource.PICKAXE
+                            ? "Держи кирку в руке. Один раз открой её хранилище и запомни меню."
+                            : "Ресурсы: ближайшие сундуки, бочки и шалкеры.", 0xFF79D7A5);
+                }).dimensions(innerX + autoWidth + 4, settingsAutoY, sourceWidth, 20).build());
         autoSpeedButton = addDrawableChild(ButtonWidget.builder(
                 uiText(autoSpeedButtonText()), button -> {
                     boolean enabled = !CraftAssistantClient.STORE.isAutoSpeedEnabled();
@@ -367,8 +382,8 @@ public final class CraftAssistantScreen extends Screen {
                 }).dimensions(innerX, settingsAutoY, autoWidth, 20).build());
 
         int quickY = sideBySide ? settingsAutoY : settingsAutoY + 22;
-        int quickX = sideBySide ? innerX + autoWidth + 6 : innerX;
-        int quickWidth = sideBySide ? innerWidth - autoWidth - 6 : innerWidth;
+        int quickX = sideBySide ? innerX + autoWidth + sourceWidth + 8 : innerX;
+        int quickWidth = sideBySide ? innerWidth - autoWidth - sourceWidth - 8 : innerWidth;
         quickBindButton = addDrawableChild(ButtonWidget.builder(
                 Text.literal(quickBindButtonText()), button -> {
                     RecipeDefinition selectedForQuick = CraftAssistantClient.STORE.get(selectedIndex);
@@ -404,6 +419,11 @@ public final class CraftAssistantScreen extends Screen {
                 .dimensions(innerX + (buttonWidth + buttonGap) * 3, settingsFooterY, buttonWidth, 20).build());
 
         updateActionButtons();
+    }
+
+    private static String resourceSourceButtonText() {
+        return CraftAssistantClient.STORE.getResourceSource() == ResourceSource.PICKAXE
+                ? "Ресурсы: кирка" : "Ресурсы: сундуки";
     }
 
     private static String autoSpeedButtonText() {
@@ -813,6 +833,7 @@ public final class CraftAssistantScreen extends Screen {
         drawThemedButton(context, startButton, mouseX, mouseY, 0xFF20786D, 0xFF2A9A88, 0xFF58BDA6);
         drawThemedButton(context, stopButton, mouseX, mouseY, 0xFF713B45, 0xFF9B4A55, 0xFFC36D73);
         drawThemedButton(context, autoSpeedButton, mouseX, mouseY, 0xFF344A62, 0xFF456684, 0xFF5D87A5);
+        drawThemedButton(context, resourceSourceButton, mouseX, mouseY, 0xFF31566C, 0xFF427A8D, 0xFF69A7B7);
         drawThemedButton(context, quickBindButton, mouseX, mouseY, 0xFF31566C, 0xFF427A8D, 0xFF69A7B7);
         drawThemedButton(context, quickPlaceButton, mouseX, mouseY, 0xFF31566C, 0xFF427A8D, 0xFF69A7B7);
         drawThemedButton(context, quickAssignButton, mouseX, mouseY, 0xFF31566C, 0xFF427A8D, 0xFF69A7B7);

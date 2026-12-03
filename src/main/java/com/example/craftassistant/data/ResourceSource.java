@@ -1,0 +1,20 @@
+package com.example.craftassistant.data;
+
+/** Persisted resource source, with conservative migration for older configs. */
+public enum ResourceSource {
+    CONTAINERS, PICKAXE;
+
+    public static ResourceSource parse(String value) {
+        return "PICKAXE".equals(value) ? PICKAXE : CONTAINERS;
+    }
+
+    public ResourceSource next() {
+        return this == CONTAINERS ? PICKAXE : CONTAINERS;
+    }
+
+    /** Exact, explicitly learned title and row count; do not guess at server menus. */
+    public static boolean matchesStorage(String expected, int expectedRows, String actual, int actualRows) {
+        return expected != null && !expected.isBlank() && expected.equals(actual)
+                && expectedRows >= 1 && expectedRows <= 6 && expectedRows == actualRows;
+    }
+}

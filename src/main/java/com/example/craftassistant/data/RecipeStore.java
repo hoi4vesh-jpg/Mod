@@ -29,6 +29,9 @@ public final class RecipeStore {
     private boolean autoSpeedEnabled = true;
     private String quickRecipeSignature = "";
     private int maxContainerSweeps = 3;
+    private ResourceSource resourceSource = ResourceSource.CONTAINERS;
+    private String pickaxeStorageTitle = "";
+    private int pickaxeStorageRows;
 
     public void load() {
         recipes.clear();
@@ -41,6 +44,9 @@ public final class RecipeStore {
             autoSpeedEnabled = boolOr(root, "autoSpeedEnabled", true);
             quickRecipeSignature = stringOr(root, "quickRecipeSignature", "");
             maxContainerSweeps = Math.max(1, Math.min(20, intOr(root, "maxContainerSweeps", 3)));
+            resourceSource = ResourceSource.parse(stringOr(root, "resourceSource", "CONTAINERS"));
+            pickaxeStorageTitle = stringOr(root, "pickaxeStorageTitle", "");
+            pickaxeStorageRows = Math.max(0, Math.min(6, intOr(root, "pickaxeStorageRows", 0)));
             JsonArray array = root.getAsJsonArray("recipes");
             if (array == null) return;
             for (JsonElement element : array) {
@@ -77,7 +83,10 @@ public final class RecipeStore {
         try {
             Files.createDirectories(file.getParent());
             JsonObject root = new JsonObject();
-            root.addProperty("format", 7);
+            root.addProperty("format", 8);
+            root.addProperty("resourceSource", resourceSource.name());
+            root.addProperty("pickaxeStorageTitle", pickaxeStorageTitle);
+            root.addProperty("pickaxeStorageRows", pickaxeStorageRows);
             root.addProperty("chestSearchRadius", chestSearchRadius);
             root.addProperty("actionDelayTicks", actionDelayTicks);
             root.addProperty("clickBurstSize", clickBurstSize);
@@ -107,6 +116,29 @@ public final class RecipeStore {
         } catch (IOException exception) {
             System.err.println("[Craft Assistant] Could not save recipes: " + exception.getMessage());
         }
+    }
+
+    public ResourceSource getResourceSource() { return resourceSource; }
+
+    public void toggleResourceSource() {
+        resourceSource = resourceSource.next();
+        save();
+    }
+
+    public boolean hasPickaxeStorage() {
+        return ResourceSource.matchesStorage(pickaxeStorageTitle, pickaxeStorageRows,
+                pickaxeStorageTitle, pickaxeStorageRows);
+    }
+
+    public boolean matchesPickaxeStorage(String title, int rows) {
+        return ResourceSource.matchesStorage(pickaxeStorageTitle, pickaxeStorageRows, title, rows);
+    }
+
+    public void learnPickaxeStorage(String title, int rows) {
+        if (title == null || title.isBlank() || rows < 1 || rows > 6) return;
+        pickaxeStorageTitle = title;
+        pickaxeStorageRows = rows;
+        save();
     }
 
     public int getChestSearchRadius() { return chestSearchRadius; }

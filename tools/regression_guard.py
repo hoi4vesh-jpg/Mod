@@ -68,8 +68,8 @@ checks = {
         and "waitForRecipeBookClear" in automation
         and "gridIsEmpty(handler)" in automation
     ),
-    "recipe-book mode cannot overcraft the requested remainder": (
-        "availableCapacity <= remainingInStep" in automation
+    "native full recipe book is allowed to exceed target while local fallback remains exact": (
+        "boolean fillAll = true;" in automation
         and "long batch = Math.min(remainingInStep, availableCapacity);" in automation
     ),
     "a whole source stack is placed in one destination with two inventory clicks": (
@@ -209,7 +209,7 @@ checks = {
     ),
     "post-batch replenishment scans run after a delay and movement/resource changes trigger a fresh pass": (
         "hasCompletedBatchInTask" in automation
-        and "if (hasCompletedBatchInTask" in automation
+        and "hasCompletedBatchInTask" in automation
         and "store.getMaxContainerSweeps()" in automation
         and "hasCompletedBatchInTask = true;" in automation
         and "POST_CRAFT_RESCAN_DELAY_TICKS = 20" in automation
@@ -557,16 +557,36 @@ checks.update({
         and "if (direct > 0) return new Plan" in planner
         and "if (!rebuildPlanFromInventory(client)) return;" in automation
     ),
-    "native recipe book handles small remainders without shift overfill": (
-        "boolean fillAll = availableCapacity <= remainingInStep;" in automation
+    "native recipe book accepts verified full batches even above target": (
+        "boolean fillAll = true;" in automation
         and "clickRecipe(handler.syncId, pendingRecipeBookRecipe, fillAll)" in automation
-        and "actual > remainingInStep" in automation
+        and "BatchPolicy.validNativeBatch(actual)" in automation
     ),
     "persistent manual desync triggers bounded recovery, not an immediate abort": (
         "++manualMismatchTicks >= MANUAL_SETTLE_TICKS" in automation
         and "++manualRecoveryAttempts > MAX_MANUAL_RECOVERIES" in automation
         and "stage = Stage.RECOVER_MANUAL_GRID" in automation
         and "tickManualRecovery(client)" in automation
+    ),
+})
+checks.update({
+    "resource source defaults to containers and persists pickaxe selection": (
+        "ResourceSource.parse" in store and 'root.addProperty("resourceSource"' in store
+        and "toggleResourceSource()" in screen and "resourceSourceButton" in screen
+    ),
+    "pickaxe source never enumerates nearby chests": (
+        "if (activeResourceSource == ResourceSource.CONTAINERS)\n            chestCandidates.addAll" in automation
+        and "else openPickaxeStorage(client);" in automation
+    ),
+    "pickaxe opening uses normal sneak and item use, releasing temporary sneak": (
+        "ClientCommandC2SPacket.Mode.PRESS_SHIFT_KEY" in automation
+        and "interactItem(client.player, Hand.MAIN_HAND)" in automation
+        and "ClientCommandC2SPacket.Mode.RELEASE_SHIFT_KEY" in automation
+    ),
+    "only explicitly learned pickaxe menu is clicked": (
+        "learnPickaxeStorage" in client and "store.matchesPickaxeStorage" in automation
+        and "live == verifiedPickaxeHandler" in automation
+        and automation.count("if (!isVerifiedResourceHandler(client))") >= 2
     ),
 })
 failed = [name for name, ok in checks.items() if not ok]

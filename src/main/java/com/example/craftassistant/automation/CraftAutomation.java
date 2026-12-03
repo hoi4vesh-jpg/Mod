@@ -2,6 +2,7 @@ package com.example.craftassistant.automation;
 
 import com.example.craftassistant.data.RecipeDefinition;
 import com.example.craftassistant.data.RecipeStore;
+import com.example.craftassistant.data.ResourceSource;
 import com.example.craftassistant.data.RecipeBookBridge;
 import com.example.craftassistant.data.SavedRecipeGrid;
 import com.example.craftassistant.diagnostics.DiagnosticTrace;
@@ -16,6 +17,9 @@ import net.minecraft.client.gui.screen.ingame.CraftingScreen;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.inventory.Inventory;
 import net.minecraft.item.ItemStack;
+import net.minecraft.item.PickaxeItem;
+import net.minecraft.client.gui.screen.ingame.GenericContainerScreen;
+import net.minecraft.network.packet.c2s.play.ClientCommandC2SPacket;
 import net.minecraft.screen.CraftingScreenHandler;
 import net.minecraft.recipe.Recipe;
 import net.minecraft.screen.GenericContainerScreenHandler;
@@ -112,6 +116,9 @@ public final class CraftAutomation {
     private int tableOpenCooldown;
     private BlockPos lastChestSearchCenter;
     private ItemStack pendingChestStack = ItemStack.EMPTY;
+    private ResourceSource activeResourceSource = ResourceSource.CONTAINERS;
+    private ScreenHandler verifiedPickaxeHandler;
+    private int pickaxeTransferSettleTicks;
 
     private Stage stage = Stage.IDLE;
     private String status = "Ожидание";
@@ -785,8 +792,11 @@ public final class CraftAutomation {
         }
         client.setScreen(null);
 
+        activeResourceSource = store.getResourceSource();
+        verifiedPickaxeHandler = null;
         chestCandidates.clear();
-        chestCandidates.addAll(findNearbyContainers(client, store.getChestSearchRadius()));
+        if (activeResourceSource == ResourceSource.CONTAINERS)
+            chestCandidates.addAll(findNearbyContainers(client, store.getChestSearchRadius()));
         lastChestSearchCenter = client.player.getBlockPos().toImmutable();
         chestIndex = 0;
         chestSlot = 0;
@@ -796,6 +806,12 @@ public final class CraftAutomation {
         containerPassReachedTarget = false;
         containerPassContainersVisited = 0;
 
+        if (activeResourceSource == ResourceSource.PICKAXE) {
+            stage = Stage.SCAN_CHESTS;
+            status = "Открываю хранилище кирки для сбора ресурсов.";
+            notify(client.player, status);
+            return;
+        }
         if (chestCandidates.isEmpty()) {
             finishChestSearch(client);
             return;
@@ -812,6 +828,11 @@ public final class CraftAutomation {
         if (allResourcesFound()) {
             containerPassReachedTarget = true;
             finishChestSearch(client);
+            return;
+        }
+        if (activeResourceSource == ResourceSource.PICKAXE) {
+            if (chestIndex > 0) finishChestSearch(client);
+            else openPickaxeStorage(client);
             return;
         }
         while (chestIndex < chestCandidates.size()) {
@@ -837,11 +858,68 @@ public final class CraftAutomation {
         finishChestSearch(client);
     }
 
+    private void openPickaxeStorage(MinecraftClient client) {
+        if (!store.hasPickaxeStorage()) {
+            fail(client, "CA-PICKAXE-LEARN: открой хранилище кирки вручную (Shift+ПКМ) и нажми «Запомнить хранилище кирки».");
+            return;
+        }
+        if (!(client.player.getMainHandStack().getItem() instanceof PickaxeItem)) {
+            fail(client, "CA-PICKAXE-HAND: возьми кирку в основную руку и запусти задачу снова.");
+            return;
+        }
+        if (client.currentScreen != null || client.player.currentScreenHandler != client.player.playerScreenHandler) {
+            fail(client, "CA-PICKAXE-SCREEN: закрой открытое меню перед открытием хранилища.");
+            return;
+        }
+        // Equivalent to sneak + use item in the main hand; no custom packets.
+        boolean alreadySneaking = client.player.isSneaking();
+        if (!alreadySneaking) {
+            client.player.networkHandler.sendPacket(new ClientCommandC2SPacket(
+                    client.player, ClientCommandC2SPacket.Mode.PRESS_SHIFT_KEY));
+        }
+        try {
+            client.interactionManager.interactItem(client.player, Hand.MAIN_HAND);
+        } finally {
+            if (!alreadySneaking) {
+                client.player.networkHandler.sendPacket(new ClientCommandC2SPacket(
+                        client.player, ClientCommandC2SPacket.Mode.RELEASE_SHIFT_KEY));
+            }
+        }
+        containerPassContainersVisited++;
+        timeout = CONTAINER_RESPONSE_TIMEOUT_TICKS;
+        stage = Stage.WAIT_CHEST_OPEN;
+        status = "Ожидаю меню хранилища кирки.";
+    }
+
+    private boolean isVerifiedResourceHandler(MinecraftClient client) {
+        if (client.player == null) return false;
+        ScreenHandler live = client.player.currentScreenHandler;
+        if (activeResourceSource == ResourceSource.CONTAINERS) return isContainerHandler(live);
+        return live == verifiedPickaxeHandler
+                && live instanceof GenericContainerScreenHandler generic
+                && client.currentScreen instanceof GenericContainerScreen screen
+                && store.matchesPickaxeStorage(screen.getTitle().getString(), generic.getRows());
+    }
+
     private void tickChestSearch(MinecraftClient client) {
         switch (stage) {
             case SCAN_CHESTS -> openNextChest(client);
             case WAIT_CHEST_OPEN -> {
-                if (isContainerHandler(client.player.currentScreenHandler)) {
+                if (activeResourceSource == ResourceSource.PICKAXE) {
+                    if (client.player.currentScreenHandler instanceof GenericContainerScreenHandler generic
+                            && client.currentScreen instanceof GenericContainerScreen screen) {
+                        if (!store.matchesPickaxeStorage(screen.getTitle().getString(), generic.getRows())) {
+                            fail(client, "CA-PICKAXE-MENU: открыто неизвестное меню «" + screen.getTitle().getString()
+                                    + "» (" + generic.getRows() + " рядов). Ни одного клика не отправлено.");
+                            return;
+                        }
+                        verifiedPickaxeHandler = generic;
+                    } else if (client.currentScreen != null) {
+                        fail(client, "CA-PICKAXE-MENU: открыто неподдерживаемое меню. Ни одного клика не отправлено.");
+                        return;
+                    }
+                }
+                if (isVerifiedResourceHandler(client)) {
                     ScreenHandler handler = client.player.currentScreenHandler;
                     if (!handler.getCursorStack().isEmpty()) {
                         if (tryReturnCursorToInventory(client, handler, lastSourceSlot)) {
@@ -855,6 +933,10 @@ public final class CraftAutomation {
                     stage = Stage.LOOT_CHEST;
                     status = "Проверяю контейнер " + (chestIndex + 1) + "/" + chestCandidates.size();
                 } else if (--timeout <= 0) {
+                    if (activeResourceSource == ResourceSource.PICKAXE) {
+                        fail(client, "CA-PICKAXE-OPEN: сервер не открыл хранилище после Shift+ПКМ.");
+                        return;
+                    }
                     chestIndex++;
                     stage = Stage.SCAN_CHESTS;
                 }
@@ -877,7 +959,11 @@ public final class CraftAutomation {
     }
 
     private void lootCurrentChest(MinecraftClient client) {
-        if (!isContainerHandler(client.player.currentScreenHandler)) {
+        if (!isVerifiedResourceHandler(client)) {
+            if (activeResourceSource == ResourceSource.PICKAXE) {
+                fail(client, "CA-PICKAXE-MENU: хранилище изменилось или закрыто во время сбора.");
+                return;
+            }
             chestIndex++;
             stage = Stage.SCAN_CHESTS;
             return;
@@ -904,6 +990,7 @@ public final class CraftAutomation {
                     inventoryCountBefore = countInPlayerInventory(handler, pendingChestStack, client.player);
                     click(client, handler, chestSlot, 0, SlotActionType.QUICK_MOVE);
                     timeout = CONTAINER_RESPONSE_TIMEOUT_TICKS;
+                    pickaxeTransferSettleTicks = activeResourceSource == ResourceSource.PICKAXE ? 5 : 0;
                     stage = Stage.WAIT_CHEST_TRANSFER;
                     status = "Забираю " + stack.getName().getString();
                     return;
@@ -915,12 +1002,17 @@ public final class CraftAutomation {
     }
 
     private void waitForChestTransfer(MinecraftClient client) {
-        if (!isContainerHandler(client.player.currentScreenHandler)) {
+        if (!isVerifiedResourceHandler(client)) {
+            if (activeResourceSource == ResourceSource.PICKAXE) {
+                fail(client, "CA-PICKAXE-MENU: хранилище изменилось при переносе.");
+                return;
+            }
             chestIndex++;
             stage = Stage.SCAN_CHESTS;
             return;
         }
 
+        if (pickaxeTransferSettleTicks > 0 && --pickaxeTransferSettleTicks > 0) return;
         ScreenHandler handler = client.player.currentScreenHandler;
         long now = countInPlayerInventory(handler, pendingChestStack, client.player);
         long moved = now - inventoryCountBefore;
@@ -946,7 +1038,7 @@ public final class CraftAutomation {
     }
 
     private void closeCurrentChest(MinecraftClient client) {
-        if (isContainerHandler(client.player.currentScreenHandler)) {
+        if (isVerifiedResourceHandler(client)) {
             client.player.closeHandledScreen();
         }
         timeout = 20;
@@ -1050,7 +1142,7 @@ public final class CraftAutomation {
 
         // Before the first successful batch, stop after this one complete pass.
         // After a batch, the configurable retry count controls extra searches.
-        if (hasCompletedBatchInTask
+        if (activeResourceSource == ResourceSource.CONTAINERS && hasCompletedBatchInTask
                 && chestSweepsWithoutProgress < store.getMaxContainerSweeps()) {
             stage = Stage.WAITING_FOR_RESCAN;
             timeout = POST_CRAFT_RESCAN_DELAY_TICKS;
@@ -1066,6 +1158,10 @@ public final class CraftAutomation {
                 ? "Первый обход завершён. Для одного полного крафта пока не хватает ингредиентов. "
                     + "Ресурсы сохранены; подойди к другой группе сундуков."
                 : "Обход завершён: подходящих ресурсов не найдено. Задача сохранена; подойди к другим сундукам.";
+        if (activeResourceSource == ResourceSource.PICKAXE) {
+            status = "В хранилище кирки недостаточно ресурсов или сервер не поддерживает перенос Shift+ЛКМ. Задача сохранена.";
+            writeDiagnostic(client, "CA-PICKAXE-RESOURCES", status);
+        }
         notify(client.player, status);
     }
 
@@ -1127,8 +1223,8 @@ public final class CraftAutomation {
             return;
         }
 
-        // Prefer native recipe-book placement for both full and small batches.
-        // Shift-fill only if the expected capacity fits the outstanding task.
+        // Bulk crafting: the requested target is a minimum. A verified native
+        // full grid is preferred even if its output exceeds the remainder.
         if (!recipeBookDisabledForStep) {
             Optional<Recipe<?>> serverRecipe = RecipeBookBridge.resolve(
                     client, handler, recipe, store);
@@ -1140,11 +1236,10 @@ public final class CraftAutomation {
                 currentBatchUsesRecipeBook = true;
                 recipeBookWaitTicks = 0;
                 timeout = RECIPE_BOOK_FILL_TIMEOUT_TICKS;
-                // Ordinary click fills a single recipe if the maximum fill could exceed the task.
-                boolean fillAll = availableCapacity <= remainingInStep;
+                boolean fillAll = true;
                 client.interactionManager.clickRecipe(handler.syncId, pendingRecipeBookRecipe, fillAll);
                 stage = Stage.WAIT_RECIPE_BOOK_FILL;
-                status = (fillAll ? "Запрашиваю максимальное заполнение" : "Запрашиваю один крафт") + " через книгу рецептов: "
+                status = "Запрашиваю максимальное заполнение через книгу рецептов: "
                         + pendingRecipeBookRecipe.getId() + ".";
                 return;
             }
@@ -1362,20 +1457,19 @@ public final class CraftAutomation {
                 && RecipeBookBridge.gridMatchesInputs(pendingRecipeBookRecipe, client, handler)) {
             long filledCrafts = RecipeBookBridge.craftsAvailableInGrid(
                     pendingRecipeBookRecipe, recipe, handler, currentGridStart);
-            if (filledCrafts > remainingInStep) {
-                // A server recipe can accept tagged variants that the local
-                // inventory estimate did not count. Never craft an overfilled
-                // grid: return its ingredients and use exact manual placement.
+            if (filledCrafts > MAX_BATCH_CRAFTS) {
+                // The physical grid limit is still enforced. Exceeding only
+                // the requested remainder is allowed for mass crafting.
                 recipeBookDisabledForStep = true;
                 currentBatchUsesRecipeBook = false;
                 pendingRecipeBookRecipe = null;
                 queueGridCleanup(handler);
                 recipeBookWaitTicks = 0;
                 stage = Stage.WAIT_RECIPE_BOOK_CLEAR;
-                status = "Книга рецептов заполнила больше нужного. Возвращаю ингредиенты перед точной раскладкой.";
+                status = "Книга рецептов сообщила невозможный размер партии. Возвращаю ингредиенты.";
                 return;
             }
-            if (filledCrafts > 0) {
+            if (BatchPolicy.validNativeBatch(filledCrafts)) {
                 currentBatchCrafts = filledCrafts;
                 resultWaitTicks = 0;
                 resultWaitRetries = 0;
@@ -1492,7 +1586,7 @@ public final class CraftAutomation {
             if (currentBatchUsesRecipeBook) {
                 long actual = RecipeBookBridge.gridMatchesInputs(pendingRecipeBookRecipe, client, handler)
                         ? RecipeBookBridge.craftsAvailableInGrid(pendingRecipeBookRecipe, recipe, handler, currentGridStart) : 0;
-                if (actual < 1 || actual > remainingInStep) {
+                if (!BatchPolicy.validNativeBatch(actual)) {
                     recipeBookDisabledForStep = true;
                     currentBatchUsesRecipeBook = false;
                     pendingRecipeBookRecipe = null;
@@ -2071,6 +2165,9 @@ public final class CraftAutomation {
         lastSourceSlot = -1;
         cleanupQueued = false;
         chestCandidates.clear();
+        verifiedPickaxeHandler = null;
+        activeResourceSource = ResourceSource.CONTAINERS;
+        pickaxeTransferSettleTicks = 0;
         missing.clear();
         status = newStatus;
         if (clearPlan) {

@@ -4,6 +4,7 @@
 - Minecraft Java Edition **1.20 exactly**, Fabric Loader 0.14.21, Fabric API 0.83.0+1.20, Yarn 1.20+build.1, Java 17 and Gradle 8.6. Do not silently upgrade these.
 - Client-only mod; the server must not need a mod. Server-provided result and inventory synchronization are authoritative.
 - Do not require the user to edit Java or build locally. Deliver an installable JAR via Actions or Releases.
+- The owner permits mass crafting beyond the requested minimum via native full recipe-book batches. Validate the real grid and result; local fallback remains exact. Resource source is explicitly selected; never click an unrecognized pickaxe GUI or fall back to nearby containers silently.
 - Preserve saved recipes, UI/hotkeys (G, R, N, NumPad 1), separate quick/main automation, inventory-first behavior, container traversal including empty shulkers, exact local 3x3 patterns and vanilla clickRecipe fallback.
 - Do not introduce server-side hooks, unapproved network telemetry, or item dropping. Respect server rules.
 
