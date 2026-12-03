@@ -4,8 +4,10 @@ import com.example.craftassistant.data.RecipeDefinition;
 import com.example.craftassistant.data.RecipeStore;
 import net.minecraft.block.BarrelBlock;
 import net.minecraft.block.ChestBlock;
+import net.minecraft.block.CraftingTableBlock;
 import net.minecraft.block.ShulkerBoxBlock;
 import net.minecraft.block.entity.BlockEntity;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.ingame.CraftingScreen;
 import net.minecraft.client.gui.screen.ingame.GenericContainerScreen;
@@ -31,6 +33,11 @@ import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.time.LocalDateTime;
 
 /**
  * Client-side automation through ordinary inventory clicks. The plan survives
@@ -69,6 +76,7 @@ public final class CraftAutomation {
     private int resourceWaitTicks;
     private int chestIndex;
     private int chestSlot;
+    private int tableOpenCooldown;
     private ItemStack pendingChestStack = ItemStack.EMPTY;
 
     private Stage stage = Stage.IDLE;
@@ -93,7 +101,7 @@ public final class CraftAutomation {
         lastError = "";
 
         try {
-            CraftPlanner.Plan created = buildPlan(client);
+            CraftPlanner.Plan created = buildPlan(client, targetRecipe);
             if (created.steps().isEmpty() && created.missingResources().isEmpty()) {
                 status = "Целевое количество уже есть в инвентаре";
                 notify(client.player, "Нужное количество уже есть в инвентаре. Создавать ничего не нужно.");
@@ -124,8 +132,9 @@ public final class CraftAutomation {
         }
     }
 
-    private CraftPlanner.Plan buildPlan(MinecraftClient client) throws CraftPlanner.PlanningException {
-        return CraftPlanner.create(store.all(), inventoryCounts(client.player), targetOutput, requestedAmount);
+    private CraftPlanner.Plan buildPlan(MinecraftClient client, RecipeDefinition selectedRecipe)
+            throws CraftPlanner.PlanningException {
+        return CraftPlanner.create(store.all(), inventoryCounts(client.player), selectedRecipe, requestedAmount);
     }
 
     private static Map<String, Long> inventoryCounts(PlayerEntity player) {
@@ -148,20 +157,13 @@ public final class CraftAutomation {
     public void stop(MinecraftClient client) {
         if (!active) return;
 
-        boolean cursorNeedsManualPlacement = false;
-        if (client.player != null && client.player.currentScreenHandler instanceof CraftingScreenHandler handler
-                && !handler.getCursorStack().isEmpty()) {
-            if (lastSourceSlot >= 0 && lastSourceSlot < handler.slots.size()) {
-                Slot source = handler.getSlot(lastSourceSlot);
-                ItemStack cursor = handler.getCursorStack();
-                ItemStack inSource = source.getStack();
-                boolean canSafelyReturn = inSource.isEmpty()
-                        || (RecipeStore.matches(inSource, cursor)
-                        && source.getMaxItemCount(cursor) - inSource.getCount() >= cursor.getCount());
-                if (canSafelyReturn) click(client, handler, lastSourceSlot, 0, SlotActionType.PICKUP);
-                else cursorNeedsManualPlacement = true;
-            } else {
-                cursorNeedsManualPlacement = true;
+        boolean cursorReturned = true;
+        if (client.player != null && client.player.currentScreenHandler != null
+                && !client.player.currentScreenHandler.getCursorStack().isEmpty()) {
+            cursorReturned = tryReturnCursorToInventory(client, client.player.currentScreenHandler, lastSourceSlot);
+            if (!cursorReturned) {
+                writeDiagnostic(client, "CA-CURSOR-STOP",
+                        "Остановка запрошена, но в инвентаре не найдено свободного места для предмета на курсоре.");
             }
         }
 
@@ -170,9 +172,9 @@ public final class CraftAutomation {
         }
         stopInternal("Остановлено пользователем", true);
         if (client.player != null) {
-            notify(client.player, cursorNeedsManualPlacement
-                    ? "Остановлено. Предмет остался на курсоре — перемести его в инвентарь вручную."
-                    : "Автоматизация остановлена.");
+            notify(client.player, cursorReturned
+                    ? "Автоматизация остановлена. Предметы с курсора возвращены в инвентарь."
+                    : "Автоматизация остановлена. Инвентарь заполнен: не удалось убрать предмет с курсора. Освободи слот.");
         }
     }
 
@@ -196,7 +198,15 @@ public final class CraftAutomation {
         if (stage == Stage.WAITING_FOR_TABLE) {
             if (!(client.currentScreen instanceof CraftingScreen)
                     || !(client.player.currentScreenHandler instanceof CraftingScreenHandler handler)) {
-                status = "Ожидаю обычный верстак 3×3";
+                status = "Ищу обычный верстак 3×3 рядом с игроком";
+                if (tableOpenCooldown <= 0) {
+                    if (!tryOpenNearbyCraftingTable(client)) {
+                        status = "Верстак не найден в радиусе взаимодействия. Подойди к нему.";
+                    }
+                    tableOpenCooldown = 20;
+                } else {
+                    tableOpenCooldown--;
+                }
                 return;
             }
             if (!initialiseCraftingTable(client, handler)) return;
@@ -228,6 +238,18 @@ public final class CraftAutomation {
         }
         if (!actions.isEmpty()) return;
 
+        if (!handler.getCursorStack().isEmpty()
+                && stage != Stage.WAIT_FALLBACK_OUTPUT
+                && stage != Stage.WAIT_FALLBACK_STORE
+                && stage != Stage.WAITING_FOR_OUTPUT_SPACE) {
+            if (tryReturnCursorToInventory(client, handler, lastSourceSlot)) {
+                status = "Возвращаю остаток стака в инвентарь.";
+            } else {
+                status = "Пауза: некуда вернуть остаток стака с курсора. Освободи слот инвентаря.";
+            }
+            return;
+        }
+
         switch (stage) {
             case PLACE_INPUTS -> prepareBatch(client, handler);
             case WAIT_RESULT -> waitForRecipeResult(client, handler);
@@ -241,7 +263,11 @@ public final class CraftAutomation {
 
     private boolean initialiseCraftingTable(MinecraftClient client, CraftingScreenHandler handler) {
         if (!handler.getCursorStack().isEmpty()) {
-            fail(client, "Убери предмет с курсора мыши перед запуском.");
+            if (tryReturnCursorToInventory(client, handler, lastSourceSlot)) {
+                status = "Автоматически возвращаю предмет с курсора в инвентарь.";
+            } else {
+                status = "Пауза: нет места для предмета на курсоре. Освободи слот инвентаря.";
+            }
             return false;
         }
         currentResultSlot = handler.getCraftingResultSlotIndex();
@@ -252,7 +278,13 @@ public final class CraftAutomation {
             return false;
         }
         if (!gridIsEmpty(handler)) {
-            fail(client, "Освободи все 9 слотов верстака перед запуском.");
+            for (int i = 0; i < currentGridSize; i++) {
+                int slotId = currentGridStart + i;
+                if (!handler.getSlot(slotId).getStack().isEmpty()) {
+                    click(client, handler, slotId, 0, SlotActionType.QUICK_MOVE);
+                }
+            }
+            status = "Освобождаю сетку верстака перед началом.";
             return false;
         }
         return true;
@@ -376,7 +408,11 @@ public final class CraftAutomation {
                 if (client.currentScreen instanceof GenericContainerScreen
                         && client.player.currentScreenHandler instanceof GenericContainerScreenHandler handler) {
                     if (!handler.getCursorStack().isEmpty()) {
-                        fail(client, "Курсор занят предметом. Убери его перед поиском ресурсов.");
+                        if (tryReturnCursorToInventory(client, handler, lastSourceSlot)) {
+                            status = "Возвращаю предмет с курсора перед поиском ресурсов.";
+                        } else {
+                            status = "Не хватает места в инвентаре, чтобы убрать предмет с курсора.";
+                        }
                         return;
                     }
                     chestSlot = 0;
@@ -742,7 +778,11 @@ public final class CraftAutomation {
     private void finishBatchCleanup(MinecraftClient client, CraftingScreenHandler handler) {
         if (!actions.isEmpty()) return;
         if (!handler.getCursorStack().isEmpty()) {
-            fail(client, "На курсоре остался предмет. Остановил автоматизацию для безопасности.");
+            if (tryReturnCursorToInventory(client, handler, lastSourceSlot)) {
+                status = "Возвращаю остаток ингредиентов с курсора.";
+            } else {
+                status = "Пауза: не хватает места, чтобы вернуть предмет с курсора.";
+            }
             return;
         }
 
@@ -886,6 +926,128 @@ public final class CraftAutomation {
                 .reduce((a, b) -> a + ", " + b).orElse("неизвестные ресурсы");
     }
 
+    private boolean tryReturnCursorToInventory(MinecraftClient client, ScreenHandler handler, int preferredSlot) {
+        if (client.player == null || handler == null) return false;
+        ItemStack cursor = handler.getCursorStack();
+        if (cursor.isEmpty()) return true;
+
+        int destination = findCursorDestination(handler, cursor, client, preferredSlot);
+        if (destination < 0) return false;
+        click(client, handler, destination, 0, SlotActionType.PICKUP);
+        return true;
+    }
+
+    private int findCursorDestination(ScreenHandler handler, ItemStack cursor,
+                                      MinecraftClient client, int preferredSlot) {
+        if (preferredSlot >= 0 && preferredSlot < handler.slots.size()) {
+            Slot preferred = handler.getSlot(preferredSlot);
+            if (isSafeCursorDestination(preferred, cursor, client)) return preferredSlot;
+        }
+
+        int partialMerge = -1;
+        for (int i = 0; i < handler.slots.size(); i++) {
+            Slot slot = handler.getSlot(i);
+            if (slot.inventory != client.player.getInventory() || !slot.canInsert(cursor)) continue;
+            ItemStack existing = slot.getStack();
+            if (existing.isEmpty()) {
+                if (slot.getMaxItemCount(cursor) >= cursor.getCount()) return i;
+                if (partialMerge < 0) partialMerge = i;
+            } else if (RecipeStore.matches(existing, cursor)) {
+                int free = slot.getMaxItemCount(cursor) - existing.getCount();
+                if (free >= cursor.getCount()) return i;
+                if (free > 0 && partialMerge < 0) partialMerge = i;
+            }
+        }
+        return partialMerge;
+    }
+
+    private boolean isSafeCursorDestination(Slot slot, ItemStack cursor, MinecraftClient client) {
+        if (slot.inventory != client.player.getInventory() || !slot.canInsert(cursor)) return false;
+        ItemStack existing = slot.getStack();
+        if (existing.isEmpty()) return slot.getMaxItemCount(cursor) > 0;
+        return RecipeStore.matches(existing, cursor)
+                && slot.getMaxItemCount(cursor) > existing.getCount();
+    }
+
+    private boolean tryOpenNearbyCraftingTable(MinecraftClient client) {
+        if (client.player == null || client.world == null || client.interactionManager == null) return false;
+        BlockPos center = client.player.getBlockPos();
+        BlockPos nearest = null;
+        double nearestDistance = Double.MAX_VALUE;
+        int radius = 4;
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dy = -radius; dy <= radius; dy++) {
+                for (int dz = -radius; dz <= radius; dz++) {
+                    if (dx * dx + dy * dy + dz * dz > radius * radius) continue;
+                    BlockPos pos = center.add(dx, dy, dz);
+                    if (!(client.world.getBlockState(pos).getBlock() instanceof CraftingTableBlock)) continue;
+                    double distance = client.player.squaredDistanceTo(Vec3d.ofCenter(pos));
+                    if (distance <= 25.0 && distance < nearestDistance) {
+                        nearest = pos.toImmutable();
+                        nearestDistance = distance;
+                    }
+                }
+            }
+        }
+        if (nearest == null) return false;
+        BlockHitResult hit = new BlockHitResult(
+                new Vec3d(nearest.getX() + 0.5, nearest.getY() + 1.0, nearest.getZ() + 0.5),
+                Direction.UP, nearest, false);
+        client.interactionManager.interactBlock(client.player, Hand.MAIN_HAND, hit);
+        return true;
+    }
+
+    private void writeDiagnostic(MinecraftClient client, String code, String message) {
+        try {
+            StringBuilder entry = new StringBuilder();
+            entry.append("============================================================\n");
+            entry.append("time=").append(LocalDateTime.now()).append('\n');
+            entry.append("code=").append(code).append('\n');
+            entry.append("message=").append(message).append('\n');
+            entry.append("stage=").append(stage).append('\n');
+            entry.append("active=").append(active).append('\n');
+            entry.append("step=").append(stepIndex + 1).append('/').append(plan.size()).append('\n');
+            entry.append("remainingInStep=").append(remainingInStep).append('\n');
+            entry.append("batch=").append(currentBatchCrafts).append('\n');
+            if (stepIndex >= 0 && stepIndex < plan.size()) {
+                RecipeDefinition recipe = plan.get(stepIndex).recipe();
+                entry.append("recipe=").append(recipe.label()).append('\n');
+                entry.append("output=").append(recipe.output().getName().getString())
+                        .append(" x").append(recipe.output().getCount()).append('\n');
+                for (RecipeDefinition.Ingredient ingredient : recipe.ingredients()) {
+                    entry.append("ingredient[").append(ingredient.gridPosition()).append("]=")
+                            .append(ingredient.stack().getName().getString())
+                            .append(" x").append(ingredient.stack().getCount()).append('\n');
+                }
+            }
+            if (client != null && client.player != null) {
+                entry.append("screen=").append(client.currentScreen == null ? "none"
+                        : client.currentScreen.getClass().getName()).append('\n');
+                ScreenHandler handler = client.player.currentScreenHandler;
+                entry.append("handler=").append(handler == null ? "none" : handler.getClass().getName()).append('\n');
+                if (handler != null) {
+                    ItemStack cursor = handler.getCursorStack();
+                    entry.append("cursor=").append(cursor.isEmpty() ? "empty"
+                            : cursor.getName().getString() + " x" + cursor.getCount()).append('\n');
+                    if (handler instanceof CraftingScreenHandler crafting) {
+                        int resultSlot = crafting.getCraftingResultSlotIndex();
+                        int gridStart = resultSlot + 1;
+                        int gridSize = crafting.getCraftingWidth() * crafting.getCraftingHeight();
+                        for (int i = 0; i < gridSize; i++) {
+                            ItemStack stack = crafting.getSlot(gridStart + i).getStack();
+                            if (!stack.isEmpty()) entry.append("grid[").append(i).append("]=")
+                                    .append(stack.getName().getString()).append(" x").append(stack.getCount()).append('\n');
+                        }
+                    }
+                }
+            }
+            Path log = FabricLoader.getInstance().getConfigDir().resolve("craft-assistant-diagnostics.log");
+            Files.writeString(log, entry.toString(), StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        } catch (IOException | RuntimeException ignored) {
+            // Diagnostics must never crash the client.
+        }
+    }
+
     private boolean gridIsEmpty(CraftingScreenHandler handler) {
         for (int i = 0; i < currentGridSize; i++) {
             if (!handler.getSlot(currentGridStart + i).getStack().isEmpty()) return false;
@@ -904,15 +1066,23 @@ public final class CraftAutomation {
     }
 
     private void failBeforeStart(MinecraftClient client, String message) {
-        lastError = message;
-        stopInternal("Не удалось подготовить крафт", true);
-        if (client.player != null) notify(client.player, "Craft Assistant: " + message);
+        lastError = "[CA-PLAN-001] " + message;
+        writeDiagnostic(client, "CA-PLAN-001", message);
+        stopInternal("Не удалось подготовить крафт: " + message, true);
+        if (client.player != null) notify(client.player, lastError
+                + " Подробности: config/craft-assistant-diagnostics.log");
     }
 
     private void fail(MinecraftClient client, String message) {
-        lastError = message;
-        stopInternal("Ошибка: " + message, false);
-        if (client.player != null) notify(client.player, "Craft Assistant: " + message);
+        lastError = "[CA-EXEC-001] " + message;
+        writeDiagnostic(client, "CA-EXEC-001", message);
+        if (client.player != null && client.player.currentScreenHandler != null
+                && !client.player.currentScreenHandler.getCursorStack().isEmpty()) {
+            tryReturnCursorToInventory(client, client.player.currentScreenHandler, lastSourceSlot);
+        }
+        stopInternal("Ошибка: " + lastError, false);
+        if (client.player != null) notify(client.player, lastError
+                + " Подробности: config/craft-assistant-diagnostics.log");
     }
 
     private void stopInternal(String newStatus, boolean clearPlan) {

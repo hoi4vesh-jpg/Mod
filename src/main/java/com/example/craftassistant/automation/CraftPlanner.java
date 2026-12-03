@@ -29,17 +29,22 @@ public final class CraftPlanner {
     }
 
     public static Plan create(List<RecipeDefinition> recipes, Map<String, Long> initialInventory,
-                              ItemStack target, long targetAmount) throws PlanningException {
-        if (target == null || target.isEmpty()) throw new PlanningException("Целевой предмет пустой.");
+                              RecipeDefinition selectedRecipe, long targetAmount) throws PlanningException {
+        if (selectedRecipe == null || selectedRecipe.output().isEmpty())
+            throw new PlanningException("Не выбран корректный рецепт.");
         if (targetAmount < 1) throw new PlanningException("Количество должно быть больше нуля.");
         CraftPlanner planner = new CraftPlanner(recipes, initialInventory);
-        planner.ensure(target, targetAmount);
+        planner.ensure(selectedRecipe.output(), targetAmount, selectedRecipe);
         List<MissingResource> missingItems = planner.missing.values().stream()
                 .map(item -> new MissingResource(item.stack, item.count)).toList();
         return new Plan(planner.steps, planner.scheduledCrafts, missingItems);
     }
 
     private void ensure(ItemStack item, long wanted) throws PlanningException {
+        ensure(item, wanted, null);
+    }
+
+    private void ensure(ItemStack item, long wanted, RecipeDefinition preferredRecipe) throws PlanningException {
         String key = RecipeStore.matchKey(item);
         long stock = available.getOrDefault(key, 0L);
         long fromStock = Math.min(stock, wanted);
@@ -47,11 +52,27 @@ public final class CraftPlanner {
         long deficit = wanted - fromStock;
         if (deficit <= 0) return;
 
-        RecipeDefinition recipe = null;
-        for (RecipeDefinition candidate : recipes) {
-            if (RecipeStore.matches(candidate.output(), item)) {
-                recipe = candidate;
-                break;
+        RecipeDefinition recipe = preferredRecipe != null
+                && RecipeStore.matches(preferredRecipe.output(), item) ? preferredRecipe : null;
+        if (recipe == null) {
+            // Prefer an exact saved ItemStack (including custom NBT). If the server
+            // mutates harmless NBT, prefer the highest configured recipe level,
+            // then the most recently recorded matching recipe.
+            String exactKey = RecipeStore.fingerprint(item);
+            for (int i = recipes.size() - 1; i >= 0; i--) {
+                RecipeDefinition candidate = recipes.get(i);
+                if (RecipeStore.fingerprint(candidate.output()).equals(exactKey)) {
+                    recipe = candidate;
+                    break;
+                }
+            }
+        }
+        if (recipe == null) {
+            for (int i = recipes.size() - 1; i >= 0; i--) {
+                RecipeDefinition candidate = recipes.get(i);
+                if (RecipeStore.matches(candidate.output(), item)) {
+                    if (recipe == null || candidate.level() > recipe.level()) recipe = candidate;
+                }
             }
         }
 

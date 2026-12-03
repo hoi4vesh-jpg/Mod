@@ -1,47 +1,47 @@
-# Craft Assistant 0.1.0-alpha.6 — Minecraft Java 1.20.0
+# Craft Assistant 0.1.0-alpha.7 — Minecraft Java 1.20.0
 
-Client-side Fabric mod for Minecraft Java 1.20.0. It records server-visible 3×3 crafting recipes and automates crafting with ordinary client slot interactions. The server does not need the mod.
+Client-side Fabric mod for Minecraft Java 1.20.0. It records recipes shown in a normal 3×3 crafting table and performs the inventory actions locally through standard Minecraft slot interactions. The server does not need the mod.
 
-## Alpha.6 changes
+## Alpha.7 changes
 
-- Responsive recipe library layout: narrower fixed panels, separated labels and fields, clipped text, clearer spacing, searchable list and paging.
-- Batch planning now derives the batch size from the available count of every ingredient, including repeated ingredients used in more than one crafting-grid cell. It will craft the available portion instead of attempting an impossible full batch.
-- Recipe matching first uses full ItemStack equality and can fall back to matching item identity plus displayed name, allowing lookup of server items that carry additional harmless NBT.
-- Missing resources no longer cancel the plan. The mod pauses, checks the inventory periodically, automatically retries nearby containers, and resumes when at least one craft can be made.
-- Container search supports chests, barrels and shulker boxes within the selected 1–5 block radius and normal interaction range. It transfers matching stacks with quick-move and retries partial transfers from the same container slot.
-- Result pickup uses Shift+Left Click first. If the server does not implement quick-move on the result slot, the mod tries a normal pickup. If the inventory is full, the job waits for space instead of discarding the plan.
-- After a batch, leftover ingredients are returned to the inventory; the number of completed crafts is based on the actual output count observed in the inventory.
+- Replaced the two-column fixed-size window with separate Recipes and Settings pages. It adapts to the actual scaled Minecraft GUI dimensions, including narrow windows caused by GUI scale 4.
+- The executor no longer treats a non-empty mouse cursor as an error. Before and after moving ingredients it tries to return carried stacks into the original or another compatible inventory slot. On stop it makes the same recovery attempt.
+- If the crafting grid contains old items, the executor tries to return them to the player inventory instead of terminating immediately.
+- When the task is waiting for a crafting table, the client searches for a nearby vanilla crafting table and attempts to open it. It still respects the server's interaction checks and normal interaction range.
+- The requested target recipe is passed into the planner as the exact selected RecipeDefinition. It is not re-selected by output name from the recipe library. For intermediate ingredients the planner prefers exact ItemStack/NBT matches; if only loose matches remain, it uses configured recipe level and recency.
+- Recipe output stack count and every occupied crafting-grid slot's stack count are retained. The plan calculates crafts from output count and per-slot ingredient counts, including the same item used in multiple grid positions.
+- Recoverable conditions (missing resources, no crafting table in reach, cursor return, unavailable output space) pause or retry rather than being treated as an immediate hard failure.
+- Fatal errors are written with a state snapshot to `.minecraft/config/craft-assistant-diagnostics.log`: error code, stage, selected recipe, step, expected ingredients, cursor stack, current screen and crafting-grid contents.
 
 ## Use
 
-1. Open a normal crafting table, put a recipe into the 3×3 grid, wait until the server displays the result, then press R or click the visible “Записать рецепт [R]” button.
-2. Record each recipe in the chain at least once. Recipes remain in `.minecraft/config/craft-assistant-recipes.json`.
-3. Open the assistant with G, search and select the target recipe, set the requested quantity and optional label/group/level, then press Start.
-4. If resources are missing, the mod searches nearby accessible chests, barrels and shulker boxes. If it still cannot find enough, it keeps the plan paused and checks again. Put the items in your inventory or in a nearby container; when resources are available, open a crafting table and the job resumes.
-5. Keep the 3×3 grid empty when starting or resuming. Do not manually move items while automation is actively placing them. Press H to stop.
+1. Open a normal crafting table, lay out the recipe, wait for the server to display the result, then press R or click the record button.
+2. Record all recipes that make up the crafting chain. The saved library is in `.minecraft/config/craft-assistant-recipes.json`.
+3. Press G, select the exact target recipe in the Recipes page, then open Settings and set the quantity and container radius. Save and press Start.
+4. The mod will try to open a nearby vanilla crafting table itself. Keep within normal interaction reach. If resources are missing, it checks nearby chests, barrels and shulker boxes; if necessary it pauses and retries after resources are replenished.
+5. Press H to stop. If a carried stack is present, the mod tries to place it safely into the inventory before stopping.
 
 ## Controls
 
 | Control | Action |
 |---|---|
 | G | Open recipe library |
-| R on crafting screen | Record current server recipe |
-| “Записать рецепт [R]” button | Record without keyboard shortcut |
-| H | Emergency stop |
+| R on crafting screen | Record the recipe currently shown by the server |
+| H | Stop automation |
 
-## Important limitations
+## Diagnostics
 
-- The mod cannot discover recipes the server does not expose. Record each required recipe by displaying its result in the ordinary crafting table.
-- Container search only works for containers loaded in the client world and accessible by ordinary Minecraft interaction range/line of sight. A configurable radius does not let the client open distant containers through walls or walk to them.
-- The server may apply its own crafting cooldowns, recipe conditions, anti-cheat rules or custom slot behavior. The mod uses normal client slot clicks and does not bypass server checks.
-- For custom items, matching uses the full ItemStack when possible and item identity plus displayed name as a fallback. If a server uses the same item ID and same displayed name for two logically different items, the client may not be able to distinguish them from visible data alone.
-- A large batch is limited by the number of ingredients available and the 3×3 grid slot capacities. If the server only permits one craft per click, the mod falls back to one result at a time; it cannot force the server to accept a batch.
-- Test with a small quantity first, make sure your inventory has free space, and keep the player near the workbench and containers.
+If a task cannot be recovered, the on-screen status reports a short error code. Send the complete `.minecraft/config/craft-assistant-diagnostics.log` file to the developer. It records the actual recipe step and inventory/cursor state and should make failures reproducible. It does not contain passwords or account credentials.
 
-## Install
+## Limitations
 
-Install Fabric Loader and Fabric API for Minecraft 1.20.0, then put the installable Craft Assistant JAR into the `mods` folder used by the TLauncher Fabric profile. The server does not need a mod.
+- The client cannot discover server recipes that are not displayed in a crafting interface. Each required recipe must be recorded once.
+- The selected target recipe is exact. For intermediate ingredients where multiple saved recipes can create the same logically named item, exact item/NBT match is preferred; if the server gives indistinguishable item stacks different recipes, choose/configure their levels to disambiguate them.
+- The mod detects nearby vanilla crafting tables and searches nearby chests/barrels/shulker boxes. It does not walk to remote blocks, open containers through walls, bypass protection plugins, or override server cooldowns/anti-cheat.
+- Items named like furnaces are treated as ordinary crafting outputs. This build does not automate furnace smelting recipes or fuel management; it automates recorded 3×3 crafting recipes.
+- The server may reject unusually fast or non-standard slot actions. The executor verifies inventory changes, attempts safe recovery and logs unrecoverable states; it cannot force server acceptance.
+- Start with a small quantity and keep free inventory space available.
 
-## Build
+## Install and build
 
-Target: Minecraft 1.20.0, Yarn 1.20+build.1, Fabric Loader 0.14.21, Fabric API 0.83.0+1.20, Java 17, Fabric Loom 1.6.12.
+Install Fabric Loader and Fabric API for Minecraft 1.20.0, then put the JAR in the `mods` folder used by the TLauncher Fabric profile. Target: Minecraft 1.20.0, Yarn 1.20+build.1, Fabric Loader 0.14.21, Fabric API 0.83.0+1.20, Java 17, Fabric Loom 1.6.12.
