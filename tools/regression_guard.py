@@ -114,7 +114,7 @@ checks = {
     "after collecting intermediate products the dependency plan is rebuilt from live inventory": (
         "rebuildPlanFromInventory(client)" in automation
         and "CraftPlanner.create(" in automation
-        and "Нашёл готовые промежуточные предметы" in automation
+        and "Первый обход завершён. Начинаю доступный этап из найденных ресурсов." in automation
     ),
     "initial intermediate and raw-material requirements are collected in one combined pass": (
         "mergeMissingResources(intermediate, missingForCurrentStep(client.player))" in automation
@@ -134,7 +134,7 @@ checks = {
         and "Цель сбора достигнута. План пересчитан по найденным предметам" in automation
     ),
     "repeated intermediate producer steps are aggregated before container collection": (
-        "plannedOutputs.merge(key, producer.crafts() * produced.getCount(), Long::sum)" in automation
+        "plannedOutputs.merge(key, remainingProducerCrafts * produced.getCount(), Long::sum)" in automation
         and "firstProducerStep.merge(key, i, Math::min)" in automation
         and "Calculate downstream demand once per output key" in automation
     ),
@@ -206,7 +206,8 @@ checks = {
     ),
     "saved recipe grid can be placed directly without running the dependency planner": (
         "QUICK_AUTOMATION.armPlacement(client, recipe)" in screen
-        and "if (quickPage) placeQuickSelected();" in screen
+        and "quickPlaceButton = addDrawableChild" in screen
+        and "private void placeQuickSelected()" in screen
         and "public void armPlacement(MinecraftClient client, RecipeDefinition recipe)" in automation
         and "plan = List.of(new CraftPlanner.PlanStep(recipe, 1))" in automation
         and "if (placeOnly)" in automation
@@ -234,7 +235,7 @@ checks = {
         and "renderQuickPage" in screen
     ),
     "quick tab exposes direct saved-grid placement, N assignment and standalone run": (
-        "Выложить сетку" in screen
+        "Заполнить сетку" in screen
         and "Назначить N" in screen
         and "Запустить N" in screen
     ),
