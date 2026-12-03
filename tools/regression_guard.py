@@ -97,10 +97,9 @@ checks = {
         and "currentResourceCount != lastObservedResourceInventoryCount" in automation
         and "stage = Stage.WAITING_FOR_RESCAN" in automation
     ),
-    "manual chest inventory updates still complete preload and close the container before craft": (
-        "проверю остальные доступные контейнеры" in automation
-        and "if (!allResourcesFound())" in automation
-        and "client.player.closeHandledScreen();" in automation
+    "manual chest resource changes refresh the missing-item calculation": (
+        "currentResourceCount != lastObservedResourceInventoryCount" in automation
+        and "setMissing(missingForCurrentStep(client.player));" in automation
     ),
     "once one complete recipe batch is available, automation crafts without waiting for 95 percent": (
         "Craft any complete batch available now" in automation
@@ -234,7 +233,7 @@ checks["95 percent preloading is calculated across the full remaining step"] = (
 
 def normalise_name(value: str) -> str:
     value = re.sub(r"(?i)§[0-9A-FK-OR]", "", value)
-    return re.sub(r"\s+", " ", value.replace("\u00A0", " ").strip()).lower()
+    return re.sub(r"\\s+", " ", value.replace("\\u00A0", " ").strip()).lower()
 
 checks["server display-name matching ignores casing/spacing but distinguishes tiers"] = (
     normalise_name("ПЕЧЬ") == normalise_name(" Печь ")
