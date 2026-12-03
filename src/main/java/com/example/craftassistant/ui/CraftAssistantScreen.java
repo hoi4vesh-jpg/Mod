@@ -570,6 +570,10 @@ public final class CraftAssistantScreen extends Screen {
             int visibleIndex = listOffset + row;
             if (row >= 0 && row < visibleRows && visibleIndex < filteredIndices.size()) {
                 selectRecipe(filteredIndices.get(visibleIndex));
+                // In the local recipe book, clicking the recipe itself performs
+                // the same action as clicking a vanilla recipe-book entry:
+                // fill all possible repetitions into the 3x3 grid immediately.
+                if (quickPage) placeQuickSelected();
                 return true;
             }
         }

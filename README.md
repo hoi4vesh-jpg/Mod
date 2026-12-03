@@ -1,6 +1,18 @@
-# Craft Assistant 0.1.0-alpha.15 — Minecraft Java 1.20.0
+# Craft Assistant 0.1.0-alpha.16 — Minecraft Java 1.20.0
 
 Client-side Fabric mod for Minecraft Java 1.20.0. It records server-visible 3×3 crafting recipes and automates crafting through ordinary client/server inventory interactions. The server does not need the mod.
+
+## Alpha.16 changes
+
+- Main automation now uses the player's inventory before opening any containers. If a complete recipe can be made from inventory, it starts there immediately and makes consecutive batches without rescanning chests.
+- After every completed batch, the mod checks the next remaining step against the updated inventory. If another complete craft is possible, it immediately continues at the crafting table. It starts the next chest pass only when the inventory cannot make one more complete craft.
+- The same inventory-first check happens at task start. Existing ingredients are processed before searching for ready-made intermediate products in chests.
+- Added native `ShulkerBoxScreenHandler` support. Shulkers are detected independently from generic chest screens, their 27 storage slots are scanned, and empty shulkers are closed and skipped normally.
+- All container open/close/loot checks now use the active screen-handler type rather than requiring `GenericContainerScreen`. This fixes the mismatch that left shulker screens waiting in the chest-open stage.
+- The local recipe book now behaves like a maximum-fill recipe-book action: clicking a recipe entry starts a fill for as many repetitions as the current inventory and 3×3 slot capacity permit (up to 64 per action). The `Заполнить сетку` button remains available too.
+- The quick local book fill uses the player's inventory only, like a normal recipe-book fill; it does not start the main automation's container search. If there are not enough ingredients for one complete recipe, it explains that instead of slowly placing a partial recipe.
+- For server recipes not exposed through Minecraft's `RecipeManager`, the client batches ordinary slot clicks: it picks up each source stack once, distributes its planned portions across all matching grid cells, then returns any unused remainder once. The local fill queue can process up to 64 click actions per tick with no extra manual speed delay.
+- When the server recipe is present in the synced vanilla recipe manager, the existing native `clickRecipe(..., true)` fast-fill operation is still preferred. Client-only saved recipes cannot create a server recipe ID; they are filled with the batched normal inventory interactions and remain subject to server validation.
 
 ## Alpha.15 changes
 
@@ -64,16 +76,16 @@ This means ordinary furnaces already stored in chests can be used directly for F
 
 ## First-pass collection and post-batch scans
 
-The collection phase has a strict boundary:
+The automation follows an inventory-first loop:
 
-1. At task start, calculate the remaining resources needed for 95% of the current recipe step (including ready-made intermediate products that can replace planned lower-tier crafts).
-2. Visit nearby accessible containers and shift-click matching stacks into inventory.
-3. Stop the pass early only if the 95% target is reached. Having enough materials for one craft is not a reason to interrupt the scan.
-4. If 95% is not reached, continue through the entire nearby container list. When the last candidate is checked, end the pass and start crafting from the resources already collected, provided at least one complete craft is possible.
-5. If even one complete craft is impossible, keep the collected resources in inventory and wait for new resources or a new container area. Do not repeatedly rescan the same nearby list during the initial pass.
-6. After a successful crafting batch, wait one second and start another resource pass. The **Обходы** setting controls additional no-progress passes during these post-batch replenishment cycles.
+1. At task start, check whether the current recipe step can be crafted from the player's inventory. If yes, craft from inventory immediately and do not open containers yet.
+2. After each completed batch, check the current (or next dependency) step again. If inventory still contains enough for a complete craft, continue crafting from inventory. Repeat until no complete craft can be made.
+3. Only then begin a container pass. Search for both current-step ingredients and useful ready-made intermediate products. Stop early only when the 95% target is reached; otherwise visit the entire candidate list.
+4. At the end of the pass, craft from everything collected if at least one complete recipe is possible. The 95% value controls collection, not whether an already-finished pass may craft.
+5. After that batch, return to step 2: exhaust the inventory again before any further chest search. When inventory can no longer make one full recipe, wait one second and begin the next resource pass.
+6. Empty shulkers are valid containers: the scanner checks their 27 slots, closes them, and moves to the next candidate.
 
-Therefore the exact rule is: **95% reached OR all nearby containers checked → end collection pass → craft what is possible**. The mod must never begin crafting mid-pass just because one recipe is possible, and it must never wait for 95% after the entire first pass has already finished.
+The exact loop is: **craft from inventory until no complete recipe is possible → scan containers to 95% or the end of the list → craft collected resources → exhaust inventory again**. A possible recipe never interrupts an active container pass, and a chest scan never interrupts a run of crafts that can still be made from inventory.
 
 ## Local server-recipe grid
 
@@ -106,11 +118,12 @@ This is a client-side recipe book and grid matcher; it does not register new rec
 
 ## Quick craft tab
 
-The **БЫСТРЫЙ КРАФТ** tab is independent of the main multi-step automation task. Select one of the recorded recipes and use:
+The **БЫСТРЫЙ КРАФТ / КНИГА РЕЦЕПТОВ** tab is independent of the main multi-step automation task. Clicking a saved recipe row (or pressing `Заполнить сетку`) fills the 3×3 grid with the maximum complete repetition count available from the player's inventory, up to 64 repetitions. This action does not open nearby chests. For synced vanilla recipes the mod uses Minecraft's native recipe-book fill. For custom server recipes, it executes a fast batch of normal inventory clicks based on the saved cell positions, grouping all placements from each source stack into one cursor transaction. The result remains in the output slot for the player to take manually.
 
-- `Выложить сетку`: uses the saved 3×3 recipe definition. If the server recipe is present in the vanilla recipe manager it uses the recipe-book fill; otherwise it manually places the saved ingredients in their recorded grid cells. It stops after the server displays the result, leaving that result in the output slot for you to take manually.
 - `Назначить N`: saves the selected recipe as the N hotkey target.
 - `Запустить N`: starts the separate quick-craft automation instance for the selected recipe. The N hotkey starts the same independent runner when the game screen is closed or a crafting table is open.
+
+The local saved recipe book does not register recipes on the server or invent a server recipe-book ID. When a custom recipe is not present in the synced recipe manager, the client reproduces the visible grid fill using normal slot clicks; the server remains authoritative for recognizing the arrangement and producing the result.
 
 The main **АВТОКРАФТ** tab retains its own recipe quantity, resource collection, dependency planning and start/stop controls. The main and quick runners use separate state machines but are not allowed to click inventories concurrently; stop the active runner before starting the other.
 

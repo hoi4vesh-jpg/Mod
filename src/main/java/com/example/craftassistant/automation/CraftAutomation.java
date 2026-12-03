@@ -12,13 +12,13 @@ import net.minecraft.block.entity.BlockEntity;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.ingame.CraftingScreen;
-import net.minecraft.client.gui.screen.ingame.GenericContainerScreen;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.inventory.Inventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.screen.CraftingScreenHandler;
 import net.minecraft.recipe.Recipe;
 import net.minecraft.screen.GenericContainerScreenHandler;
+import net.minecraft.screen.ShulkerBoxScreenHandler;
 import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.slot.Slot;
 import net.minecraft.screen.slot.SlotActionType;
@@ -111,6 +111,7 @@ public final class CraftAutomation {
     private boolean active;
     private boolean cleanupQueued;
     private boolean placeOnly;
+    private boolean fastLocalGridFillActions;
     private boolean hasCompletedBatchInTask;
     private boolean containerPassInProgress;
     private boolean containerPassCompleted;
@@ -162,25 +163,30 @@ public final class CraftAutomation {
             active = true;
             status = "План готов: " + created.scheduledCrafts() + " крафтов";
 
-            // First look for already-crafted intermediate products in containers.
-            // If found, rebuild the dependency plan using the updated inventory so
-            // those items replace unnecessary lower-tier crafting steps.
-            List<CraftPlanner.MissingResource> intermediates =
-                    missingIntermediateOutputs(client.player);
-            collectingIntermediateOutputs = !intermediates.isEmpty();
-            if (collectingIntermediateOutputs) {
-                // In the same first pass, also preload ingredients for the
-                // earliest remaining recipe step. This avoids scanning the
-                // same chest list twice before the first possible craft.
-                beginChestSearch(client);
+            // Spend the player's existing inventory first. Nearby containers
+            // are searched only after no complete craft can be made from what
+            // is already in the inventory.
+            setMissing(missingForCurrentStep(client.player));
+            if (canCraftOneCurrentStep(client.player)) {
+                collectingIntermediateOutputs = false;
+                stage = Stage.WAITING_FOR_TABLE;
+                status = "Сначала использую ресурсы из инвентаря. Сундуки проверю, когда они закончатся.";
+                notify(client.player, status);
+                client.setScreen(null);
             } else {
-                setMissing(missingForCurrentStep(client.player));
-                if (!allResourcesFound()) {
+                List<CraftPlanner.MissingResource> intermediates =
+                        missingIntermediateOutputs(client.player);
+                collectingIntermediateOutputs = !intermediates.isEmpty();
+                if (collectingIntermediateOutputs) {
+                    beginChestSearch(client);
+                } else if (!allResourcesFound()) {
                     beginChestSearch(client);
                 } else {
-                    stage = Stage.WAITING_FOR_TABLE;
-                    notify(client.player, "Ресурсов для текущего шага достаточно. Открываю верстак.");
-                    client.setScreen(null);
+                    containerPassCompleted = true;
+                    containerPassReached95 = true;
+                    stage = Stage.WAITING_FOR_RESOURCES;
+                    status = "95% потребности уже есть, но полного рецепта пока не хватает. Жду пополнения.";
+                    notify(client.player, status);
                 }
             }
         } catch (CraftPlanner.PlanningException exception) {
@@ -198,14 +204,17 @@ public final class CraftAutomation {
         if (client.player == null || recipe == null || recipe.output().isEmpty()) return;
         stopInternal("Подготовка сохранённого рецепта", true);
 
-        requestedAmount = 1;
+        // Match vanilla recipe-book behaviour: fill the maximum number of
+        // repetitions that can fit in the 3x3 grid and current inventory.
+        requestedAmount = MAX_BATCH_CRAFTS;
         selectedTargetRecipe = recipe;
         targetOutput = recipe.output();
-        plan = List.of(new CraftPlanner.PlanStep(recipe, 1));
+        plan = List.of(new CraftPlanner.PlanStep(recipe, MAX_BATCH_CRAFTS));
         stepIndex = 0;
-        remainingInStep = 1;
+        remainingInStep = MAX_BATCH_CRAFTS;
         active = true;
         placeOnly = true;
+        fastLocalGridFillActions = false;
         lastError = "";
         autoEffectiveBurstSize = Math.min(2, store.getClickBurstSize());
         autoEffectiveDelayTicks = 0;
@@ -218,12 +227,15 @@ public final class CraftAutomation {
         setMissing(missingForCurrentStep(client.player));
         if (canCraftOneCurrentStep(client.player)) {
             stage = Stage.WAITING_FOR_TABLE;
-            status = "Выкладываю сохранённый рецепт «" + recipe.label() + "» в сетку 3×3.";
+            status = "Книга рецептов: заполняю 3×3 максимально возможным количеством из инвентаря.";
             notify(client.player, status);
             client.setScreen(null);
         } else {
-            status = "Ищу ингредиенты сохранённого рецепта в доступных контейнерах.";
-            beginChestSearch(client);
+            active = false;
+            placeOnly = false;
+            stage = Stage.IDLE;
+            status = "Недостаточно ингредиентов в инвентаре даже для одного экземпляра рецепта.";
+            notify(client.player, status);
         }
     }
 
@@ -273,7 +285,7 @@ public final class CraftAutomation {
             }
         }
 
-        if (client.player != null && client.player.currentScreenHandler instanceof GenericContainerScreenHandler) {
+        if (client.player != null && isContainerHandler(client.player.currentScreenHandler)) {
             client.player.closeHandledScreen();
         }
         stopInternal("Остановлено пользователем", true);
@@ -316,6 +328,7 @@ public final class CraftAutomation {
             if (!(client.currentScreen instanceof CraftingScreen)
                     || !(client.player.currentScreenHandler instanceof CraftingScreenHandler)) {
                 actions.clear();
+                fastLocalGridFillActions = false;
                 if (client.player.currentScreenHandler != null
                         && !client.player.currentScreenHandler.getCursorStack().isEmpty()) {
                     tryReturnCursorToInventory(client, client.player.currentScreenHandler, lastSourceSlot);
@@ -326,9 +339,11 @@ public final class CraftAutomation {
                 return;
             }
 
-            int burst = store.isAutoSpeedEnabled()
-                    ? Math.min(autoEffectiveBurstSize, store.getClickBurstSize())
-                    : store.getClickBurstSize();
+            int burst = fastLocalGridFillActions
+                    ? 64
+                    : store.isAutoSpeedEnabled()
+                        ? Math.min(autoEffectiveBurstSize, store.getClickBurstSize())
+                        : store.getClickBurstSize();
             int processed = 0;
             while (!actions.isEmpty() && processed < Math.max(1, burst)) {
                 ClickAction action = actions.removeFirst();
@@ -336,7 +351,12 @@ public final class CraftAutomation {
                 click(client, client.player.currentScreenHandler, action.slot(), action.button(), action.type());
                 processed++;
             }
-            actionCooldownTicks = currentActionDelayTicks();
+            if (fastLocalGridFillActions) {
+                actionCooldownTicks = 0;
+                if (actions.isEmpty()) fastLocalGridFillActions = false;
+            } else {
+                actionCooldownTicks = currentActionDelayTicks();
+            }
             return;
         }
 
@@ -483,7 +503,7 @@ public final class CraftAutomation {
         // This is a fallback for inventory changes that made a recipe craftable
         // after a completed pass; it can never run while a pass is in progress.
         if (containerPassCompleted && canCraftOneCurrentStep(client.player)) {
-            if (client.player.currentScreenHandler instanceof GenericContainerScreenHandler) {
+            if (isContainerHandler(client.player.currentScreenHandler)) {
                 client.player.closeHandledScreen();
                 client.setScreen(null);
             }
@@ -696,7 +716,7 @@ public final class CraftAutomation {
                 collectingIntermediateOutputs = false;
                 setMissing(missingForCurrentStep(client.player));
             }
-            if (client.player.currentScreenHandler instanceof GenericContainerScreenHandler) {
+            if (isContainerHandler(client.player.currentScreenHandler)) {
                 client.player.closeHandledScreen();
                 client.setScreen(null);
             }
@@ -707,7 +727,7 @@ public final class CraftAutomation {
         }
 
         if (client.player.currentScreenHandler instanceof CraftingScreenHandler
-                || client.player.currentScreenHandler instanceof GenericContainerScreenHandler) {
+                || isContainerHandler(client.player.currentScreenHandler)) {
             client.player.closeHandledScreen();
         }
         client.setScreen(null);
@@ -768,8 +788,8 @@ public final class CraftAutomation {
         switch (stage) {
             case SCAN_CHESTS -> openNextChest(client);
             case WAIT_CHEST_OPEN -> {
-                if (client.currentScreen instanceof GenericContainerScreen
-                        && client.player.currentScreenHandler instanceof GenericContainerScreenHandler handler) {
+                if (isContainerHandler(client.player.currentScreenHandler)) {
+                    ScreenHandler handler = client.player.currentScreenHandler;
                     if (!handler.getCursorStack().isEmpty()) {
                         if (tryReturnCursorToInventory(client, handler, lastSourceSlot)) {
                             status = "Возвращаю предмет с курсора перед поиском ресурсов.";
@@ -790,7 +810,7 @@ public final class CraftAutomation {
             case WAIT_CHEST_TRANSFER -> waitForChestTransfer(client);
             case CLOSE_CHEST -> closeCurrentChest(client);
             case WAIT_CHEST_CLOSE -> {
-                if (!(client.currentScreen instanceof GenericContainerScreen)) {
+                if (!isContainerHandler(client.player.currentScreenHandler)) {
                     chestIndex++;
                     stage = Stage.SCAN_CHESTS;
                 } else if (--timeout <= 0) {
@@ -804,19 +824,19 @@ public final class CraftAutomation {
     }
 
     private void lootCurrentChest(MinecraftClient client) {
-        if (!(client.currentScreen instanceof GenericContainerScreen)
-                || !(client.player.currentScreenHandler instanceof GenericContainerScreenHandler handler)) {
+        if (!isContainerHandler(client.player.currentScreenHandler)) {
             chestIndex++;
             stage = Stage.SCAN_CHESTS;
             return;
         }
+        ScreenHandler handler = client.player.currentScreenHandler;
         if (allResourcesFound()) {
             containerPassReached95 = true;
             stage = Stage.CLOSE_CHEST;
             return;
         }
 
-        int containerSlots = handler.getRows() * 9;
+        int containerSlots = containerSlotCount(handler);
         while (chestSlot < containerSlots) {
             Slot slot = handler.getSlot(chestSlot);
             ItemStack stack = slot.getStack();
@@ -842,12 +862,13 @@ public final class CraftAutomation {
     }
 
     private void waitForChestTransfer(MinecraftClient client) {
-        if (!(client.player.currentScreenHandler instanceof GenericContainerScreenHandler handler)) {
+        if (!isContainerHandler(client.player.currentScreenHandler)) {
             chestIndex++;
             stage = Stage.SCAN_CHESTS;
             return;
         }
 
+        ScreenHandler handler = client.player.currentScreenHandler;
         long now = countInPlayerInventory(handler, pendingChestStack, client.player);
         long moved = now - inventoryCountBefore;
         if (moved > 0) {
@@ -872,11 +893,30 @@ public final class CraftAutomation {
     }
 
     private void closeCurrentChest(MinecraftClient client) {
-        if (client.player.currentScreenHandler instanceof GenericContainerScreenHandler) {
+        if (isContainerHandler(client.player.currentScreenHandler)) {
             client.player.closeHandledScreen();
         }
         timeout = 20;
         stage = Stage.WAIT_CHEST_CLOSE;
+    }
+
+    private boolean isContainerHandler(ScreenHandler handler) {
+        // ShulkerBoxScreenHandler is a direct ScreenHandler subclass in 1.20,
+        // not a GenericContainerScreenHandler. Screen-class checks therefore
+        // skip its UI and leave the scanner waiting until timeout.
+        return handler instanceof GenericContainerScreenHandler
+                || handler instanceof ShulkerBoxScreenHandler;
+    }
+
+    private int containerSlotCount(ScreenHandler handler) {
+        if (handler instanceof GenericContainerScreenHandler generic) {
+            return generic.getRows() * 9;
+        }
+        if (handler instanceof ShulkerBoxScreenHandler) {
+            // Shulker boxes have 27 storage slots followed by the player's 36.
+            return Math.max(0, handler.slots.size() - 36);
+        }
+        return 0;
     }
 
     private void finishChestSearch(MinecraftClient client) {
@@ -906,7 +946,7 @@ public final class CraftAutomation {
             lastObservedResourceInventoryCount = countCurrentStepResourcesInInventory(client.player);
 
             if (containerPassCompleted && canCraftOneCurrentStep(client.player)) {
-                if (client.player.currentScreenHandler instanceof GenericContainerScreenHandler) {
+                if (isContainerHandler(client.player.currentScreenHandler)) {
                     client.player.closeHandledScreen();
                     client.setScreen(null);
                 }
@@ -941,7 +981,7 @@ public final class CraftAutomation {
         // Partial inventory is allowed here; 95% is a collection target, not
         // a hard requirement after a complete pass.
         if (containerPassCompleted && canCraftOneCurrentStep(client.player)) {
-            if (client.player.currentScreenHandler instanceof GenericContainerScreenHandler) {
+            if (isContainerHandler(client.player.currentScreenHandler)) {
                 client.player.closeHandledScreen();
                 client.setScreen(null);
             }
@@ -1107,33 +1147,36 @@ public final class CraftAutomation {
             int half = (remainingInSource + 1) / 2;
             portions.sort(Comparator.comparingInt(p -> p.count() == half ? 0 : 1));
 
-            for (Portion portion : portions) {
-                if (portion.count() <= 0) continue;
-                if (portion.count() > remainingInSource) {
-                    actions.clear();
-                    setMissing(missingForCurrentStep(client.player));
-                    beginChestSearch(client);
-                    return;
-                }
+            long totalToMove = portions.stream().mapToLong(Portion::count).sum();
+            if (totalToMove <= 0 || totalToMove > remainingInSource) {
+                actions.clear();
+                setMissing(missingForCurrentStep(client.player));
+                beginChestSearch(client);
+                return;
+            }
 
-                if (portion.count() == remainingInSource) {
-                    actions.addLast(new ClickAction(sourceSlot, 0, SlotActionType.PICKUP, true));
-                    actions.addLast(new ClickAction(portion.targetSlot(), 0, SlotActionType.PICKUP, false));
-                } else if (portion.count() == (remainingInSource + 1) / 2) {
-                    actions.addLast(new ClickAction(sourceSlot, 1, SlotActionType.PICKUP, true));
-                    actions.addLast(new ClickAction(portion.targetSlot(), 0, SlotActionType.PICKUP, false));
-                } else {
-                    // Exact uneven amount: pick up the source stack, right-click
-                    // the target only for the required remainder, then return
-                    // the untouched cursor stack to its original inventory slot.
-                    actions.addLast(new ClickAction(sourceSlot, 0, SlotActionType.PICKUP, true));
+            // Pick up each source stack once, distribute all planned portions
+            // across its target cells, then return the unused remainder once.
+            // A single saved-recipe click is therefore a batched 3x3 operation.
+            if (portions.size() == 1 && portions.get(0).count() == remainingInSource) {
+                actions.addLast(new ClickAction(sourceSlot, 0, SlotActionType.PICKUP, true));
+                actions.addLast(new ClickAction(portions.get(0).targetSlot(), 0, SlotActionType.PICKUP, false));
+            } else if (portions.size() == 1
+                    && portions.get(0).count() == (remainingInSource + 1) / 2) {
+                actions.addLast(new ClickAction(sourceSlot, 1, SlotActionType.PICKUP, true));
+                actions.addLast(new ClickAction(portions.get(0).targetSlot(), 0, SlotActionType.PICKUP, false));
+            } else {
+                actions.addLast(new ClickAction(sourceSlot, 0, SlotActionType.PICKUP, true));
+                for (Portion portion : portions) {
                     for (int i = 0; i < portion.count(); i++) {
                         actions.addLast(new ClickAction(portion.targetSlot(), 1, SlotActionType.PICKUP, false));
                     }
+                }
+                if (totalToMove < remainingInSource) {
                     actions.addLast(new ClickAction(sourceSlot, 0, SlotActionType.PICKUP, true));
                 }
-                remainingInSource -= portion.count();
             }
+            remainingInSource -= (int) totalToMove;
         }
 
         if (actions.isEmpty()) {
@@ -1144,6 +1187,8 @@ public final class CraftAutomation {
         // This is a locally recorded server recipe, not necessarily registered
         // in Minecraft's vanilla recipe manager. Confirm our saved 3x3 pattern
         // against the live handler before waiting for the server output.
+        fastLocalGridFillActions = !currentBatchUsesRecipeBook;
+        if (fastLocalGridFillActions) actionCooldownTicks = 0;
         stage = Stage.WAIT_GRID_CONFIRM;
         timeout = SAVED_GRID_CONFIRM_TIMEOUT_TICKS;
         resultWaitRetries = 0;
@@ -1471,6 +1516,19 @@ public final class CraftAutomation {
 
         currentBatchUsesRecipeBook = false;
         pendingRecipeBookRecipe = null;
+
+        // Exhaust all craftable batches from the current inventory first.
+        // Only when the next complete recipe cannot be made do we start another
+        // nearby-container pass (one second after the previous batch).
+        if (canCraftOneCurrentStep(client.player)) {
+            collectingIntermediateOutputs = false;
+            setMissing(missingForCurrentStep(client.player));
+            stage = Stage.PLACE_INPUTS;
+            status = "Продолжаю крафтить из оставшихся ресурсов инвентаря. Сундуки пока не открываю.";
+            notify(client.player, status);
+            return;
+        }
+
         scheduleResourceRescan(client);
     }
 
@@ -1768,6 +1826,7 @@ public final class CraftAutomation {
         active = false;
         stage = Stage.IDLE;
         actions.clear();
+        fastLocalGridFillActions = false;
         timeout = 0;
         stableTicks = 0;
 

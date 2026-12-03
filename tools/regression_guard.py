@@ -223,9 +223,18 @@ checks = {
         and "getMaxContainerSweeps()" in store
         and "Задача сохранена" in automation
     ),
-    "every completed batch schedules a one-second container rescan": (
-        "POST_CRAFT_RESCAN_DELAY_TICKS = 20" in automation
+    "completed batch drains craftable inventory before scheduling the next chest pass": (
+        "if (canCraftOneCurrentStep(client.player))" in automation
+        and "stage = Stage.PLACE_INPUTS;" in automation
         and "scheduleResourceRescan(client);" in automation
+        and automation.index("stage = Stage.PLACE_INPUTS;",
+                             automation.index("private void finishBatchCleanup")) <
+            automation.index("scheduleResourceRescan(client);",
+                             automation.index("private void finishBatchCleanup"))
+    ),
+    "the delayed chest pass starts only after inventory no longer has a complete craft": (
+        "POST_CRAFT_RESCAN_DELAY_TICKS = 20" in automation
+        and "Партия завершена. Через 1 секунду начну новый обход контейнеров." in automation
     ),
     "preload sweep skips resources when inventory has no capacity": (
         "if (!hasInventorySpace(client.player, stack))" in automation
@@ -297,6 +306,54 @@ checks = {
         and "Only adjacent identical recipes are merged" in planner
         and "return List.copyOf(compact)" in planner
     ),
+    "main automation uses existing inventory before its first chest search": (
+        "Сначала использую ресурсы из инвентаря. Сундуки проверю, когда они закончатся." in automation
+        and "if (canCraftOneCurrentStep(client.player))" in automation
+        and "beginChestSearch(client);" in automation
+    ),
+    "main automation repeats from inventory after each batch before searching containers again": (
+        "Продолжаю крафтить из оставшихся ресурсов инвентаря. Сундуки пока не открываю." in automation
+        and "stage = Stage.PLACE_INPUTS;" in automation
+        and "scheduleResourceRescan(client);" in automation
+    ),
+    "shulker boxes use their native 1.20 handler and fixed 27-slot inventory": (
+        "import net.minecraft.screen.ShulkerBoxScreenHandler;" in automation
+        and "handler instanceof ShulkerBoxScreenHandler" in automation
+        and "handler.slots.size() - 36" in automation
+        and "int containerSlots = containerSlotCount(handler);" in automation
+        and "client.currentScreen instanceof GenericContainerScreen" not in automation
+    ),
+    "empty shulkers still pass through loot, close and advance to next candidate": (
+        "while (chestSlot < containerSlots)" in automation
+        and "stage = Stage.CLOSE_CHEST;" in automation
+        and "if (!isContainerHandler(client.player.currentScreenHandler))" in automation
+        and "chestIndex++;" in automation
+    ),
+    "local saved-recipe book fills maximum available repetitions rather than one craft": (
+        "requestedAmount = MAX_BATCH_CRAFTS;" in automation
+        and "new CraftPlanner.PlanStep(recipe, MAX_BATCH_CRAFTS)" in automation
+        and "remainingInStep = MAX_BATCH_CRAFTS;" in automation
+        and "canCraftOneCurrentStep(client.player)" in automation
+    ),
+    "clicking a recipe entry in the local book immediately fills the grid": (
+        "if (quickPage) placeQuickSelected();" in screen
+        and "QUICK_AUTOMATION.armPlacement(client, recipe)" in screen
+    ),
+    "custom saved-recipe grid fill batches placements from each source stack": (
+        "long totalToMove = portions.stream().mapToLong(Portion::count).sum();" in automation
+        and "Pick up each source stack once, distribute all planned portions" in automation
+        and "fastLocalGridFillActions = !currentBatchUsesRecipeBook;" in automation
+        and "fastLocalGridFillActions ?\n                    64" in automation
+    ),
+    "custom saved-recipe grid fill bypasses the normal per-click delay": (
+        "if (fastLocalGridFillActions) {\n                actionCooldownTicks = 0;" in automation
+        and "if (fastLocalGridFillActions) actionCooldownTicks = 0;" in automation
+    ),
+    "recipe-book fill uses at most 64 normal clicks per tick and groups a shared source stack": (
+        "fastLocalGridFillActions\n                    ? 64" in automation
+        and "for (Portion portion : portions)" in automation
+        and "if (totalToMove < remainingInSource)" in automation
+    ),
     "selected target recipe and recipe output identity remain exact": (
         "selectedRecipe, requestedAmount" in automation
         and "planner.ensure(selectedRecipe.output(), targetAmount, selectedRecipe);" in planner
@@ -353,6 +410,24 @@ checks["local server recipe grid rejects a wrong item and an unexpected occupied
 )
 checks["local server recipe grid rejects missing per-cell quantities"] = (
     not saved_grid_matches(furnace_pattern, [("furnace", 0)] * 9)
+)
+
+def local_fill_clicks(source_count: int, portions: list[int]) -> int:
+    total = sum(portions)
+    if not portions or total <= 0 or total > source_count:
+        raise ValueError("invalid source portions")
+    if len(portions) == 1 and (portions[0] == source_count
+                               or portions[0] == (source_count + 1) // 2):
+        return 2
+    return 1 + total + (1 if total < source_count else 0)
+
+checks["local recipe grid groups nine single items from one source stack into one cursor transaction"] = (
+    local_fill_clicks(9, [1] * 9) == 10
+    and local_fill_clicks(64, [1] * 9) == 11
+)
+checks["local recipe grid uses two clicks when a whole or half stack fits one cell"] = (
+    local_fill_clicks(64, [64]) == 2
+    and local_fill_clicks(64, [32]) == 2
 )
 
 def pass_ends(remaining_target: int, unvisited_containers: int) -> bool:
