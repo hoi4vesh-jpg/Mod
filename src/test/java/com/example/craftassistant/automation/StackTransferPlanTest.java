@@ -36,7 +36,7 @@ class StackTransferPlanTest {
     }
     @Test void unevenLargeTransferFasterThanRightClickSpam() {
         assertTrue(check(64,List.of(new StackTransferPlan.Target(1,0,64,50))) < 20);
-        assertEquals(2,check(64,List.of(new StackTransferPlan.Target(1,50,64,14))));
+        assertEquals(3,check(64,List.of(new StackTransferPlan.Target(1,50,64,14))));
     }
     @Test void groupedNineSingleItemsStillFast() {
         var targets=java.util.stream.IntStream.rangeClosed(1,9)

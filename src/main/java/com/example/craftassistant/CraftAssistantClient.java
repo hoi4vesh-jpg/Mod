@@ -108,12 +108,14 @@ public final class CraftAssistantClient implements ClientModInitializer {
             if (screen instanceof GenericContainerScreen container
                     && client.player != null && client.player.getMainHandStack().getItem() instanceof PickaxeItem
                     && STORE.getResourceSource().usesPickaxe()
-                    && !AUTOMATION.isActive() && !QUICK_AUTOMATION.isActive()) {
+                    && (!AUTOMATION.isActive() || AUTOMATION.isWaitingForResources())
+                    && (!QUICK_AUTOMATION.isActive() || QUICK_AUTOMATION.isWaitingForResources())) {
                 Screens.getButtons(screen).add(ButtonWidget.builder(
                         Text.literal("Запомнить хранилище кирки"), button -> {
                             if (client.currentScreen != container || client.player == null
                                     || !(client.player.getMainHandStack().getItem() instanceof PickaxeItem)
-                                    || AUTOMATION.isActive() || QUICK_AUTOMATION.isActive()) return;
+                                    || (AUTOMATION.isActive() && !AUTOMATION.isWaitingForResources())
+                                    || (QUICK_AUTOMATION.isActive() && !QUICK_AUTOMATION.isWaitingForResources())) return;
                             STORE.learnPickaxeStorage(container.getTitle().getString(),
                                     container.getScreenHandler().getRows());
                             button.setMessage(Text.literal("Хранилище запомнено"));

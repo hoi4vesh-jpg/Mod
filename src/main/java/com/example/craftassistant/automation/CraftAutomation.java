@@ -553,6 +553,7 @@ public final class CraftAutomation {
     }
 
     private void tickWaitingForResources(MinecraftClient client) {
+        if (client.currentScreen instanceof com.example.craftassistant.ui.CraftAssistantScreen) return;
         // A newly reached area or newly collected item starts another full
         // preload pass first. Do not jump straight to the crafting table just
         // because the current inventory happens to contain one recipe.
@@ -972,9 +973,20 @@ public final class CraftAutomation {
         }
         containerPassInProgress = false;
         containerPassCompleted = true;
+        if (client.currentScreen == null) {
+            if (!rebuildPlanFromInventory(client)) return;
+            if (canCraftOneCurrentStep(client.player)) {
+                stage = Stage.WAITING_FOR_TABLE;
+                status = "Хранилище недоступно, но ресурсов в инвентаре хватает. Продолжаю крафт.";
+                notify(client.player, status);
+                return;
+            }
+            setMissing(missingForCurrentStep(client.player));
+        }
         lastObservedResourceInventoryCount = countCurrentStepResourcesInInventory(client.player);
         stage = Stage.WAITING_FOR_RESOURCES;
         status = reason + " Задача сохранена.";
+
         notify(client.player, status);
     }
 
@@ -1001,7 +1013,18 @@ public final class CraftAutomation {
         switch (stage) {
             case SCAN_CHESTS -> openNextChest(client);
             case PICKAXE_RETRY -> {
-                if (--timeout <= 0 && client.currentScreen == null) openPickaxeStorage(client);
+                if (--timeout > 0) return;
+                if (client.currentScreen == null) {
+                    openPickaxeStorage(client);
+                } else if (client.currentScreen instanceof GenericContainerScreen screen
+                        && client.player.currentScreenHandler instanceof GenericContainerScreenHandler generic
+                        && store.matchesPickaxeStorage(screen.getTitle().getString(), generic.getRows())) {
+                    // A delayed open response may arrive during the cooldown.
+                    verifiedPickaxeHandler = generic;
+                    pickaxeMenuSettleTicks = 2;
+                    timeout = 60;
+                    stage = Stage.WAIT_CHEST_OPEN;
+                }
             }
             case WAIT_CHEST_OPEN -> {
                 if (activeResourceSource == ResourceSource.PICKAXE) {
