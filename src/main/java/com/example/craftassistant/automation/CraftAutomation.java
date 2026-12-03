@@ -546,31 +546,60 @@ public final class CraftAutomation {
      * Search them first, then rebuild the plan from the real inventory.
      */
     private List<CraftPlanner.MissingResource> missingIntermediateOutputs(PlayerEntity player) {
-        Map<String, CraftPlanner.MissingResource> needed = new LinkedHashMap<>();
+        Map<String, Long> plannedOutputs = new LinkedHashMap<>();
+        Map<String, ItemStack> templates = new LinkedHashMap<>();
+        Map<String, Integer> firstProducerStep = new LinkedHashMap<>();
+
+        // CraftPlanner may create several one-craft PlanSteps for the same
+        // repeated ingredient (e.g. nine ordinary furnaces for Furnace II).
+        // Aggregate those producer outputs by item key before deciding how many
+        // ready-made items to search for in containers.
         for (int i = 0; i < plan.size() - 1; i++) {
             CraftPlanner.PlanStep producer = plan.get(i);
             ItemStack produced = producer.recipe().output();
-            long usedByLaterSteps = 0;
+            boolean consumedLater = false;
 
-            for (int later = i + 1; later < plan.size(); later++) {
+            for (int later = i + 1; later < plan.size() && !consumedLater; later++) {
+                for (RecipeDefinition.Ingredient ingredient : plan.get(later).recipe().ingredients()) {
+                    if (RecipeStore.matches(ingredient.stack(), produced)) {
+                        consumedLater = true;
+                        break;
+                    }
+                }
+            }
+            if (!consumedLater) continue;
+
+            String key = RecipeStore.matchKey(produced);
+            plannedOutputs.merge(key, producer.crafts() * produced.getCount(), Long::sum);
+            templates.putIfAbsent(key, produced.copy());
+            firstProducerStep.merge(key, i, Math::min);
+        }
+
+        List<CraftPlanner.MissingResource> needed = new ArrayList<>();
+        for (Map.Entry<String, Long> entry : plannedOutputs.entrySet()) {
+            String key = entry.getKey();
+            ItemStack template = templates.get(key);
+            long usedByLaterSteps = 0;
+            int first = firstProducerStep.getOrDefault(key, -1);
+
+            // Calculate downstream demand once per output key, not once per
+            // duplicate producer step. This avoids undercounting/overcounting
+            // repeated 3x3 ingredients.
+            for (int later = first + 1; later < plan.size(); later++) {
                 CraftPlanner.PlanStep consumer = plan.get(later);
                 for (RecipeDefinition.Ingredient ingredient : consumer.recipe().ingredients()) {
-                    if (RecipeStore.matches(ingredient.stack(), produced)) {
+                    if (RecipeStore.matches(ingredient.stack(), template)) {
                         usedByLaterSteps += (long) ingredient.stack().getCount() * consumer.crafts();
                     }
                 }
             }
 
-            long plannedOutput = producer.crafts() * produced.getCount();
-            long wantedFromContainers = Math.min(usedByLaterSteps, plannedOutput);
-            if (wantedFromContainers <= 0) continue;
-
-            String key = RecipeStore.matchKey(produced);
-            CraftPlanner.MissingResource resource =
-                    new CraftPlanner.MissingResource(produced, wantedFromContainers);
-            needed.put(key, resource);
+            long wantedFromContainers = Math.min(entry.getValue(), usedByLaterSteps);
+            if (wantedFromContainers > 0) {
+                needed.add(new CraftPlanner.MissingResource(template, wantedFromContainers));
+            }
         }
-        return new ArrayList<>(needed.values());
+        return needed;
     }
 
     private boolean rebuildPlanFromInventory(MinecraftClient client) {

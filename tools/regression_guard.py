@@ -116,6 +116,11 @@ checks = {
         and "CraftPlanner.create(" in automation
         and "Нашёл готовые промежуточные предметы" in automation
     ),
+    "repeated intermediate producer steps are aggregated before container collection": (
+        "plannedOutputs.merge(key, producer.crafts() * produced.getCount(), Long::sum)" in automation
+        and "firstProducerStep.merge(key, i, Math::min)" in automation
+        and "Calculate downstream demand once per output key" in automation
+    ),
     "server item matching normalises harmless display-name case/spacing without merging different names": (
         "normaliseDisplayName" in store
         and "toLowerCase(Locale.ROOT)" in store
