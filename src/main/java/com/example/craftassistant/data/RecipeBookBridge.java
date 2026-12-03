@@ -6,14 +6,11 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.recipe.CraftingRecipe;
 import net.minecraft.recipe.Recipe;
 import net.minecraft.recipe.RecipeType;
-import net.minecraft.recipe.ShapelessRecipe;
 import net.minecraft.screen.CraftingScreenHandler;
 import net.minecraft.screen.ScreenHandler;
 import net.minecraft.util.Identifier;
 
 import java.util.List;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -36,7 +33,7 @@ public final class RecipeBookBridge {
 
         for (CraftingRecipe candidate : matches) {
             ItemStack candidateOutput = candidate.getOutput(client.world.getRegistryManager());
-            if (RecipeStore.matches(candidateOutput, expectedOutput)) {
+            if (ItemStack.canCombine(candidateOutput, expectedOutput) && candidateOutput.getCount() == expectedOutput.getCount()) {
                 return candidate.getId().toString();
             }
         }
@@ -101,39 +98,19 @@ public final class RecipeBookBridge {
                                               RecipeDefinition definition,
                                               CraftingScreenHandler handler,
                                               int gridStart) {
-        if (serverRecipe instanceof ShapelessRecipe) {
-            Map<String, Long> required = new LinkedHashMap<>();
-            Map<String, Long> available = new LinkedHashMap<>();
-
-            for (RecipeDefinition.Ingredient ingredient : definition.ingredients()) {
-                required.merge(RecipeStore.matchKey(ingredient.stack()),
-                        (long) Math.max(1, ingredient.stack().getCount()), Long::sum);
-            }
-            for (int position = 0; position < 9; position++) {
-                ItemStack actual = handler.getSlot(gridStart + position).getStack();
-                if (!actual.isEmpty()) {
-                    available.merge(RecipeStore.matchKey(actual), (long) actual.getCount(), Long::sum);
-                }
-            }
-
-            long crafts = Long.MAX_VALUE;
-            for (Map.Entry<String, Long> entry : required.entrySet()) {
-                crafts = Math.min(crafts, available.getOrDefault(entry.getKey(), 0L) / entry.getValue());
-            }
-            return crafts == Long.MAX_VALUE ? 0 : crafts;
-        }
-
-        // Shaped recipes must satisfy every saved grid position separately.
+        // Vanilla matching already validated the shape (including offsets and mirror)
+        // or shapeless ingredient multiset. Each occupied vanilla input consumes one.
+        if (definition.ingredients().stream().anyMatch(i -> i.stack().getCount() != 1)) return 0;
         long crafts = Long.MAX_VALUE;
-        boolean found = false;
-        for (RecipeDefinition.Ingredient ingredient : definition.ingredients()) {
-            ItemStack actual = handler.getSlot(gridStart + ingredient.gridPosition()).getStack();
-            if (actual.isEmpty()) return 0;
-            int perCraft = Math.max(1, ingredient.stack().getCount());
-            crafts = Math.min(crafts, actual.getCount() / perCraft);
-            found = true;
+        int occupied = 0;
+        for (int position = 0; position < 9; position++) {
+            ItemStack actual = handler.getSlot(gridStart + position).getStack();
+            if (!actual.isEmpty()) {
+                occupied++;
+                crafts = Math.min(crafts, actual.getCount());
+            }
         }
-        return found && crafts != Long.MAX_VALUE ? crafts : 0;
+        return occupied == definition.ingredients().size() && occupied > 0 ? crafts : 0;
     }
 
     @SuppressWarnings("unchecked")
@@ -152,7 +129,8 @@ public final class RecipeBookBridge {
         if (!candidate.getType().equals(RecipeType.CRAFTING)
                 || !matchesCraftingRecipe(candidate, input, client.world)) return false;
         ItemStack output = candidate.getOutput(client.world.getRegistryManager());
-        return RecipeStore.matches(output, definition.output());
+        return ItemStack.canCombine(output, definition.output()) && output.getCount() == definition.output().getCount()
+                && definition.ingredients().stream().allMatch(i -> i.stack().getCount() == 1);
     }
 
     private static CraftingInventory inventoryFromDefinition(ScreenHandler handler,

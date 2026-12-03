@@ -151,6 +151,15 @@ public final class CraftAssistantClient implements ClientModInitializer {
 
         String label = output.getName().getString();
         String recipeId = RecipeBookBridge.findRecipeId(client, handler, output);
+        // A verified standard recipe consumes one item per occupied input.
+        // Unknown/custom server recipes retain the recorded explicit quantities.
+        if (!recipeId.isBlank()) {
+            ingredients = ingredients.stream().map(ingredient -> {
+                ItemStack single = ingredient.stack().copy();
+                single.setCount(1);
+                return new RecipeDefinition.Ingredient(ingredient.gridPosition(), single);
+            }).toList();
+        }
         STORE.add(new RecipeDefinition(label, "default", 0, output.copy(), ingredients, recipeId));
         client.player.sendMessage(Text.literal(
                 "[Craft Assistant] Серверный рецепт сохранён в локальную книгу: " + label

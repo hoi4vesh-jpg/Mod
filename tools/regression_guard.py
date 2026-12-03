@@ -60,8 +60,8 @@ checks = {
         and "RecipeBookBridge.gridMatchesInputs" in automation
     ),
     "shapeless recipe-book fills count ingredients independent of grid position": (
-        "serverRecipe instanceof ShapelessRecipe" in bridge
-        and "available.merge(RecipeStore.matchKey(actual)" in bridge
+        "occupied == definition.ingredients().size()" in bridge
+        and "Math.min(crafts, actual.getCount())" in bridge
     ),
     "overfilled recipe-book grids wait for server cleanup before exact manual placement": (
         "WAIT_RECIPE_BOOK_CLEAR" in automation
@@ -346,14 +346,14 @@ checks = {
         and "Pick up each source stack once, distribute all planned portions" in automation
         and "fastLocalGridFillActions = !currentBatchUsesRecipeBook;" in automation
         and "fastLocalGridFillActions" in automation
-        and "? 64" in automation
+        and "? Math.min(4, store.getClickBurstSize())" in automation
     ),
-    "custom saved-recipe grid fill bypasses the normal per-click delay": (
-        "if (fastLocalGridFillActions) {\n                actionCooldownTicks = 0;" in automation
-        and "if (fastLocalGridFillActions) actionCooldownTicks = 0;" in automation
+    "custom saved-recipe grid fill respects configured delay": (
+        "if (fastLocalGridFillActions) {\n                actionCooldownTicks = Math.max(1, currentActionDelayTicks());" in automation
+        and "if (fastLocalGridFillActions) {\n            actionCooldownTicks = 0;" in automation
     ),
-    "recipe-book fill uses at most 64 normal clicks per tick and groups a shared source stack": (
-        "fastLocalGridFillActions\n                    ? 64" in automation
+    "local fill uses at most four configured clicks per tick and groups a shared source stack": (
+        "fastLocalGridFillActions\n                    ? Math.min(4, store.getClickBurstSize())" in automation
         and "for (Portion portion : portions)" in automation
         and "if (totalToMove < remainingInSource)" in automation
     ),
@@ -530,6 +530,27 @@ checks.update({
     ),
 })
 
+checks.update({
+    "local grid uses physical stack variants and tested allocation": (
+        "GridAllocation.allocate(sources, cells" in automation and
+        "RecipeStore.fingerprint(stack)" in automation and
+        (ROOT / "src/test/java/com/example/craftassistant/automation/GridAllocationTest.java").is_file()
+    ),
+    "manual clicks validate observed slots and cursor before and after": (
+        "verifyManualClickState(client.player.currentScreenHandler)" in automation
+        and "predictManualClick(action)" in automation and "ItemStack.canCombine(slot, cursor)" in automation
+    ),
+    "exact local batch checked before collecting": (
+        automation.count("SavedRecipeGrid.exactBatch(handler, recipe, currentGridStart, currentBatchCrafts)") >= 2
+    ),
+    "physical inventory merges use vanilla stack compatibility": (
+        "ItemStack.canCombine(existing, cursor)" in automation and "ItemStack.canCombine(existing, output)" in automation
+    ),
+    "fallback retains original result count": (
+        "inventoryCountBefore = countInPlayerInventory(handler, recipe.output(), client.player);\n            click(client, handler, currentResultSlot, 0, SlotActionType.PICKUP);" not in automation
+    ),
+    "registry tests load matching Fabric JUnit": "fabric-loader-junit:0.14.21" in build,
+})
 failed = [name for name, ok in checks.items() if not ok]
 for name, ok in checks.items():
     print(f"[{'PASS' if ok else 'FAIL'}] {name}")

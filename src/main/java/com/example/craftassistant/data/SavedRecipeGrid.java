@@ -92,6 +92,18 @@ public final class SavedRecipeGrid {
         return hasIngredients && crafts != Long.MAX_VALUE ? crafts : 0;
     }
 
+    /** Exact per-cell quantity, including intentionally empty cells. */
+    public static boolean exactBatch(CraftingScreenHandler handler, RecipeDefinition recipe,
+                                     int gridStart, long batch) {
+        if (batch < 1 || craftsAvailable(handler, recipe, gridStart) != batch) return false;
+        for (int position = 0; position < 9; position++) {
+            ItemStack wanted = expectedAt(recipe, position);
+            ItemStack actual = handler.getSlot(gridStart + position).getStack();
+            if (actual.getCount() != (long) wanted.getCount() * batch) return false;
+        }
+        return true;
+    }
+
     public static ItemStack expectedAt(RecipeDefinition recipe, int position) {
         if (recipe == null || position < 0 || position >= 9) return ItemStack.EMPTY;
         for (RecipeDefinition.Ingredient ingredient : recipe.ingredients()) {

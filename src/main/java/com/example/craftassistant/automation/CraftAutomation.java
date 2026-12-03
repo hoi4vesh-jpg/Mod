@@ -68,6 +68,10 @@ public final class CraftAutomation {
     private final RecipeStore store;
     private final DiagnosticTrace diagnosticTrace = new DiagnosticTrace(64);
     private final Deque<ClickAction> actions = new ArrayDeque<>();
+    private final Map<Integer, ItemStack> expectedManualSlots = new LinkedHashMap<>();
+    private ItemStack expectedManualCursor = ItemStack.EMPTY;
+    private ScreenHandler manualHandler;
+    private int gridStableTicks;
     private final Map<String, MissingRequirement> missing = new LinkedHashMap<>();
     private final List<BlockPos> chestCandidates = new ArrayList<>();
 
@@ -308,6 +312,11 @@ public final class CraftAutomation {
             return;
         }
 
+        if (manualHandler != null && !verifyManualClickState(client.player.currentScreenHandler)) {
+            fail(client, "CA-GRID-DESYNC: сервер или игрок изменил слоты раскладки. Остановлено без следующих кликов.");
+            return;
+        }
+
         // Do not reclaim the cursor while a planned click sequence still has
         // pending destinations. The cursor is temporarily used to move stacks.
         if (actions.isEmpty() && client.player.currentScreenHandler != null
@@ -345,7 +354,7 @@ public final class CraftAutomation {
             }
 
             int burst = fastLocalGridFillActions
-                    ? 64
+                    ? Math.min(4, store.getClickBurstSize())
                     : store.isAutoSpeedEnabled()
                         ? Math.min(autoEffectiveBurstSize, store.getClickBurstSize())
                         : store.getClickBurstSize();
@@ -353,11 +362,19 @@ public final class CraftAutomation {
             while (!actions.isEmpty() && processed < Math.max(1, burst)) {
                 ClickAction action = actions.removeFirst();
                 if (action.sourceSlot()) lastSourceSlot = action.slot();
+                if (manualHandler != null && !predictManualClick(action)) {
+                    fail(client, "CA-GRID-CLICK: небезопасная операция раскладки. Остановлено.");
+                    return;
+                }
                 click(client, client.player.currentScreenHandler, action.slot(), action.button(), action.type());
+                if (manualHandler != null && !verifyManualClickState(client.player.currentScreenHandler)) {
+                    fail(client, "CA-GRID-DESYNC: результат клика не совпал с ожидаемым.");
+                    return;
+                }
                 processed++;
             }
             if (fastLocalGridFillActions) {
-                actionCooldownTicks = 0;
+                actionCooldownTicks = Math.max(1, currentActionDelayTicks());
                 if (actions.isEmpty()) fastLocalGridFillActions = false;
             } else {
                 actionCooldownTicks = currentActionDelayTicks();
@@ -576,6 +593,10 @@ public final class CraftAutomation {
             return;
         }
 
+        if (!RecipeStore.matches(output, recipe.output()) || output.getCount() != recipe.output().getCount()) {
+            fail(client, "Выходной предмет изменился во время ожидания места.");
+            return;
+        }
         if (hasInventorySpace(client.player, output)) {
             lastObservedOutputCount = countInPlayerInventory(handler, output, client.player);
             stableTicks = 0;
@@ -1073,6 +1094,7 @@ public final class CraftAutomation {
         long batch = Math.min(remainingInStep, availableCapacity);
 
         if (batch < 1) {
+            if (placeOnly) { fail(client, "Недостаточно ингредиентов для заполнения сетки из инвентаря."); return; }
             setMissing(missingForCurrentStep(client.player));
             beginChestSearch(client);
             return;
@@ -1105,40 +1127,35 @@ public final class CraftAutomation {
         completedBatchCrafts = 0;
         cleanupQueued = false;
 
-        Map<Integer, Integer> simulatedCounts = new LinkedHashMap<>();
-        Map<Integer, List<Portion>> transfers = new LinkedHashMap<>();
+        List<GridAllocation.Source> sources = new ArrayList<>();
+        List<GridAllocation.Cell> cells = new ArrayList<>();
         for (int slotId = 10; slotId <= 45; slotId++) {
             Slot source = handler.getSlot(slotId);
+            ItemStack stack = source.getStack();
             if (source.inventory == client.player.getInventory()
-                    && source.getIndex() >= 0 && source.getIndex() < 36) {
-                simulatedCounts.put(slotId, source.getStack().getCount());
+                    && source.getIndex() >= 0 && source.getIndex() < 36 && !stack.isEmpty()) {
+                sources.add(new GridAllocation.Source(slotId, RecipeStore.matchKey(stack),
+                        RecipeStore.fingerprint(stack), stack.getCount()));
             }
         }
-
         for (RecipeDefinition.Ingredient ingredient : recipe.ingredients()) {
-            long needed = (long) ingredient.stack().getCount() * batch;
             int targetSlot = currentGridStart + ingredient.gridPosition();
-
-            for (int sourceSlot = 10; sourceSlot <= 45 && needed > 0; sourceSlot++) {
-                Slot source = handler.getSlot(sourceSlot);
-                if (source.inventory != client.player.getInventory()) continue;
-                ItemStack stack = source.getStack();
-                int simulated = simulatedCounts.getOrDefault(sourceSlot, 0);
-                if (simulated <= 0 || stack.isEmpty() || !RecipeStore.matches(stack, ingredient.stack())) continue;
-
-                int take = (int) Math.min(simulated, needed);
-                transfers.computeIfAbsent(sourceSlot, ignored -> new ArrayList<>())
-                        .add(new Portion(targetSlot, take));
-                simulatedCounts.put(sourceSlot, simulated - take);
-                needed -= take;
-            }
-
-            if (needed > 0) {
-                actions.clear();
-                setMissing(missingForCurrentStep(client.player));
-                beginChestSearch(client);
-                return;
-            }
+            ItemStack stack = ingredient.stack();
+            cells.add(new GridAllocation.Cell(targetSlot, RecipeStore.matchKey(stack),
+                    RecipeStore.fingerprint(stack), stack.getCount(),
+                    handler.getSlot(targetSlot).getMaxItemCount(stack)));
+        }
+        GridAllocation.Plan allocation = GridAllocation.allocate(sources, cells, (int) batch);
+        if (allocation.crafts() < 1) {
+            fail(client, "CA-GRID-ALLOCATION: ингредиенты подходят по названию, но нельзя безопасно объединить их в ячейках.");
+            return;
+        }
+        currentBatchCrafts = allocation.crafts();
+        batch = currentBatchCrafts;
+        Map<Integer, List<Portion>> transfers = new LinkedHashMap<>();
+        for (GridAllocation.Move move : allocation.moves()) {
+            transfers.computeIfAbsent(move.sourceSlot(), ignored -> new ArrayList<>())
+                    .add(new Portion(move.targetSlot(), move.count()));
         }
 
         for (Map.Entry<Integer, List<Portion>> transfer : transfers.entrySet()) {
@@ -1193,13 +1210,61 @@ public final class CraftAutomation {
         // in Minecraft's vanilla recipe manager. Confirm our saved 3x3 pattern
         // against the live handler before waiting for the server output.
         fastLocalGridFillActions = !currentBatchUsesRecipeBook;
-        if (fastLocalGridFillActions) actionCooldownTicks = 0;
+        if (fastLocalGridFillActions) {
+            actionCooldownTicks = 0;
+            manualHandler = handler;
+            expectedManualSlots.clear();
+            for (ClickAction action : actions) expectedManualSlots.putIfAbsent(action.slot(), handler.getSlot(action.slot()).getStack().copy());
+            for (int i = 0; i < 9; i++) expectedManualSlots.putIfAbsent(currentGridStart + i, handler.getSlot(currentGridStart + i).getStack().copy());
+            expectedManualCursor = handler.getCursorStack().copy();
+            gridStableTicks = 0;
+        }
         stage = Stage.WAIT_GRID_CONFIRM;
         timeout = SAVED_GRID_CONFIRM_TIMEOUT_TICKS;
         resultWaitRetries = 0;
         resultWaitTicks = 0;
         status = "Локальная книга: автоматически заполняю сетку 3×3 для партии "
                 + batch + " крафтов. Проверяю раскладку.";
+    }
+
+    /** Checks the observed client state; it is not a server acknowledgement. */
+    private boolean verifyManualClickState(ScreenHandler handler) {
+        if (handler != manualHandler || !ItemStack.areEqual(expectedManualCursor, handler.getCursorStack())) return false;
+        for (Map.Entry<Integer, ItemStack> entry : expectedManualSlots.entrySet()) {
+            if (!ItemStack.areEqual(entry.getValue(), handler.getSlot(entry.getKey()).getStack())) return false;
+        }
+        return true;
+    }
+
+    /** Simulate only safe PICKUP operations, never an incompatible stack swap. */
+    private boolean predictManualClick(ClickAction action) {
+        if (action.type() != SlotActionType.PICKUP || (action.button() != 0 && action.button() != 1)) return false;
+        ItemStack slot = expectedManualSlots.get(action.slot()).copy();
+        ItemStack cursor = expectedManualCursor.copy();
+        Slot live = manualHandler.getSlot(action.slot());
+        boolean right = action.button() == 1;
+        if (cursor.isEmpty()) {
+            if (slot.isEmpty()) return false;
+            int count = right ? (slot.getCount() + 1) / 2 : slot.getCount();
+            cursor = slot.split(count);
+        } else {
+            if (!live.canInsert(cursor) || (!slot.isEmpty() && !ItemStack.canCombine(slot, cursor))) return false;
+            int capacity = Math.min(cursor.getMaxCount(), live.getMaxItemCount(cursor)) - slot.getCount();
+            int count = Math.min(capacity, right ? 1 : cursor.getCount());
+            if (count <= 0) return false;
+            if (slot.isEmpty()) slot = cursor.split(count);
+            else { slot.increment(count); cursor.decrement(count); }
+        }
+        expectedManualSlots.put(action.slot(), slot.isEmpty() ? ItemStack.EMPTY : slot);
+        expectedManualCursor = cursor.isEmpty() ? ItemStack.EMPTY : cursor;
+        return true;
+    }
+
+    private void clearManualClickState() {
+        manualHandler = null;
+        expectedManualSlots.clear();
+        expectedManualCursor = ItemStack.EMPTY;
+        gridStableTicks = 0;
     }
 
     private void waitForRecipeBookFill(MinecraftClient client, CraftingScreenHandler handler) {
@@ -1277,7 +1342,8 @@ public final class CraftAutomation {
         SavedRecipeGrid.Inspection inspection =
                 SavedRecipeGrid.inspect(handler, recipe, currentGridStart);
 
-        if (!inspection.matches()) {
+        if (!inspection.matches() || !SavedRecipeGrid.exactBatch(handler, recipe, currentGridStart, currentBatchCrafts)) {
+            gridStableTicks = 0;
             if (--timeout <= 0) {
                 String details = "Сохранённая сетка 3×3 не совпала после раскладки: " + inspection.message();
                 writeDiagnostic(client, "CA-LOCAL-GRID-MISMATCH", details);
@@ -1288,12 +1354,14 @@ public final class CraftAutomation {
             return;
         }
 
+        if (++gridStableTicks < 3) return;
         ItemStack shown = handler.getSlot(currentResultSlot).getStack();
         if (!shown.isEmpty()) {
-            if (RecipeStore.matches(shown, recipe.output())) {
+            if (RecipeStore.matches(shown, recipe.output()) && shown.getCount() == recipe.output().getCount()) {
                 timeout = SERVER_RESPONSE_TIMEOUT_TICKS;
                 resultWaitRetries = 0;
                 resultWaitTicks = 0;
+                clearManualClickState();
                 stage = Stage.WAIT_RESULT;
                 status = "Сетка сервера совпала с сохранённым рецептом. Получен результат — забираю.";
                 return;
@@ -1323,7 +1391,11 @@ public final class CraftAutomation {
         RecipeDefinition recipe = plan.get(stepIndex).recipe();
         resultWaitTicks++;
         ItemStack result = handler.getSlot(currentResultSlot).getStack();
-        if (!result.isEmpty() && RecipeStore.matches(result, recipe.output())) {
+        if (!result.isEmpty() && RecipeStore.matches(result, recipe.output()) && result.getCount() == recipe.output().getCount()) {
+            if (!currentBatchUsesRecipeBook && !SavedRecipeGrid.exactBatch(handler, recipe, currentGridStart, currentBatchCrafts)) {
+                fail(client, "CA-GRID-DESYNC: сетка изменилась перед получением результата.");
+                return;
+            }
             calibrateAutoSpeed(resultWaitTicks);
             if (placeOnly) {
                 placeOnly = false;
@@ -1372,18 +1444,31 @@ public final class CraftAutomation {
         RecipeDefinition recipe = plan.get(stepIndex).recipe();
         long now = countInPlayerInventory(handler, recipe.output(), client.player);
         ItemStack remainingOutput = handler.getSlot(currentResultSlot).getStack();
+        if (!remainingOutput.isEmpty() && (!RecipeStore.matches(remainingOutput, recipe.output())
+                || remainingOutput.getCount() != recipe.output().getCount())) {
+            fail(client, "Выходной предмет изменился во время получения партии.");
+            return;
+        }
+        if (now - inventoryCountBefore > currentBatchCrafts * (long) recipe.output().getCount()) {
+            fail(client, "Получено больше запланированной партии.");
+            return;
+        }
 
         if (now > inventoryCountBefore) {
             if (now == lastObservedOutputCount) stableTicks++;
             else stableTicks = 0;
             lastObservedOutputCount = now;
 
-            if (remainingOutput.isEmpty()) {
+            if (remainingOutput.isEmpty() && stableTicks >= 3) {
                 finishProducedBatch(client, handler, now - inventoryCountBefore, recipe);
                 return;
             }
 
-            if (stableTicks >= 4) {
+            if (!remainingOutput.isEmpty() && stableTicks >= 4) {
+                if (now - inventoryCountBefore >= currentBatchCrafts * (long) recipe.output().getCount()) {
+                    finishProducedBatch(client, handler, now - inventoryCountBefore, recipe);
+                    return;
+                }
                 if (hasInventorySpace(client.player, remainingOutput)) {
                     click(client, handler, currentResultSlot, 0, SlotActionType.QUICK_MOVE);
                     stableTicks = 0;
@@ -1405,7 +1490,7 @@ public final class CraftAutomation {
             }
 
             // Fallback for servers which don't implement quick-move on crafting output.
-            inventoryCountBefore = countInPlayerInventory(handler, recipe.output(), client.player);
+            // Keep the original batch baseline, including results already collected.
             click(client, handler, currentResultSlot, 0, SlotActionType.PICKUP);
             timeout = SERVER_RESPONSE_TIMEOUT_TICKS;
             stage = Stage.WAIT_FALLBACK_OUTPUT;
@@ -1603,7 +1688,7 @@ public final class CraftAutomation {
         for (int i = 0; i < 36; i++) {
             ItemStack existing = player.getInventory().getStack(i);
             if (existing.isEmpty()) return true;
-            if (RecipeStore.matches(existing, stack) && existing.getCount() < existing.getMaxCount()) return true;
+            if (ItemStack.canCombine(existing, stack) && existing.getCount() < existing.getMaxCount()) return true;
         }
         return false;
     }
@@ -1613,7 +1698,7 @@ public final class CraftAutomation {
             Slot slot = handler.getSlot(slotId);
             if (slot.inventory != client.player.getInventory() || !slot.canInsert(output)) continue;
             ItemStack existing = slot.getStack();
-            if (!existing.isEmpty() && RecipeStore.matches(existing, output)
+            if (!existing.isEmpty() && ItemStack.canCombine(existing, output)
                     && slot.getMaxItemCount(output) - existing.getCount() >= output.getCount()) {
                 return slotId;
             }
@@ -1671,7 +1756,7 @@ public final class CraftAutomation {
             if (existing.isEmpty()) {
                 if (slot.getMaxItemCount(cursor) >= cursor.getCount()) return i;
                 if (partialMerge < 0) partialMerge = i;
-            } else if (RecipeStore.matches(existing, cursor)) {
+            } else if (ItemStack.canCombine(existing, cursor)) {
                 int free = slot.getMaxItemCount(cursor) - existing.getCount();
                 if (free >= cursor.getCount()) return i;
                 if (free > 0 && partialMerge < 0) partialMerge = i;
@@ -1684,7 +1769,7 @@ public final class CraftAutomation {
         if (slot.inventory != client.player.getInventory() || !slot.canInsert(cursor)) return false;
         ItemStack existing = slot.getStack();
         if (existing.isEmpty()) return slot.getMaxItemCount(cursor) > 0;
-        return RecipeStore.matches(existing, cursor)
+        return ItemStack.canCombine(existing, cursor)
                 && slot.getMaxItemCount(cursor) > existing.getCount();
     }
 
@@ -1847,6 +1932,7 @@ public final class CraftAutomation {
             }
         }
         diagnosticTrace.clear();
+        clearManualClickState();
         active = false;
         stage = Stage.IDLE;
         actions.clear();

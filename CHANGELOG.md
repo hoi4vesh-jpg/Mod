@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0-alpha.18 — 2026-12-03
+- Restore Minecraft-aware JUnit via matching Fabric Loader JUnit; adjust headless client environment.
+- Allocate each local grid cell from physically compatible stacks only; reduce batch size if needed and stop safely on impossible allocation.
+- Validate expected slots/cursor before and after each local placement click; limit bursts to four and respect configured delay. Verify exact grid counts before collecting output.
+- Validate output identity/count before repeated collection and retain the original inventory baseline when falling back from shift-click.
+- Normalize newly recorded ordinary Minecraft recipes to one item per occupied slot only when a matching standard recipe and exact output are verified. Preserve custom and existing saved recipe counts.
+- Add deterministic allocation tests. Real multiplayer testing remains required.
+
 ## 0.1.0-alpha.17 — 2026-12-03
 - Infrastructure release: Gradle 8.6 Wrapper (official distribution checksum), JUnit 5, JaCoCo and advisory SpotBugs.
 - Existing regression checks retained; added checks for build infrastructure, exact client compatibility and installable JAR metadata.

@@ -104,13 +104,16 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v6
       - name: Install virtual display and Mesa
-        run: sudo apt-get update && sudo apt-get install -y xvfb xauth libgl1-mesa-dri libglx-mesa0 libopenal1
+        run: sudo apt-get update && sudo apt-get install -y xvfb xauth libgl1-mesa-dri libglx-mesa0 libopenal1 libflite1
       - name: Launch development client to title screen
         shell: bash
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
+          ALSOFT_DRIVERS: 'null'
         run: |
           set -euo pipefail
+          mkdir -p run
+          printf 'onboardAccessibility:false\n' > run/options.txt
           timeout --kill-after=20s 480s xvfb-run -a ./gradlew --no-daemon --stacktrace runClient -PcraftAssistantSmoke 2>&1 | tee client-smoke.log
           grep -F 'CRAFT_ASSISTANT_CLIENT_SMOKE_OK' client-smoke.log
       - name: Upload experimental client logs
