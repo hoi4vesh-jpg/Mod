@@ -28,6 +28,7 @@ public final class RecipeStore {
     private int clickBurstSize = 8;
     private boolean autoSpeedEnabled = true;
     private String quickRecipeSignature = "";
+    private String lastSelectedRecipeSignature = "";
     private int maxContainerSweeps = 3;
     private ResourceSource resourceSource = ResourceSource.CONTAINERS;
     private String pickaxeStorageTitle = "";
@@ -43,6 +44,7 @@ public final class RecipeStore {
             clickBurstSize = Math.max(1, Math.min(32, intOr(root, "clickBurstSize", 8)));
             autoSpeedEnabled = boolOr(root, "autoSpeedEnabled", true);
             quickRecipeSignature = stringOr(root, "quickRecipeSignature", "");
+            lastSelectedRecipeSignature = stringOr(root, "lastSelectedRecipeSignature", "");
             maxContainerSweeps = Math.max(1, Math.min(20, intOr(root, "maxContainerSweeps", 3)));
             resourceSource = ResourceSource.parse(stringOr(root, "resourceSource", "CONTAINERS"));
             pickaxeStorageTitle = stringOr(root, "pickaxeStorageTitle", "");
@@ -83,7 +85,8 @@ public final class RecipeStore {
         try {
             Files.createDirectories(file.getParent());
             JsonObject root = new JsonObject();
-            root.addProperty("format", 8);
+            root.addProperty("format", 9);
+            root.addProperty("lastSelectedRecipeSignature", lastSelectedRecipeSignature);
             root.addProperty("resourceSource", resourceSource.name());
             root.addProperty("pickaxeStorageTitle", pickaxeStorageTitle);
             root.addProperty("pickaxeStorageRows", pickaxeStorageRows);
@@ -244,6 +247,21 @@ public final class RecipeStore {
         ItemStack single = stack.copy();
         single.setCount(1);
         return single.writeNbt(new NbtCompound()).toString();
+    }
+
+    public void rememberSelectedRecipe(int index) {
+        RecipeDefinition recipe = get(index);
+        String selected = recipe == null ? "" : signature(recipe);
+        if (!selected.equals(lastSelectedRecipeSignature)) {
+            lastSelectedRecipeSignature = selected;
+            save();
+        }
+    }
+
+    public int lastSelectedRecipeIndex() {
+        for (int i = 0; i < recipes.size(); i++)
+            if (signature(recipes.get(i)).equals(lastSelectedRecipeSignature)) return i;
+        return recipes.isEmpty() ? -1 : 0;
     }
 
     public void setQuickRecipe(RecipeDefinition recipe) {

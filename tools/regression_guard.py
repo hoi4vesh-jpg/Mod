@@ -610,6 +610,33 @@ checks.update({
         and "if (activeResourceSource == ResourceSource.PICKAXE) lootCurrentChest(client);" in automation
     ),
 })
+checks.update({
+    "all source crafts from pickaxe before considering containers": (
+        "if (craftAfterPickaxe(client)) return;" in automation
+        and automation.index("if (craftAfterPickaxe(client)) return;", automation.index("private void finishChestSearch"))
+            < automation.index("beginContainerPhase(client);", automation.index("private void finishChestSearch"))
+    ),
+    "intermediate producer is drained before returning to target": (
+        "CraftPlanner.continueIntermediate(drainingIntermediate" in automation
+        and "drainingIntermediate = recipe;" in automation and "directCrafts(producer, inventory)" in planner
+    ),
+    "quick N uses all direct stock without counting existing output or scanning": (
+        "quickInventoryOnly = true;" in automation and "CraftPlanner.directCrafts(recipe, inventoryCounts(client.player))" in automation
+        and "if (quickInventoryOnly) { complete(client); return; }" in automation
+    ),
+    "pause screen dismissed only during multiplayer automation": (
+        "instanceof net.minecraft.client.gui.screen.GameMenuScreen" in automation and "!client.isInSingleplayer()" in automation
+    ),
+    "selected recipe signature persisted and delete is on Recipes page": (
+        "lastSelectedRecipeSignature" in store and "lastSelectedRecipeIndex()" in screen
+        and "rememberSelectedRecipe(index)" in screen
+        and "deleteButton = addDrawableChild" in screen[screen.index("private void initRecipePage"):screen.index("private void initSettingsPage")]
+        and "deleteButton = addDrawableChild" not in screen[screen.index("private void initSettingsPage"):screen.index("private static String resourceSourceButtonText")]
+    ),
+    "pickaxe waits after closing crafting screen before opening": (
+        "PICKAXE_AFTER_CLOSE_TICKS = 4" in automation and "resourceOpenDelay > 0" in automation
+    ),
+})
 failed = [name for name, ok in checks.items() if not ok]
 for name, ok in checks.items():
     print(f"[{'PASS' if ok else 'FAIL'}] {name}")

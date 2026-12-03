@@ -40,6 +40,33 @@ public final class CraftPlanner {
         return new Plan(compactAdjacentSteps(planner.steps), planner.scheduledCrafts, missingItems);
     }
 
+    /** Count direct repetitions without a target-amount or grid-size cap. */
+    public static long directCrafts(RecipeDefinition recipe, Map<String, Long> inventory) {
+        if (recipe == null || recipe.ingredients().isEmpty()) return 0;
+        Map<String, Long> perCraft = new LinkedHashMap<>();
+        for (RecipeDefinition.Ingredient ingredient : recipe.ingredients()) {
+            perCraft.merge(RecipeStore.matchKey(ingredient.stack()), (long) ingredient.stack().getCount(), Long::sum);
+        }
+        long result = MAX_TOTAL_CRAFTS;
+        for (var entry : perCraft.entrySet())
+            result = Math.min(result, inventory.getOrDefault(entry.getKey(), 0L) / Math.max(1, entry.getValue()));
+        return result;
+    }
+
+    /** Preserve a started producer until its existing inputs are exhausted.
+     * Do not start it if the final target is already reached.
+     */
+    public static Plan continueIntermediate(RecipeDefinition producer, RecipeDefinition target,
+                                            Map<String, Long> inventory, long targetAmount) {
+        if (producer == null || target == null || RecipeStore.matches(producer.output(), target.output())
+                || inventory.getOrDefault(RecipeStore.matchKey(target.output()), 0L) >= targetAmount)
+            return null;
+        long crafts = directCrafts(producer, inventory);
+        // Self-consuming recipes must not be allowed to create an endless stage.
+        if (producer.ingredients().stream().anyMatch(i -> RecipeStore.matches(i.stack(), producer.output()))) return null;
+        return crafts > 0 ? new Plan(List.of(new PlanStep(producer, crafts)), crafts, List.of()) : null;
+    }
+
     /** Prefer any immediately craftable selected output to making its missing
      * intermediates. Replan from live stock when the returned tranche ends.
      */

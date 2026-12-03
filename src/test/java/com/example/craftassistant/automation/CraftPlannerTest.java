@@ -88,6 +88,34 @@ class CraftPlannerTest {
         assertEquals(19, plan.steps().get(0).crafts());
     }
 
+    @Test void drainsIntermediateBeforeReturningToTarget() {
+        var tierOne = recipe(new ItemStack(Items.FURNACE), new ItemStack(Items.COBBLESTONE, 8));
+        var higher = new ItemStack(Items.FURNACE);
+        higher.setCustomName(net.minecraft.text.Text.literal("Печь II"));
+        ItemStack[] inputs = new ItemStack[9];
+        java.util.Arrays.setAll(inputs, i -> new ItemStack(Items.FURNACE));
+        var target = recipe(higher, inputs);
+        var inventory = Map.of(RecipeStore.matchKey(tierOne.output()), 64L,
+                               RecipeStore.matchKey(new ItemStack(Items.COBBLESTONE)), 1024L);
+        var tranche = CraftPlanner.continueIntermediate(tierOne, target, inventory, 100);
+        assertNotNull(tranche);
+        assertSame(tierOne, tranche.steps().get(0).recipe());
+        assertEquals(128, tranche.steps().get(0).crafts());
+        assertNull(CraftPlanner.continueIntermediate(tierOne, target,
+                Map.of(RecipeStore.matchKey(tierOne.output()), 192L), 100));
+        assertNull(CraftPlanner.continueIntermediate(tierOne, target,
+                Map.of(RecipeStore.matchKey(target.output()), 100L,
+                       RecipeStore.matchKey(new ItemStack(Items.COBBLESTONE)), 1024L), 100));
+    }
+
+    @Test void quickCraftCountsAllInventoryInputsRegardlessOfExistingOutput() {
+        var target = recipe(new ItemStack(Items.STICK, 4), new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.OAK_PLANKS));
+        assertEquals(128, CraftPlanner.directCrafts(target,
+                Map.of(RecipeStore.matchKey(new ItemStack(Items.OAK_PLANKS)), 256L,
+                       RecipeStore.matchKey(target.output()), 999L)));
+        assertEquals(0, CraftPlanner.directCrafts(target, Map.of()));
+    }
+
     @Test void rejectsCyclicRecipes() {
         var a = recipe(new ItemStack(Items.STICK), new ItemStack(Items.OAK_PLANKS));
         var b = recipe(new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.STICK));

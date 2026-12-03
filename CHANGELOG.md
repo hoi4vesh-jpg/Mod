@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0-alpha.22 — 2026-12-03
+- All mode crafts from each successful pickaxe pass before checking chests; rechecks the pickaxe after crafting. Chests are a fallback when a pickaxe pass cannot provide a craft.
+- Close the pause menu automatically while multiplayer automation is running. Other menus are not automatically dismissed by this rule.
+- Keep a started intermediate recipe while its existing ingredients can support more crafts, then replan the target. Avoid alternating furnace tiers every batch.
+- N crafts all directly available repetitions of its assigned recipe from inventory, independent of existing output stock, without searching for more ingredients.
+- Persist explicitly selected recipe by signature; saving a different recipe does not change it. Delete moved to Recipes with confirmation.
+- Wait four ticks after closing a crafting/container screen before opening pickaxe; start looting immediately after verified menu settling. Keep observed-transfer checks.
+
 ## 0.1.0-alpha.21 — 2026-12-03
 - Three persistent resource modes: containers, pickaxe only, and all (pickaxe before nearby containers). Movement does not trigger a scan in pickaxe-only mode.
 - Pickaxe opening/transfer failures retry with cooldown and retain the task; exhausted retries pause or advance to containers in All mode. Unknown menus are never used.

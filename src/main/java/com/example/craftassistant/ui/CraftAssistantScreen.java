@@ -82,8 +82,7 @@ public final class CraftAssistantScreen extends Screen {
     private int messageColor = 0xFFB8C7D9;
 
     public CraftAssistantScreen() {
-        this(false, false, CraftAssistantClient.STORE.size() == 0
-                ? -1 : CraftAssistantClient.STORE.size() - 1, 0);
+        this(false, false, CraftAssistantClient.STORE.lastSelectedRecipeIndex(), 0);
     }
 
     private CraftAssistantScreen(boolean settingsPage, boolean quickPage,
@@ -243,7 +242,12 @@ public final class CraftAssistantScreen extends Screen {
             updatePageButtons();
         }).dimensions(innerX + 33, footerY, 28, 19).build());
 
+        deleteButton = addDrawableChild(ButtonWidget.builder(uiText("Удалить"), button -> deleteSelected())
+                .dimensions(innerX + innerWidth - 80, footerY, 80, 19).build());
         rebuildFilter();
+        int chosenRow = filteredIndices.indexOf(selectedIndex);
+        if (chosenRow >= 0 && (chosenRow < listOffset || chosenRow >= listOffset + visibleRows))
+            listOffset = Math.min(chosenRow, maxListOffset());
         updatePageButtons();
     }
 
@@ -403,20 +407,17 @@ public final class CraftAssistantScreen extends Screen {
         settingsShowMessage = !settingsCompactHeight && settingsMessageY + 9 < settingsFooterY - 2;
 
         int buttonGap = 3;
-        int buttonWidth = Math.max(1, (innerWidth - buttonGap * 3) / 4);
+        int buttonWidth = Math.max(1, (innerWidth - buttonGap * 2) / 3);
 
         saveButton = addDrawableChild(ButtonWidget.builder(uiText("Сохранить"), button -> saveSettings())
                 .dimensions(innerX, settingsFooterY, buttonWidth, 20).build());
 
-        deleteButton = addDrawableChild(ButtonWidget.builder(uiText("Удалить"), button -> deleteSelected())
-                .dimensions(innerX + buttonWidth + buttonGap, settingsFooterY, buttonWidth, 20).build());
-
         startButton = addDrawableChild(ButtonWidget.builder(uiText("▶ Старт"), button -> start())
-                .dimensions(innerX + (buttonWidth + buttonGap) * 2, settingsFooterY, buttonWidth, 20).build());
+                .dimensions(innerX + buttonWidth + buttonGap, settingsFooterY, buttonWidth, 20).build());
 
         stopButton = addDrawableChild(ButtonWidget.builder(uiText("■ Стоп"),
                         button -> CraftAssistantClient.AUTOMATION.stop(client))
-                .dimensions(innerX + (buttonWidth + buttonGap) * 3, settingsFooterY, buttonWidth, 20).build());
+                .dimensions(innerX + (buttonWidth + buttonGap) * 2, settingsFooterY, buttonWidth, 20).build());
 
         updateActionButtons();
     }
@@ -490,6 +491,7 @@ public final class CraftAssistantScreen extends Screen {
 
     private void selectRecipe(int index) {
         selectedIndex = index;
+        CraftAssistantClient.STORE.rememberSelectedRecipe(index);
         setMessage("Выбран: " + selectedTitle(), 0xFFB8C7D9);
         updateActionButtons();
     }
@@ -538,12 +540,22 @@ public final class CraftAssistantScreen extends Screen {
     }
 
     private void deleteSelected() {
-        if (CraftAssistantClient.STORE.get(selectedIndex) == null) return;
-        CraftAssistantClient.STORE.remove(selectedIndex);
-        selectedIndex = CraftAssistantClient.STORE.size() == 0
-                ? -1 : Math.min(selectedIndex, CraftAssistantClient.STORE.size() - 1);
-        setMessage("Рецепт удалён.", 0xFFFFCC66);
-        client.setScreen(new CraftAssistantScreen(false, false, selectedIndex, listOffset));
+        RecipeDefinition selected = CraftAssistantClient.STORE.get(selectedIndex);
+        if (selected == null || client == null) return;
+        if (CraftAssistantClient.AUTOMATION.isActive() || CraftAssistantClient.QUICK_AUTOMATION.isActive()) {
+            setMessage("Останови автоматизацию перед удалением рецепта.", 0xFFFFCC66);
+            return;
+        }
+        final int index = selectedIndex;
+        client.setScreen(new net.minecraft.client.gui.screen.ConfirmScreen(confirmed -> {
+            if (confirmed && CraftAssistantClient.STORE.get(index) == selected) {
+                CraftAssistantClient.STORE.remove(index);
+                selectedIndex = CraftAssistantClient.STORE.size() == 0
+                        ? -1 : Math.min(index, CraftAssistantClient.STORE.size() - 1);
+                CraftAssistantClient.STORE.rememberSelectedRecipe(selectedIndex);
+            }
+            client.setScreen(new CraftAssistantScreen(false, false, selectedIndex, listOffset));
+        }, Text.literal("Удалить рецепт?"), Text.literal(selected.label())));
     }
 
     private void start() {

@@ -136,6 +136,10 @@ public final class CraftAutomation {
     private boolean active;
     private boolean cleanupQueued;
     private boolean placeOnly;
+    private boolean quickInventoryOnly;
+    private RecipeDefinition drainingIntermediate;
+    private int resourceOpenDelay;
+    private static final int PICKAXE_AFTER_CLOSE_TICKS = 4;
     private boolean fastLocalGridFillActions;
     private boolean hasCompletedBatchInTask;
     private boolean containerPassInProgress;
@@ -280,14 +284,25 @@ public final class CraftAutomation {
     }
 
     public void armQuickCraft(MinecraftClient client, RecipeDefinition recipe) {
-        if (recipe == null || recipe.output().isEmpty()) return;
-        int maximumOutput = Math.max(1,
-                Math.min(1_000_000, recipe.output().getCount() * MAX_BATCH_CRAFTS));
-        if (client.player != null) {
-            notify(client.player, "Быстрый крафт: " + recipe.label()
-                    + ". Использую сохранённую серверную схему 3×3 (N).");
+        if (client.player == null || recipe == null || recipe.output().isEmpty()) return;
+        stopInternal("Подготовка быстрого крафта", true);
+        long crafts = CraftPlanner.directCrafts(recipe, inventoryCounts(client.player));
+        if (crafts < 1) {
+            notify(client.player, "Быстрый крафт N: недостаточно ингредиентов в инвентаре.");
+            return;
         }
-        arm(client, recipe, maximumOutput);
+        quickInventoryOnly = true;
+        selectedTargetRecipe = recipe;
+        targetOutput = recipe.output();
+        plan = List.of(new CraftPlanner.PlanStep(recipe, crafts));
+        stepIndex = 0;
+        remainingInStep = crafts;
+        active = true;
+        lastError = "";
+        stage = Stage.WAITING_FOR_TABLE;
+        status = "Быстрый крафт N: до " + crafts + " крафтов из инвентаря.";
+        notify(client.player, status);
+        if (!(client.currentScreen instanceof CraftingScreen)) client.setScreen(null);
     }
 
     private CraftPlanner.Plan buildPlan(MinecraftClient client, RecipeDefinition selectedRecipe)
@@ -346,6 +361,11 @@ public final class CraftAutomation {
             stopInternal("Нет подключения к миру", true);
             return;
         }
+
+        // The multiplayer pause screen does not stop world ticks. Dismiss
+        // only that screen, not chat, settings, or unfamiliar server menus.
+        if (client.currentScreen instanceof net.minecraft.client.gui.screen.GameMenuScreen
+                && !client.isInSingleplayer()) client.setScreen(null);
 
         if (manualHandler != null && !verifyManualClickState(client.player.currentScreenHandler)) {
             // A delayed server correction can arrive several ticks after our click.
@@ -759,8 +779,19 @@ public final class CraftAutomation {
     private boolean rebuildPlanFromInventory(MinecraftClient client) {
         if (client.player == null || selectedTargetRecipe == null) return false;
         try {
-            CraftPlanner.Plan updated = CraftPlanner.createInventoryFirst(
-                    store.all(), inventoryCounts(client.player), selectedTargetRecipe, requestedAmount);
+            Map<String, Long> stock = inventoryCounts(client.player);
+            CraftPlanner.Plan updated;
+            if (quickInventoryOnly) {
+                long count = CraftPlanner.directCrafts(selectedTargetRecipe, stock);
+                if (count < 1) { complete(client); return false; }
+                updated = new CraftPlanner.Plan(List.of(new CraftPlanner.PlanStep(selectedTargetRecipe, count)), count, List.of());
+            } else {
+                updated = CraftPlanner.continueIntermediate(drainingIntermediate, selectedTargetRecipe, stock, requestedAmount);
+                if (updated == null) {
+                    drainingIntermediate = null;
+                    updated = CraftPlanner.createInventoryFirst(store.all(), stock, selectedTargetRecipe, requestedAmount);
+                }
+            }
             if (updated.steps().isEmpty()) {
                 if (updated.missingResources().isEmpty()) {
                     complete(client);
@@ -803,6 +834,7 @@ public final class CraftAutomation {
 
     private void beginChestSearch(MinecraftClient client) {
         if (client.player == null || client.world == null) return;
+        if (quickInventoryOnly) { complete(client); return; }
 
         if (collectingIntermediateOutputs) {
             List<CraftPlanner.MissingResource> intermediate = missingIntermediateOutputs(client.player);
@@ -829,13 +861,15 @@ public final class CraftAutomation {
             return;
         }
 
-        if (client.player.currentScreenHandler instanceof CraftingScreenHandler
-                || isContainerHandler(client.player.currentScreenHandler)) {
+        boolean closedResourceScreen = client.player.currentScreenHandler instanceof CraftingScreenHandler
+                || isContainerHandler(client.player.currentScreenHandler);
+        if (closedResourceScreen) {
             client.player.closeHandledScreen();
         }
         client.setScreen(null);
 
         activeResourceSource = store.getResourceSource().firstSource();
+        resourceOpenDelay = activeResourceSource == ResourceSource.PICKAXE && closedResourceScreen ? PICKAXE_AFTER_CLOSE_TICKS : 0;
         pickaxeFailures = 0;
         pickaxeSlotRetries = 0;
         pickaxeRetryPending = false;
@@ -877,6 +911,7 @@ public final class CraftAutomation {
             return;
         }
         if (activeResourceSource == ResourceSource.PICKAXE) {
+            if (resourceOpenDelay > 0 && --resourceOpenDelay > 0) return;
             if (chestIndex > 0) finishChestSearch(client);
             else openPickaxeStorage(client);
             return;
@@ -963,9 +998,30 @@ public final class CraftAutomation {
         notify(client.player, status);
     }
 
+    /** Replan with actual pickaxe loot before considering other sources. */
+    private boolean craftAfterPickaxe(MinecraftClient client) {
+        if (!rebuildPlanFromInventory(client)) return true;
+        if (!canCraftOneCurrentStep(client.player)) {
+            List<CraftPlanner.MissingResource> intermediates = missingIntermediateOutputs(client.player);
+            collectingIntermediateOutputs = !intermediates.isEmpty();
+            setMissing(collectingIntermediateOutputs
+                    ? mergeMissingResources(intermediates, missingForCurrentStep(client.player))
+                    : missingForCurrentStep(client.player));
+            return false;
+        }
+        containerPassInProgress = false;
+        containerPassCompleted = true;
+        collectingIntermediateOutputs = false;
+        stage = Stage.WAITING_FOR_TABLE;
+        status = "Из кирки получены ресурсы. Сначала крафчу, затем снова проверю кирку.";
+        notify(client.player, status);
+        return true;
+    }
+
     private void pauseOrUseContainers(MinecraftClient client, String reason) {
         writeDiagnostic(client, "CA-PICKAXE-PAUSE", reason);
         verifiedPickaxeHandler = null;
+        if (client.currentScreen == null && craftAfterPickaxe(client)) return;
         if (store.getResourceSource().followsPickaxeWithContainers()
                 && client.currentScreen == null && !allResourcesFound()) {
             beginContainerPhase(client);
@@ -1055,6 +1111,7 @@ public final class CraftAutomation {
                     chestSlot = 0;
                     stage = Stage.LOOT_CHEST;
                     status = "Проверяю контейнер " + (chestIndex + 1) + "/" + chestCandidates.size();
+                    if (activeResourceSource == ResourceSource.PICKAXE) lootCurrentChest(client);
                 } else if (--timeout <= 0) {
                     if (activeResourceSource == ResourceSource.PICKAXE) {
                         retryPickaxe(client, "CA-PICKAXE-OPEN: сервер не открыл хранилище после Shift+ПКМ.");
@@ -1207,7 +1264,15 @@ public final class CraftAutomation {
 
     private void finishChestSearch(MinecraftClient client) {
         if (client.player == null) return;
-        if (activeResourceSource == ResourceSource.PICKAXE && !allResourcesFound()) {
+        if (activeResourceSource == ResourceSource.PICKAXE) {
+            if (craftAfterPickaxe(client)) return;
+            if (store.getResourceSource().followsPickaxeWithContainers() && chestSweepMovedTotal > 0
+                    && pickaxeFailures < PICKAXE_MAX_RETRIES) {
+                // A productive but incomplete pass may have been a partial load.
+                chestSweepMovedTotal = 0;
+                retryPickaxe(client, "CA-PICKAXE-PARTIAL: повторяю проверку оставшихся ресурсов.");
+                return;
+            }
             if (store.getResourceSource().followsPickaxeWithContainers()) {
                 beginContainerPhase(client);
                 return;
@@ -1349,6 +1414,8 @@ public final class CraftAutomation {
         }
 
         RecipeDefinition recipe = plan.get(stepIndex).recipe();
+        if (!placeOnly && !quickInventoryOnly && selectedTargetRecipe != null
+                && !RecipeStore.matches(recipe.output(), selectedTargetRecipe.output())) drainingIntermediate = recipe;
         Map<String, Long> perCraft = requirementsPerCraft(recipe);
         long availableCapacity = MAX_BATCH_CRAFTS;
 
@@ -1369,6 +1436,7 @@ public final class CraftAutomation {
         nativePossibleBatch = availableCapacity;
 
         if (batch < 1) {
+            if (quickInventoryOnly) { complete(client); return; }
             if (placeOnly) { fail(client, "Недостаточно ингредиентов для заполнения сетки из инвентаря."); return; }
             setMissing(missingForCurrentStep(client.player));
             beginChestSearch(client);
@@ -2314,6 +2382,9 @@ public final class CraftAutomation {
         selectedTargetRecipe = null;
         collectingIntermediateOutputs = false;
         placeOnly = false;
+        quickInventoryOnly = false;
+        drainingIntermediate = null;
+        resourceOpenDelay = 0;
         hasCompletedBatchInTask = false;
         containerPassInProgress = false;
         containerPassCompleted = false;
