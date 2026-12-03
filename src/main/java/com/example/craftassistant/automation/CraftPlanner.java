@@ -37,7 +37,32 @@ public final class CraftPlanner {
         planner.ensure(selectedRecipe.output(), targetAmount, selectedRecipe);
         List<MissingResource> missingItems = planner.missing.values().stream()
                 .map(item -> new MissingResource(item.stack, item.count)).toList();
-        return new Plan(planner.steps, planner.scheduledCrafts, missingItems);
+        return new Plan(compactAdjacentSteps(planner.steps), planner.scheduledCrafts, missingItems);
+    }
+
+    /**
+     * Repeated ingredients are recursively expanded one at a time. When the
+     * same recipe is emitted by consecutive ensure() calls, merge those steps
+     * into one batch so a 3x3 recipe requiring nine identical items can craft
+     * all nine together instead of reopening/rechecking resources nine times.
+     * Only adjacent identical recipes are merged; dependency order is retained.
+     */
+    private static List<PlanStep> compactAdjacentSteps(List<PlanStep> source) {
+        List<PlanStep> compact = new ArrayList<>();
+        for (PlanStep step : source) {
+            if (!compact.isEmpty()) {
+                int lastIndex = compact.size() - 1;
+                PlanStep previous = compact.get(lastIndex);
+                if (RecipeStore.signature(previous.recipe())
+                        .equals(RecipeStore.signature(step.recipe()))) {
+                    compact.set(lastIndex,
+                            new PlanStep(previous.recipe(), previous.crafts() + step.crafts()));
+                    continue;
+                }
+            }
+            compact.add(step);
+        }
+        return List.copyOf(compact);
     }
 
     private void ensure(ItemStack item, long wanted) throws PlanningException {

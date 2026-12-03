@@ -202,6 +202,12 @@ checks = {
         and "settingsShowMessage = !settingsCompactHeight" in screen
         and "if (!settingsCompactHeight)" in screen
     ),
+    "consecutive identical dependency recipes are combined into one batch without reordering": (
+        "compactAdjacentSteps(planner.steps)" in planner
+        and "RecipeStore.signature(previous.recipe())" in planner
+        and "Only adjacent identical recipes are merged" in planner
+        and "return List.copyOf(compact)" in planner
+    ),
     "selected target recipe and recipe output identity remain exact": (
         "selectedRecipe, requestedAmount" in automation
         and "planner.ensure(selectedRecipe.output(), targetAmount, selectedRecipe);" in planner
