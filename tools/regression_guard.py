@@ -96,6 +96,11 @@ checks = {
         and "currentResourceCount != lastObservedResourceInventoryCount" in automation
         and "stage = Stage.WAITING_FOR_RESCAN" in automation
     ),
+    "manual chest inventory updates still complete preload and close the container before craft": (
+        "проверю остальные доступные контейнеры" in automation
+        and "if (!allResourcesFound())" in automation
+        and "client.player.closeHandledScreen();" in automation
+    ),
     "resource preload targets 95 percent of the remaining current step": (
         "RESOURCE_PRELOAD_RATIO = 0.95" in automation
         and "remainingInStep * RESOURCE_PRELOAD_RATIO" in automation

@@ -22,7 +22,7 @@ Client-side Fabric mod for Minecraft Java 1.20.0. It records server-visible 3×3
 3. Transfer matching stacks to inventory while there is still a shortage and inventory capacity is available. Once the 95% target is reached, it can start crafting immediately; if the target is not reached, it completes the entire candidate list. The final amount can exceed the exact target slightly because Shift-click moves legal stacks rather than arbitrary partial amounts.
 4. After the full pass, start crafting if at least one craft can be made from inventory. If not, repeat a complete pass after one second until the configured no-progress sweep count is reached.
 5. After each completed batch, wait one second, recalculate the resource target for the remaining current step, and search again if materials are still missing.
-6. If the no-progress sweep limit is reached, the task is paused, not deleted. Move near another group of containers or collect relevant dropped resources to resume the search.
+6. If the no-progress sweep limit is reached, the task is paused, not deleted. Move near another group of containers or collect relevant dropped resources to resume the search. Manually transferring a relevant item from a container into inventory also triggers a fresh preload pass; an already-open container is closed safely before automation resumes.
 
 **Important:** The 95% target is based on the ingredients for the current recipe step and the remaining number of crafts in that step. It is not a promise that 95% of a multi-step plan's total materials will fit in the player's 36 inventory slots. If the inventory becomes full, the mod crafts from what it has, then checks again after the next batch.
 

@@ -393,8 +393,21 @@ public final class CraftAutomation {
 
     private void tickWaitingForResources(MinecraftClient client) {
         if (canCraftOneCurrentStep(client.player)) {
-            stage = Stage.WAITING_FOR_TABLE;
-            status = "Появились ресурсы для следующего крафта. Продолжаю цепочку.";
+            setMissing(missingForCurrentStep(client.player));
+            if (!allResourcesFound()) {
+                // Even when one craft is now possible, finish the 95% preload
+                // pass before returning to the crafting table.
+                stage = Stage.WAITING_FOR_RESCAN;
+                timeout = POST_CRAFT_RESCAN_DELAY_TICKS;
+                status = "Появились ресурсы. Через 1 секунду проверю остальные доступные контейнеры.";
+            } else {
+                if (client.player.currentScreenHandler instanceof GenericContainerScreenHandler) {
+                    client.player.closeHandledScreen();
+                    client.setScreen(null);
+                }
+                stage = Stage.WAITING_FOR_TABLE;
+                status = "Цель сбора 95% достигнута. Продолжаю крафт.";
+            }
             notify(client.player, status);
             return;
         }
@@ -487,6 +500,10 @@ public final class CraftAutomation {
 
         setMissing(missingForCurrentStep(client.player));
         if (allResourcesFound()) {
+            if (client.player.currentScreenHandler instanceof GenericContainerScreenHandler) {
+                client.player.closeHandledScreen();
+                client.setScreen(null);
+            }
             lastObservedResourceInventoryCount = countCurrentStepResourcesInInventory(client.player);
             stage = Stage.WAITING_FOR_TABLE;
             status = "В инвентаре уже есть не менее 95% ресурсов текущего шага.";
