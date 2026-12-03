@@ -72,13 +72,14 @@ checks = {
         "availableCapacity <= remainingInStep" in automation
         and "long batch = Math.min(remainingInStep, availableCapacity);" in automation
     ),
-    "whole stacks use a two-action transfer fallback": (
-        "portion.count() == remainingInSource" in automation
+    "a whole source stack is placed in one destination with two inventory clicks": (
+        "portions.size() == 1 && portions.get(0).count() == remainingInSource" in automation
         and "new ClickAction(sourceSlot, 0, SlotActionType.PICKUP, true)" in automation
-        and "new ClickAction(portion.targetSlot(), 0, SlotActionType.PICKUP, false)" in automation
+        and "new ClickAction(portions.get(0).targetSlot(), 0, SlotActionType.PICKUP, false)" in automation
     ),
-    "exact half-stacks use right-click split then left-click place": (
-        "portion.count() == (remainingInSource + 1) / 2" in automation
+    "an exact half-stack uses right-click split then left-click place": (
+        "portions.size() == 1" in automation
+        and "portions.get(0).count() == (remainingInSource + 1) / 2" in automation
         and "new ClickAction(sourceSlot, 1, SlotActionType.PICKUP, true)" in automation
     ),
     "uneven ingredient quantities retain exact remainder handling": (
@@ -199,12 +200,12 @@ checks = {
         "RESOURCE_PRELOAD_RATIO = 0.95" in automation
         and "remainingInStep * RESOURCE_PRELOAD_RATIO" in automation
     ),
-    "the first resource pass includes intermediate products and first-step ingredients, then crafts or pauses": (
-        "same first pass, also preload ingredients for the" in automation
+    "the resource pass combines intermediate outputs and current-step ingredients": (
+        "private void beginChestSearch(MinecraftClient client)" in automation
         and "mergeMissingResources(intermediate, missingForCurrentStep(client.player))" in automation
+        and "collectingIntermediateOutputs" in automation
         and "containerPassCompleted = true;" in automation
         and "Первый полный обход завершён (" in automation
-        and "Первый обход завершён. Пока недостаточно ингредиентов" in automation
     ),
     "post-batch replenishment scans run after a delay and movement/resource changes trigger a fresh pass": (
         "hasCompletedBatchInTask" in automation
@@ -252,7 +253,8 @@ checks = {
         and "quickPlaceButton = addDrawableChild" in screen
         and "private void placeQuickSelected()" in screen
         and "public void armPlacement(MinecraftClient client, RecipeDefinition recipe)" in automation
-        and "plan = List.of(new CraftPlanner.PlanStep(recipe, 1))" in automation
+        and "requestedAmount = MAX_BATCH_CRAFTS;" in automation
+        and "plan = List.of(new CraftPlanner.PlanStep(recipe, MAX_BATCH_CRAFTS))" in automation
         and "if (placeOnly)" in automation
     ),
     "quick recipe can be assigned and launched from a configurable N key": (
@@ -343,7 +345,8 @@ checks = {
         "long totalToMove = portions.stream().mapToLong(Portion::count).sum();" in automation
         and "Pick up each source stack once, distribute all planned portions" in automation
         and "fastLocalGridFillActions = !currentBatchUsesRecipeBook;" in automation
-        and "fastLocalGridFillActions ?\n                    64" in automation
+        and "fastLocalGridFillActions" in automation
+        and "? 64" in automation
     ),
     "custom saved-recipe grid fill bypasses the normal per-click delay": (
         "if (fastLocalGridFillActions) {\n                actionCooldownTicks = 0;" in automation
