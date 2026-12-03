@@ -1,6 +1,16 @@
-# Craft Assistant 0.1.0-alpha.14 — Minecraft Java 1.20.0
+# Craft Assistant 0.1.0-alpha.15 — Minecraft Java 1.20.0
 
 Client-side Fabric mod for Minecraft Java 1.20.0. It records server-visible 3×3 crafting recipes and automates crafting through ordinary client/server inventory interactions. The server does not need the mod.
+
+## Alpha.15 changes
+
+- Makes the container-pass boundary explicit in the automation state. A crafting batch cannot start while a pass is in progress.
+- A pass ends early only when the configured 95% resource target is reached. The fact that there are enough items for one craft does **not** end the scan or cause an early craft.
+- If the 95% target is not reached, the mod continues through the entire nearby candidate list. Only after the last accessible container has been checked does it attempt crafting from the resources collected so far.
+- At the end of the first full pass, if the inventory has enough for at least one complete recipe batch, crafting starts immediately even when the 95% target was not reached. If it cannot make one complete craft, it keeps the collected items and waits for more resources or a new container area.
+- After a successful batch, the mod waits one second and starts another container pass. The configured **Обходы** limit applies to these post-batch replenishment passes.
+- Moving to another container area or manually adding relevant resources now schedules a new complete pass before crafting resumes; it does not skip straight to the crafting table merely because one recipe can be made from the current inventory.
+- Diagnostics record whether a container pass is active/completed, whether the 95% target ended it, and how many nearby containers were visited.
 
 ## Alpha.14 changes
 
@@ -54,13 +64,16 @@ This means ordinary furnaces already stored in chests can be used directly for F
 
 ## First-pass collection and post-batch scans
 
-The first full container sweep is not a request to collect 95 percent at any cost. It is a single pass that searches for both ready-made intermediate products and the ingredients needed for the earliest remaining crafting step. At the end of that pass:
+The collection phase has a strict boundary:
 
-- If at least one full recipe craft is possible, the mod starts it immediately.
-- If no complete craft is possible, the task pauses with everything collected still in inventory. It waits for the player to move to another container area or for inventory resources to change.
-- After a successful batch, the mod waits one second and performs a replenishment sweep. The **Обходы** setting controls additional no-progress searches in these post-batch cycles.
+1. At task start, calculate the remaining resources needed for 95% of the current recipe step (including ready-made intermediate products that can replace planned lower-tier crafts).
+2. Visit nearby accessible containers and shift-click matching stacks into inventory.
+3. Stop the pass early only if the 95% target is reached. Having enough materials for one craft is not a reason to interrupt the scan.
+4. If 95% is not reached, continue through the entire nearby container list. When the last candidate is checked, end the pass and start crafting from the resources already collected, provided at least one complete craft is possible.
+5. If even one complete craft is impossible, keep the collected resources in inventory and wait for new resources or a new container area. Do not repeatedly rescan the same nearby list during the initial pass.
+6. After a successful crafting batch, wait one second and start another resource pass. The **Обходы** setting controls additional no-progress passes during these post-batch replenishment cycles.
 
-This prevents the initial run from repeatedly opening the same chests while waiting for the 95 percent preload target.
+Therefore the exact rule is: **95% reached OR all nearby containers checked → end collection pass → craft what is possible**. The mod must never begin crafting mid-pass just because one recipe is possible, and it must never wait for 95% after the entire first pass has already finished.
 
 ## Local server-recipe grid
 

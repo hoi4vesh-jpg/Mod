@@ -101,10 +101,22 @@ checks = {
         "currentResourceCount != lastObservedResourceInventoryCount" in automation
         and "setMissing(missingForCurrentStep(client.player));" in automation
     ),
-    "once one complete recipe batch is available, automation crafts without waiting for 95 percent": (
-        "Craft any complete batch available now" in automation
-        and "if (canCraftOneCurrentStep(client.player))" in automation
-        and "stage = Stage.WAITING_FOR_TABLE;" in automation
+    "one craft being possible does not interrupt an active container pass": (
+        "A container pass may end early ONLY when the 95% preload target is" in automation
+        and "if (containerPassInProgress) return;" in automation
+        and "if (containerPassCompleted && canCraftOneCurrentStep(client.player))" in automation
+    ),
+    "crafting starts only after 95 percent target or the full nearby-container list is checked": (
+        "containerPassCompleted = true;" in automation
+        and "if (containerPassCompleted && canCraftOneCurrentStep(client.player))" in automation
+        and "Первый полный обход завершён (" in automation
+        and "Цель 95% достигнута после проверки" in automation
+    ),
+    "a new area or changed inventory starts another full scan before crafting": (
+        automation.index("if (inventoryChanged || movedToAnotherArea)") <
+        automation.index("if (containerPassCompleted && canCraftOneCurrentStep(client.player))",
+                         automation.index("private void tickWaitingForResources"))
+        and "containerPassCompleted = false;" in automation
     ),
     "intermediate products needed by later steps are collected from containers": (
         "missingIntermediateOutputs(client.player)" in automation
@@ -164,6 +176,24 @@ checks = {
         and 'return first.getItem() == second.getItem()' in store
         and 'return stack.getItem().toString() + "|" + normaliseDisplayName(stack)' in store
     ),
+    "container pass stops early only at 95 percent or after every candidate has been checked": (
+        "if (allResourcesFound())" in automation
+        and "containerPassReached95 = true;" in automation
+        and "while (chestIndex < chestCandidates.size())" in automation
+        and "finishChestSearch(client);" in automation
+    ),
+    "craft is gated on an explicit completed container pass": (
+        "containerPassInProgress = true;" in automation
+        and "containerPassCompleted = true;" in automation
+        and "if (containerPassInProgress) return;" in automation
+        and "containerPassCompleted && canCraftOneCurrentStep(client.player)" in automation
+    ),
+    "new area or new inventory resources are scanned before the next craft": (
+        automation.index("if (inventoryChanged || movedToAnotherArea)") <
+        automation.index("if (containerPassCompleted && canCraftOneCurrentStep(client.player))",
+                         automation.index("private void tickWaitingForResources"))
+        and "Сначала выполню полный обход, затем крафт" in automation
+    ),
     "resource preload targets 95 percent of the remaining current step": (
         "RESOURCE_PRELOAD_RATIO = 0.95" in automation
         and "remainingInStep * RESOURCE_PRELOAD_RATIO" in automation
@@ -171,14 +201,17 @@ checks = {
     "the first resource pass includes intermediate products and first-step ingredients, then crafts or pauses": (
         "same first pass, also preload ingredients for the" in automation
         and "mergeMissingResources(intermediate, missingForCurrentStep(client.player))" in automation
-        and "Первый обход завершён. Начинаю доступный этап из найденных ресурсов." in automation
+        and "containerPassCompleted = true;" in automation
+        and "Первый полный обход завершён (" in automation
         and "Первый обход завершён. Пока недостаточно ингредиентов" in automation
     ),
-    "repeated nearby scans are allowed only after at least one successful crafting batch": (
+    "post-batch replenishment scans run after a delay and movement/resource changes trigger a fresh pass": (
         "hasCompletedBatchInTask" in automation
         and "if (hasCompletedBatchInTask" in automation
         and "store.getMaxContainerSweeps()" in automation
         and "hasCompletedBatchInTask = true;" in automation
+        and "POST_CRAFT_RESCAN_DELAY_TICKS = 20" in automation
+        and "containerPassCompleted = false;" in automation
     ),
     "intermediate output search only considers remaining current/future producer steps": (
         "for (int i = stepIndex; i < plan.size() - 1; i++)" in automation
@@ -319,6 +352,30 @@ checks["local server recipe grid rejects a wrong item and an unexpected occupied
 )
 checks["local server recipe grid rejects missing per-cell quantities"] = (
     not saved_grid_matches(furnace_pattern, [("furnace", 0)] * 9)
+)
+
+def pass_ends(remaining_target: int, unvisited_containers: int) -> bool:
+    """A scan ends only at the 95% target or after the last candidate."""
+    return remaining_target <= 0 or unvisited_containers <= 0
+
+def craft_may_start(pass_completed: bool, can_make_one_craft: bool) -> bool:
+    return pass_completed and can_make_one_craft
+
+checks["partial ingredients do not start craft before the first full pass ends"] = (
+    not pass_ends(30, 4)
+    and not craft_may_start(False, True)
+)
+checks["when the 95 percent target is not met, the last container completes the pass before craft"] = (
+    pass_ends(30, 0)
+    and craft_may_start(True, True)
+)
+checks["when the 95 percent target is reached early, the pass may end before remaining containers"] = (
+    pass_ends(0, 4)
+    and craft_may_start(True, True)
+)
+checks["after a complete pass, insufficient inventory does not start an impossible recipe"] = (
+    pass_ends(30, 0)
+    and not craft_may_start(True, False)
 )
 
 def preload_target(per_craft: int, remaining_crafts: int) -> int:

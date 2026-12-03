@@ -112,6 +112,10 @@ public final class CraftAutomation {
     private boolean cleanupQueued;
     private boolean placeOnly;
     private boolean hasCompletedBatchInTask;
+    private boolean containerPassInProgress;
+    private boolean containerPassCompleted;
+    private boolean containerPassReached95;
+    private int containerPassContainersVisited;
 
     public CraftAutomation(RecipeStore store) { this.store = store; }
 
@@ -134,6 +138,10 @@ public final class CraftAutomation {
         chestSweepsWithoutProgress = 0;
         chestSweepMovedTotal = 0;
         hasCompletedBatchInTask = false;
+        containerPassInProgress = false;
+        containerPassCompleted = false;
+        containerPassReached95 = false;
+        containerPassContainersVisited = 0;
         lastObservedResourceInventoryCount = 0;
 
         try {
@@ -450,18 +458,10 @@ public final class CraftAutomation {
     }
 
     private void tickWaitingForResources(MinecraftClient client) {
-        if (canCraftOneCurrentStep(client.player)) {
-            // Craft any complete batch available now; 95% is only a preload
-            // target and must never block a feasible partial batch.
-            if (client.player.currentScreenHandler instanceof GenericContainerScreenHandler) {
-                client.player.closeHandledScreen();
-                client.setScreen(null);
-            }
-            stage = Stage.WAITING_FOR_TABLE;
-            status = "В инвентаре хватает на крафт. Продолжаю без ожидания остальных ресурсов.";
-            notify(client.player, status);
-            return;
-        }
+        // A newly reached area or newly collected item starts another full
+        // preload pass first. Do not jump straight to the crafting table just
+        // because the current inventory happens to contain one recipe.
+        if (containerPassInProgress) return;
 
         long currentResourceCount = countCurrentStepResourcesInInventory(client.player);
         boolean inventoryChanged = currentResourceCount != lastObservedResourceInventoryCount;
@@ -472,9 +472,26 @@ public final class CraftAutomation {
             collectingIntermediateOutputs = !intermediates.isEmpty();
             stage = Stage.WAITING_FOR_RESCAN;
             timeout = POST_CRAFT_RESCAN_DELAY_TICKS;
+            containerPassCompleted = false;
             status = movedToAnotherArea
-                    ? "Ты переместился к новым контейнерам. Повторный обход через 1 секунду."
-                    : "Инвентарь изменился. Повторно проверю ресурсы через 1 секунду.";
+                    ? "Ты переместился к новым контейнерам. Сначала выполню полный обход, затем крафт."
+                    : "Инвентарь изменился. Сначала повторно проверю контейнеры, затем продолжу крафт.";
+            notify(client.player, status);
+            return;
+        }
+
+        // This is a fallback for inventory changes that made a recipe craftable
+        // after a completed pass; it can never run while a pass is in progress.
+        if (containerPassCompleted && canCraftOneCurrentStep(client.player)) {
+            if (client.player.currentScreenHandler instanceof GenericContainerScreenHandler) {
+                client.player.closeHandledScreen();
+                client.setScreen(null);
+            }
+            stage = Stage.WAITING_FOR_TABLE;
+            status = containerPassReached95
+                    ? "Цель 95% уже достигнута. Продолжаю крафт."
+                    : "Полный обход завершён. Начинаю крафт из всех собранных ресурсов.";
+            notify(client.player, status);
         }
     }
 
@@ -497,7 +514,8 @@ public final class CraftAutomation {
                 : missingForCurrentStep(client.player));
         timeout = POST_CRAFT_RESCAN_DELAY_TICKS;
         stage = Stage.WAITING_FOR_RESCAN;
-        status = "Партия завершена. Через 1 секунду повторно проверю все контейнеры.";
+        containerPassCompleted = false;
+        status = "Партия завершена. Через 1 секунду начну новый обход контейнеров.";
         notify(client.player, status);
     }
 
@@ -670,6 +688,9 @@ public final class CraftAutomation {
         }
         if (!collectingIntermediateOutputs) setMissing(missingForCurrentStep(client.player));
         if (allResourcesFound()) {
+            containerPassInProgress = false;
+            containerPassCompleted = true;
+            containerPassReached95 = true;
             if (collectingIntermediateOutputs) {
                 if (!rebuildPlanFromInventory(client)) return;
                 collectingIntermediateOutputs = false;
@@ -697,6 +718,10 @@ public final class CraftAutomation {
         chestIndex = 0;
         chestSlot = 0;
         chestSweepMovedTotal = 0;
+        containerPassInProgress = true;
+        containerPassCompleted = false;
+        containerPassReached95 = false;
+        containerPassContainersVisited = 0;
 
         if (chestCandidates.isEmpty()) {
             finishChestSearch(client);
@@ -709,9 +734,10 @@ public final class CraftAutomation {
     }
 
     private void openNextChest(MinecraftClient client) {
-        // Do not stop merely because one craft is possible. Continue until the
-        // 95 percent preload target is reached, or every candidate is visited.
+        // A container pass may end early ONLY when the 95% preload target is
+        // reached. Having enough for one craft is not an early-exit condition.
         if (allResourcesFound()) {
+            containerPassReached95 = true;
             finishChestSearch(client);
             return;
         }
@@ -720,10 +746,12 @@ public final class CraftAutomation {
             BlockEntity blockEntity = client.world.getBlockEntity(pos);
             if (!(blockEntity instanceof Inventory)
                     || client.player.squaredDistanceTo(Vec3d.ofCenter(pos)) > 25.0) {
+                containerPassContainersVisited++;
                 chestIndex++;
                 continue;
             }
 
+            containerPassContainersVisited++;
             BlockHitResult hit = new BlockHitResult(
                     new Vec3d(pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5),
                     Direction.UP, pos, false);
@@ -783,6 +811,7 @@ public final class CraftAutomation {
             return;
         }
         if (allResourcesFound()) {
+            containerPassReached95 = true;
             stage = Stage.CLOSE_CHEST;
             return;
         }
@@ -853,6 +882,12 @@ public final class CraftAutomation {
     private void finishChestSearch(MinecraftClient client) {
         if (client.player == null) return;
 
+        // This is the ONLY transition from an active container pass to
+        // crafting/resource wait. It is called after 95% was reached or after
+        // the complete candidate list was visited.
+        containerPassReached95 = containerPassReached95 || allResourcesFound();
+        containerPassInProgress = false;
+        containerPassCompleted = true;
         long movedThisSweep = chestSweepMovedTotal;
         lastObservedResourceInventoryCount = countCurrentStepResourcesInInventory(client.player);
 
@@ -870,13 +905,15 @@ public final class CraftAutomation {
             setMissing(missingForCurrentStep(client.player));
             lastObservedResourceInventoryCount = countCurrentStepResourcesInInventory(client.player);
 
-            if (canCraftOneCurrentStep(client.player)) {
+            if (containerPassCompleted && canCraftOneCurrentStep(client.player)) {
                 if (client.player.currentScreenHandler instanceof GenericContainerScreenHandler) {
                     client.player.closeHandledScreen();
                     client.setScreen(null);
                 }
                 stage = Stage.WAITING_FOR_TABLE;
-                status = "Первый обход завершён. Начинаю доступный этап из найденных ресурсов.";
+                status = containerPassReached95
+                        ? "Цель 95% достигнута. Начинаю этап из найденных промежуточных предметов."
+                        : "Первый обход всех доступных сундуков завершён. Начинаю этап из собранного.";
                 notify(client.player, status);
                 return;
             }
@@ -899,16 +936,21 @@ public final class CraftAutomation {
         }
         setMissing(missingForCurrentStep(client.player));
 
-        // A single craftable recipe is enough to start. Do not wait for the
-        // full 95% preload target once every container in this pass was checked.
-        if (canCraftOneCurrentStep(client.player)) {
+        // Start a craft only AFTER this pass completed: either the 95% target
+        // ended it early, or every candidate container has been visited.
+        // Partial inventory is allowed here; 95% is a collection target, not
+        // a hard requirement after a complete pass.
+        if (containerPassCompleted && canCraftOneCurrentStep(client.player)) {
             if (client.player.currentScreenHandler instanceof GenericContainerScreenHandler) {
                 client.player.closeHandledScreen();
                 client.setScreen(null);
             }
             stage = Stage.WAITING_FOR_TABLE;
-            status = "Обход завершён. Запускаю крафт из доступных ресурсов: "
-                    + countCurrentStepResourcesInInventory(client.player) + " предметов.";
+            status = containerPassReached95
+                    ? "Цель 95% достигнута после проверки " + containerPassContainersVisited
+                        + " контейнеров. Запускаю крафт из собранных ресурсов."
+                    : "Первый полный обход завершён (" + containerPassContainersVisited + "/"
+                        + chestCandidates.size() + " контейнеров). Запускаю крафт из всех найденных ресурсов.";
             notify(client.player, status);
             return;
         }
@@ -1622,6 +1664,11 @@ public final class CraftAutomation {
             entry.append("active=").append(active).append('\n');
             entry.append("step=").append(stepIndex + 1).append('/').append(plan.size()).append('\n');
             entry.append("remainingInStep=").append(remainingInStep).append('\n');
+            entry.append("containerPassInProgress=").append(containerPassInProgress).append('\n');
+            entry.append("containerPassCompleted=").append(containerPassCompleted).append('\n');
+            entry.append("containerPassReached95=").append(containerPassReached95).append('\n');
+            entry.append("containerPassContainersVisited=").append(containerPassContainersVisited).append('/')
+                    .append(chestCandidates.size()).append('\n');
             entry.append("batch=").append(currentBatchCrafts).append('\n');
             if (stepIndex >= 0 && stepIndex < plan.size()) {
                 RecipeDefinition recipe = plan.get(stepIndex).recipe();
@@ -1737,6 +1784,10 @@ public final class CraftAutomation {
         collectingIntermediateOutputs = false;
         placeOnly = false;
         hasCompletedBatchInTask = false;
+        containerPassInProgress = false;
+        containerPassCompleted = false;
+        containerPassReached95 = false;
+        containerPassContainersVisited = 0;
         lastChestSearchCenter = null;
         chestSweepsWithoutProgress = 0;
         chestSweepMovedTotal = 0;
