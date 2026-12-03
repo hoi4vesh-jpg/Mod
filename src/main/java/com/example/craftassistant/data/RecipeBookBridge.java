@@ -84,7 +84,7 @@ public final class RecipeBookBridge {
                                              MinecraftClient client,
                                              CraftingScreenHandler handler) {
         if (recipe == null || client == null || client.world == null || handler == null) return false;
-        return recipe.matches(inventoryFromHandler(handler), client.world);
+        return matchesCraftingRecipe(recipe, inventoryFromHandler(handler), client.world);
     }
 
     public static boolean gridMatches(Recipe<?> recipe,
@@ -136,12 +136,21 @@ public final class RecipeBookBridge {
         return found && crafts != Long.MAX_VALUE ? crafts : 0;
     }
 
+    @SuppressWarnings("unchecked")
+    private static boolean matchesCraftingRecipe(Recipe<?> recipe,
+                                                  CraftingInventory input,
+                                                  net.minecraft.world.World world) {
+        // Recipe<?> erases the inventory type. This bridge is only called after
+        // verifying the crafting recipe type, whose input is CraftingInventory.
+        return ((Recipe<CraftingInventory>) recipe).matches(input, world);
+    }
+
     private static boolean isMatchingRecipe(Recipe<?> candidate,
                                              CraftingInventory input,
                                              MinecraftClient client,
                                              RecipeDefinition definition) {
         if (!candidate.getType().equals(RecipeType.CRAFTING)
-                || !candidate.matches(input, client.world)) return false;
+                || !matchesCraftingRecipe(candidate, input, client.world)) return false;
         ItemStack output = candidate.getOutput(client.world.getRegistryManager());
         return RecipeStore.matches(output, definition.output());
     }
