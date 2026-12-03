@@ -1,0 +1,160 @@
+package com.example.craftassistant.data;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.StringNbtReader;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/** Persists full ItemStack NBT, so custom names and server item data are retained. */
+public final class RecipeStore {
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    private final Path file = FabricLoader.getInstance().getConfigDir().resolve("craft-assistant-recipes.json");
+    private final List<RecipeDefinition> recipes = new ArrayList<>();
+
+    public void load() {
+        recipes.clear();
+        if (!Files.exists(file)) return;
+        try {
+            JsonObject root = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+            JsonArray array = root.getAsJsonArray("recipes");
+            if (array == null) return;
+            for (JsonElement element : array) {
+                try {
+                    JsonObject object = element.getAsJsonObject();
+                    ItemStack output = decodeStack(object.get("output").getAsString());
+                    JsonArray input = object.getAsJsonArray("ingredients");
+                    List<RecipeDefinition.Ingredient> ingredients = new ArrayList<>();
+                    for (JsonElement ingredientElement : input) {
+                        JsonObject ingredient = ingredientElement.getAsJsonObject();
+                        int position = ingredient.get("slot").getAsInt();
+                        ItemStack stack = decodeStack(ingredient.get("stack").getAsString());
+                        if (position >= 0 && position < 9 && !stack.isEmpty()) {
+                            ingredients.add(new RecipeDefinition.Ingredient(position, stack));
+                        }
+                    }
+                    if (!output.isEmpty() && !ingredients.isEmpty()) {
+                        recipes.add(new RecipeDefinition(
+                                stringOr(object, "label", output.getName().getString()),
+                                stringOr(object, "group", "default"),
+                                intOr(object, "level", 0), output, ingredients));
+                    }
+                } catch (Exception ignored) {
+                    // A single damaged entry must not make all other saved recipes unavailable.
+                }
+            }
+        } catch (Exception exception) {
+            System.err.println("[Craft Assistant] Could not read recipe file: " + exception.getMessage());
+        }
+    }
+
+    public void save() {
+        try {
+            Files.createDirectories(file.getParent());
+            JsonObject root = new JsonObject();
+            root.addProperty("format", 1);
+            JsonArray array = new JsonArray();
+            for (RecipeDefinition recipe : recipes) {
+                JsonObject object = new JsonObject();
+                object.addProperty("label", recipe.label());
+                object.addProperty("group", recipe.group());
+                object.addProperty("level", recipe.level());
+                object.addProperty("output", encodeStack(recipe.output()));
+                JsonArray ingredients = new JsonArray();
+                for (RecipeDefinition.Ingredient ingredient : recipe.ingredients()) {
+                    JsonObject entry = new JsonObject();
+                    entry.addProperty("slot", ingredient.gridPosition());
+                    entry.addProperty("stack", encodeStack(ingredient.stack()));
+                    ingredients.add(entry);
+                }
+                object.add("ingredients", ingredients);
+                array.add(object);
+            }
+            root.add("recipes", array);
+            Files.writeString(file, GSON.toJson(root));
+        } catch (IOException exception) {
+            System.err.println("[Craft Assistant] Could not save recipes: " + exception.getMessage());
+        }
+    }
+
+    public void add(RecipeDefinition recipe) {
+        String signature = signature(recipe);
+        recipes.removeIf(existing -> signature(existing).equals(signature));
+        recipes.add(recipe);
+        save();
+    }
+
+    public void remove(int index) {
+        if (index >= 0 && index < recipes.size()) {
+            recipes.remove(index);
+            save();
+        }
+    }
+
+    public void update(int index, String label, String group, int level) {
+        if (index >= 0 && index < recipes.size()) {
+            recipes.get(index).setMetadata(label, group, level);
+            save();
+        }
+    }
+
+    public RecipeDefinition get(int index) {
+        return index >= 0 && index < recipes.size() ? recipes.get(index) : null;
+    }
+
+    public List<RecipeDefinition> all() { return Collections.unmodifiableList(recipes); }
+    public int size() { return recipes.size(); }
+
+    public RecipeDefinition findByOutput(ItemStack output) {
+        String wanted = fingerprint(output);
+        for (RecipeDefinition recipe : recipes) {
+            if (fingerprint(recipe.output()).equals(wanted)) return recipe;
+        }
+        return null;
+    }
+
+    public static String fingerprint(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return "empty";
+        ItemStack single = stack.copy();
+        single.setCount(1);
+        return single.writeNbt(new NbtCompound()).toString();
+    }
+
+    private static String signature(RecipeDefinition recipe) {
+        StringBuilder builder = new StringBuilder(fingerprint(recipe.output()));
+        for (RecipeDefinition.Ingredient ingredient : recipe.ingredients()) {
+            builder.append('|').append(ingredient.gridPosition()).append(':')
+                    .append(fingerprint(ingredient.stack())).append(':').append(ingredient.stack().getCount());
+        }
+        return builder.toString();
+    }
+
+    private static String encodeStack(ItemStack stack) {
+        return stack.writeNbt(new NbtCompound()).toString();
+    }
+
+    private static ItemStack decodeStack(String snbt) throws Exception {
+        NbtCompound compound = StringNbtReader.parse(snbt);
+        return ItemStack.fromNbt(compound);
+    }
+
+    private static String stringOr(JsonObject object, String key, String fallback) {
+        return object.has(key) ? object.get(key).getAsString() : fallback;
+    }
+
+    private static int intOr(JsonObject object, String key, int fallback) {
+        return object.has(key) ? object.get(key).getAsInt() : fallback;
+    }
+}

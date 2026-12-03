@@ -1,0 +1,45 @@
+package com.example.craftassistant.data;
+
+import net.minecraft.item.ItemStack;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/** A recipe captured from the live 3x3 crafting table. */
+public final class RecipeDefinition {
+    private String label;
+    private String group;
+    private int level;
+    private final ItemStack output;
+    private final List<Ingredient> ingredients;
+
+    public RecipeDefinition(String label, String group, int level, ItemStack output, List<Ingredient> ingredients) {
+        this.label = label == null ? "" : label;
+        this.group = group == null ? "default" : group;
+        this.level = Math.max(0, level);
+        this.output = output.copy();
+        this.ingredients = new ArrayList<>();
+        for (Ingredient ingredient : ingredients) {
+            this.ingredients.add(new Ingredient(ingredient.gridPosition(), ingredient.stack().copy()));
+        }
+    }
+
+    public String label() { return label; }
+    public String group() { return group; }
+    public int level() { return level; }
+    public ItemStack output() { return output.copy(); }
+    public List<Ingredient> ingredients() { return Collections.unmodifiableList(ingredients); }
+
+    public void setMetadata(String newLabel, String newGroup, int newLevel) {
+        this.label = newLabel == null ? "" : newLabel.trim();
+        this.group = newGroup == null || newGroup.isBlank() ? "default" : newGroup.trim();
+        this.level = Math.max(0, newLevel);
+    }
+
+    public record Ingredient(int gridPosition, ItemStack stack) {
+        public Ingredient {
+            stack = stack.copy();
+        }
+    }
+}

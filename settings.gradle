@@ -1,0 +1,14 @@
+pluginManagement {
+    repositories {
+        maven { name = 'Fabric'; url = 'https://maven.fabricmc.net/' }
+        gradlePluginPortal()
+        mavenCentral()
+    }
+}
+
+// Do not use dependencyResolutionManagement / PREFER_SETTINGS here.
+// Fabric Loom adds project-level repositories at configuration time,
+// including LoomLocalRemappedMods and Minecraft library repositories.
+// PREFER_SETTINGS hides those repositories and makes remapped Fabric API
+// module dependencies impossible to resolve.
+rootProject.name = 'craft-assistant-mc1.20'
