@@ -24,7 +24,7 @@ public final class GridAllocation {
         for (Cell cell : cells) {
             if (cell.perCraft() < 1 || cell.limit() < 1 || !positions.add(cell.slot())) return new Plan(0, List.of());
         }
-        // Larger demands first. Prefer exact saved stack identity when feasible.
+        // Larger demands first. Prefer exact-sized or larger physical source stacks.
         var ordered = new ArrayList<>(cells);
         ordered.sort(java.util.Comparator.comparingInt(Cell::perCraft).reversed());
         for (int batch = Math.min(64, maximum); batch > 0; batch--) {
@@ -48,7 +48,13 @@ public final class GridAllocation {
                     }
                 }
                 if (selected == null) { possible = false; break; }
-                for (int i = 0; i < sources.size() && need > 0; i++) {
+                var candidates = new ArrayList<Integer>();
+                for (int i = 0; i < sources.size(); i++) candidates.add(i);
+                final int demand = need;
+                candidates.sort(java.util.Comparator.<Integer>comparingInt(i -> remaining[i] == demand ? 0 : 1)
+                        .thenComparing(java.util.Comparator.<Integer>comparingInt(i -> remaining[i]).reversed()));
+                for (int i : candidates) {
+                    if (need <= 0) break;
                     Source s = sources.get(i);
                     if (!s.kind().equals(cell.kind()) || !s.variant().equals(selected)) continue;
                     int count = Math.min(remaining[i], need);

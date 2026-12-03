@@ -68,22 +68,17 @@ checks = {
         and "waitForRecipeBookClear" in automation
         and "gridIsEmpty(handler)" in automation
     ),
-    "native full recipe book is allowed to exceed target while local fallback remains exact": (
+    "native and local bulk fills allow exceeding target within physical capacity": (
         "boolean fillAll = true;" in automation
-        and "long batch = Math.min(remainingInStep, availableCapacity);" in automation
+        and "long batch = availableCapacity;" in automation
     ),
-    "a whole source stack is placed in one destination with two inventory clicks": (
-        "portions.size() == 1 && portions.get(0).count() == remainingInSource" in automation
-        and "new ClickAction(sourceSlot, 0, SlotActionType.PICKUP, true)" in automation
-        and "new ClickAction(portions.get(0).targetSlot(), 0, SlotActionType.PICKUP, false)" in automation
-    ),
-    "an exact half-stack uses right-click split then left-click place": (
-        "portions.size() == 1" in automation
-        and "portions.get(0).count() == (remainingInSource + 1) / 2" in automation
-        and "new ClickAction(sourceSlot, 1, SlotActionType.PICKUP, true)" in automation
+    "full and half transfers use tested exact stack splitting": (
+        "StackTransferPlan.plan(" in automation
+        and (ROOT / "src/test/java/com/example/craftassistant/automation/StackTransferPlanTest.java").is_file()
     ),
     "uneven ingredient quantities retain exact remainder handling": (
-        "for (int i = 0; i < portion.count(); i++)" in automation
+        "plannedGridCounts" in automation
+        and "new StackTransferPlan.Target" in automation
     ),
     "cursor recovery does not interrupt a queued placement": (
         "if (actions.isEmpty() && client.player.currentScreenHandler != null" in automation
@@ -343,19 +338,19 @@ checks = {
     ),
     "custom saved-recipe grid fill batches placements from each source stack": (
         "long totalToMove = portions.stream().mapToLong(Portion::count).sum();" in automation
-        and "Pick up each source stack once, distribute all planned portions" in automation
+        and "Pick up each source stack once if grouping wins" in automation
         and "fastLocalGridFillActions = !currentBatchUsesRecipeBook;" in automation
         and "fastLocalGridFillActions" in automation
         and "? 1" in automation
     ),
     "custom saved-recipe grid fill respects configured delay": (
-        "if (fastLocalGridFillActions) {\n                actionCooldownTicks = Math.max(MANUAL_SETTLE_TICKS, currentActionDelayTicks());" in automation
+        "if (fastLocalGridFillActions) {\n                actionCooldownTicks = Math.max(manualRecoveryAttempts == 0 ? 1 : MANUAL_SETTLE_TICKS, currentActionDelayTicks());" in automation
         and "if (fastLocalGridFillActions) {\n            actionCooldownTicks = 0;" in automation
     ),
     "local fill uses at most one paced click per tick and groups a shared source stack": (
         "fastLocalGridFillActions\n                    ? 1" in automation
         and "for (Portion portion : portions)" in automation
-        and "if (totalToMove < remainingInSource)" in automation
+        and "StackTransferPlan.plan(" in automation
     ),
     "selected target recipe and recipe output identity remain exact": (
         "selectedRecipe, requestedAmount" in automation
@@ -587,6 +582,32 @@ checks.update({
         "learnPickaxeStorage" in client and "store.matchesPickaxeStorage" in automation
         and "live == verifiedPickaxeHandler" in automation
         and automation.count("if (!isVerifiedResourceHandler(client))") >= 2
+    ),
+})
+checks.update({
+    "pickaxe-only movement does not start a resource pass": (
+        "store.getResourceSource().usesContainers() && hasMovedSinceChestSearch" in automation
+        and "ResourceSource.ALL" in screen
+        or "case ALL" in screen and "store.getResourceSource().usesContainers() && hasMovedSinceChestSearch" in automation
+    ),
+    "combined source starts with pickaxe and then containers": (
+        "store.getResourceSource().firstSource()" in automation
+        and "followsPickaxeWithContainers()" in automation and "beginContainerPhase(client)" in automation
+    ),
+    "pickaxe retries are bounded and task remains active when paused": (
+        "PICKAXE_MAX_RETRIES = 3" in automation and "PICKAXE_RETRY_COOLDOWN * pickaxeFailures" in automation
+        and "stage = Stage.PICKAXE_RETRY" in automation and "pauseOrUseContainers" in automation
+    ),
+    "source can be changed while waiting for resources": (
+        "resourceSourceChanged(client)" in screen and "isWaitingForResources()" in automation
+    ),
+    "native single-fill limitation switches to remembered local bulk": (
+        "BatchPolicy.preferLocalBulk(filledCrafts, nativePossibleBatch)" in automation
+        and "limitedNativeRecipes.add" in automation and "!limitedNativeRecipes.contains" in automation
+    ),
+    "pickaxe transfer proceeds promptly after observed inventory increase": (
+        "PICKAXE_TRANSFER_TIMEOUT = 30" in automation
+        and "if (activeResourceSource == ResourceSource.PICKAXE) lootCurrentChest(client);" in automation
     ),
 })
 failed = [name for name, ok in checks.items() if not ok]

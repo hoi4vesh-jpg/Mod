@@ -361,15 +361,15 @@ public final class CraftAssistantScreen extends Screen {
         int autoWidth = sourceWidth;
         resourceSourceButton = addDrawableChild(ButtonWidget.builder(
                 uiText(resourceSourceButtonText()), button -> {
-                    if (CraftAssistantClient.AUTOMATION.isActive() || CraftAssistantClient.QUICK_AUTOMATION.isActive()) {
-                        setMessage("Сначала останови текущую автоматизацию.", 0xFFFFCC66);
-                        return;
-                    }
                     CraftAssistantClient.STORE.toggleResourceSource();
+                    CraftAssistantClient.AUTOMATION.resourceSourceChanged(client);
+                    CraftAssistantClient.QUICK_AUTOMATION.resourceSourceChanged(client);
                     button.setMessage(uiText(resourceSourceButtonText()));
-                    setMessage(CraftAssistantClient.STORE.getResourceSource() == ResourceSource.PICKAXE
-                            ? "Держи кирку в руке. Один раз открой её хранилище и запомни меню."
-                            : "Ресурсы: ближайшие сундуки, бочки и шалкеры.", 0xFF79D7A5);
+                    setMessage(switch (CraftAssistantClient.STORE.getResourceSource()) {
+                        case PICKAXE -> "Только кирка; подход к сундукам не запускает сбор.";
+                        case ALL -> "Сначала кирка, затем ближайшие контейнеры.";
+                        case CONTAINERS -> "Ресурсы: ближайшие сундуки, бочки и шалкеры.";
+                    }, 0xFF79D7A5);
                 }).dimensions(innerX + autoWidth + 4, settingsAutoY, sourceWidth, 20).build());
         autoSpeedButton = addDrawableChild(ButtonWidget.builder(
                 uiText(autoSpeedButtonText()), button -> {
@@ -422,8 +422,11 @@ public final class CraftAssistantScreen extends Screen {
     }
 
     private static String resourceSourceButtonText() {
-        return CraftAssistantClient.STORE.getResourceSource() == ResourceSource.PICKAXE
-                ? "Ресурсы: кирка" : "Ресурсы: сундуки";
+        return switch (CraftAssistantClient.STORE.getResourceSource()) {
+            case CONTAINERS -> "Ресурсы: сундуки";
+            case PICKAXE -> "Ресурсы: кирка";
+            case ALL -> "Ресурсы: всё";
+        };
     }
 
     private static String autoSpeedButtonText() {

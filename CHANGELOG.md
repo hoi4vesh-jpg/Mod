@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0-alpha.21 — 2026-12-03
+- Three persistent resource modes: containers, pickaxe only, and all (pickaxe before nearby containers). Movement does not trigger a scan in pickaxe-only mode.
+- Pickaxe opening/transfer failures retry with cooldown and retain the task; exhausted retries pause or advance to containers in All mode. Unknown menus are never used.
+- Source can change while waiting for resources without discarding the task; an active transfer is safely stopped before a source change.
+- Detect native recipe fills restricted to a single craft despite a larger possible batch; remember this recipe for local bulk placement during the task. Repeated shift-result collection waits for observed progress, not a long fixed delay.
+- Choose shorter exact left/right-click sequences for splitting and distributing stacks, with guarded live-state checks and slower recovery.
+- Faster pickaxe transfers after observed progress, bounded per-slot retries. Real server timing and custom menu behavior require validation.
+
 ## 0.1.0-alpha.20 — 2026-12-03
 - Always request native maximum recipe-book fill (Shift+LMB), accept the verified physical batch even above the outstanding target, and replan from live inventory after collecting it. The target is a minimum, not a strict cap. Local fallback remains exact and conservative.
 - Persistent resource source selector: nearby containers or held pickaxe storage; inventory remains first in both modes.

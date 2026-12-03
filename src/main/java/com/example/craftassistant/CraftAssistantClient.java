@@ -107,7 +107,7 @@ public final class CraftAssistantClient implements ClientModInitializer {
             // about a plugin's arbitrary menu names or upgrade buttons.
             if (screen instanceof GenericContainerScreen container
                     && client.player != null && client.player.getMainHandStack().getItem() instanceof PickaxeItem
-                    && STORE.getResourceSource() == ResourceSource.PICKAXE
+                    && STORE.getResourceSource().usesPickaxe()
                     && !AUTOMATION.isActive() && !QUICK_AUTOMATION.isActive()) {
                 Screens.getButtons(screen).add(ButtonWidget.builder(
                         Text.literal("Запомнить хранилище кирки"), button -> {
