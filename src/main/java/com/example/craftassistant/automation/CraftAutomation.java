@@ -2,6 +2,7 @@ package com.example.craftassistant.automation;
 
 import com.example.craftassistant.data.RecipeDefinition;
 import com.example.craftassistant.data.RecipeStore;
+import com.example.craftassistant.data.RecipeBookBridge;
 import net.minecraft.block.BarrelBlock;
 import net.minecraft.block.ChestBlock;
 import net.minecraft.block.CraftingTableBlock;
@@ -15,6 +16,7 @@ import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.inventory.Inventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.screen.CraftingScreenHandler;
+import net.minecraft.recipe.Recipe;
 import net.minecraft.screen.GenericContainerScreenHandler;
 import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.slot.Slot;
@@ -33,6 +35,7 @@ import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -45,14 +48,16 @@ import java.time.LocalDateTime;
  */
 public final class CraftAutomation {
     private enum Stage {
-        IDLE, WAITING_FOR_TABLE, PLACE_INPUTS, WAIT_RESULT, WAIT_BATCH_DONE,
+        IDLE, WAITING_FOR_TABLE, PLACE_INPUTS, WAIT_RECIPE_BOOK_FILL, WAIT_RECIPE_BOOK_CLEAR, WAIT_RESULT, WAIT_BATCH_DONE,
         WAIT_FALLBACK_OUTPUT, WAIT_FALLBACK_STORE, CLEANUP,
         SCAN_CHESTS, WAIT_CHEST_OPEN, LOOT_CHEST, WAIT_CHEST_TRANSFER,
         CLOSE_CHEST, WAIT_CHEST_CLOSE, WAITING_FOR_RESOURCES, WAITING_FOR_OUTPUT_SPACE
     }
 
     private static final int MAX_BATCH_CRAFTS = 64;
-    private static final int SERVER_RESPONSE_TIMEOUT_TICKS = 400;
+    private static final int SERVER_RESPONSE_TIMEOUT_TICKS = 200;
+    private static final int RECIPE_BOOK_FILL_TIMEOUT_TICKS = 100;
+    private static final int RECIPE_BOOK_RESULT_TIMEOUT_TICKS = 200;
     private static final int CONTAINER_RESPONSE_TIMEOUT_TICKS = 200;
     private static final int MAX_RESULT_WAIT_RETRIES = 3;
     private static final int RESOURCE_RESCAN_INTERVAL_TICKS = 40;
@@ -82,6 +87,10 @@ public final class CraftAutomation {
     private int actionCooldownTicks;
     private int autoEffectiveBurstSize = 2;
     private int autoEffectiveDelayTicks;
+    private int recipeBookWaitTicks;
+    private boolean recipeBookDisabledForStep;
+    private boolean currentBatchUsesRecipeBook;
+    private Recipe<?> pendingRecipeBookRecipe;
     private int chestIndex;
     private int chestSlot;
     private int tableOpenCooldown;
@@ -152,6 +161,17 @@ public final class CraftAutomation {
         } catch (CraftPlanner.PlanningException exception) {
             failBeforeStart(client, exception.getMessage());
         }
+    }
+
+    public void armQuickCraft(MinecraftClient client, RecipeDefinition recipe) {
+        if (recipe == null || recipe.output().isEmpty()) return;
+        int maximumOutput = Math.max(1,
+                Math.min(1_000_000, recipe.output().getCount() * MAX_BATCH_CRAFTS));
+        if (client.player != null) {
+            notify(client.player, "Быстрый крафт: " + recipe.label()
+                    + ". Запрашиваю максимальное заполнение через книгу рецептов (N).");
+        }
+        arm(client, recipe, maximumOutput);
     }
 
     private CraftPlanner.Plan buildPlan(MinecraftClient client, RecipeDefinition selectedRecipe)
@@ -301,6 +321,8 @@ public final class CraftAutomation {
 
         switch (stage) {
             case PLACE_INPUTS -> prepareBatch(client, handler);
+            case WAIT_RECIPE_BOOK_FILL -> waitForRecipeBookFill(client, handler);
+            case WAIT_RECIPE_BOOK_CLEAR -> waitForRecipeBookClear(client, handler);
             case WAIT_RESULT -> waitForRecipeResult(client, handler);
             case WAIT_BATCH_DONE -> waitForBatchDone(client, handler);
             case WAIT_FALLBACK_OUTPUT -> waitForFallbackOutput(client, handler);
@@ -646,24 +668,50 @@ public final class CraftAutomation {
 
         RecipeDefinition recipe = plan.get(stepIndex).recipe();
         Map<String, Long> perCraft = requirementsPerCraft(recipe);
-        long batch = Math.min(remainingInStep, MAX_BATCH_CRAFTS);
+        long availableCapacity = MAX_BATCH_CRAFTS;
 
         for (RecipeDefinition.Ingredient ingredient : recipe.ingredients()) {
             Slot target = handler.getSlot(currentGridStart + ingredient.gridPosition());
             int perSlot = Math.max(1, ingredient.stack().getCount());
-            batch = Math.min(batch, target.getMaxItemCount(ingredient.stack()) / perSlot);
+            availableCapacity = Math.min(availableCapacity,
+                    target.getMaxItemCount(ingredient.stack()) / perSlot);
         }
 
         for (Map.Entry<String, Long> requirement : perCraft.entrySet()) {
             long available = countInPlayerInventory(client.player,
                     stackForRequirement(recipe, requirement.getKey()));
-            batch = Math.min(batch, available / requirement.getValue());
+            availableCapacity = Math.min(availableCapacity, available / requirement.getValue());
         }
+
+        long batch = Math.min(remainingInStep, availableCapacity);
 
         if (batch < 1) {
             setMissing(missingForCurrentStep(client.player));
             beginChestSearch(client);
             return;
+        }
+
+        // If the player has enough for the entire maximum grid fill, use the
+        // server's own recipe-book placement (equivalent to Shift-clicking the
+        // recipe entry). If the requested remainder is smaller than the
+        // available maximum, keep the exact manual path to avoid overcrafting.
+        if (!recipeBookDisabledForStep && availableCapacity <= remainingInStep) {
+            Optional<Recipe<?>> serverRecipe = RecipeBookBridge.resolve(
+                    client, handler, recipe, store);
+            if (serverRecipe.isPresent()) {
+                pendingRecipeBookRecipe = serverRecipe.get();
+                currentBatchCrafts = batch;
+                completedBatchCrafts = 0;
+                cleanupQueued = false;
+                currentBatchUsesRecipeBook = true;
+                recipeBookWaitTicks = 0;
+                timeout = RECIPE_BOOK_FILL_TIMEOUT_TICKS;
+                client.interactionManager.clickRecipe(handler.syncId, pendingRecipeBookRecipe, true);
+                stage = Stage.WAIT_RECIPE_BOOK_FILL;
+                status = "Запрашиваю максимальное заполнение через книгу рецептов: "
+                        + pendingRecipeBookRecipe.getId() + ".";
+                return;
+            }
         }
 
         currentBatchCrafts = batch;
@@ -758,6 +806,76 @@ public final class CraftAutomation {
         status = "Партия " + batch + " крафтов: " + currentBurstDescription() + ".";
     }
 
+    private void waitForRecipeBookFill(MinecraftClient client, CraftingScreenHandler handler) {
+        RecipeDefinition recipe = plan.get(stepIndex).recipe();
+
+        if (pendingRecipeBookRecipe != null
+                && RecipeBookBridge.gridMatchesInputs(pendingRecipeBookRecipe, client, handler)) {
+            long filledCrafts = RecipeBookBridge.craftsAvailableInGrid(
+                    pendingRecipeBookRecipe, recipe, handler, currentGridStart);
+            if (filledCrafts > remainingInStep) {
+                // A server recipe can accept tagged variants that the local
+                // inventory estimate did not count. Never craft an overfilled
+                // grid: return its ingredients and use exact manual placement.
+                recipeBookDisabledForStep = true;
+                currentBatchUsesRecipeBook = false;
+                pendingRecipeBookRecipe = null;
+                queueGridCleanup(handler);
+                recipeBookWaitTicks = 0;
+                stage = Stage.WAIT_RECIPE_BOOK_CLEAR;
+                status = "Книга рецептов заполнила больше нужного. Возвращаю ингредиенты перед точной раскладкой.";
+                return;
+            }
+            if (filledCrafts > 0) {
+                currentBatchCrafts = filledCrafts;
+                resultWaitTicks = 0;
+                resultWaitRetries = 0;
+                timeout = RECIPE_BOOK_RESULT_TIMEOUT_TICKS;
+                stage = Stage.WAIT_RESULT;
+                status = "Книга рецептов разложила " + currentBatchCrafts
+                        + " крафтов. Ожидаю серверный результат.";
+                return;
+            }
+        }
+
+        if (++recipeBookWaitTicks < RECIPE_BOOK_FILL_TIMEOUT_TICKS) return;
+
+        writeDiagnostic(client, "CA-RECIPEBOOK-FILL",
+                "Сервер не заполнил сетку по recipe-book ID "
+                        + (pendingRecipeBookRecipe == null ? "unknown" : pendingRecipeBookRecipe.getId()));
+
+        if (gridIsEmpty(handler)) {
+            recipeBookDisabledForStep = true;
+            currentBatchUsesRecipeBook = false;
+            pendingRecipeBookRecipe = null;
+            stage = Stage.PLACE_INPUTS;
+            status = "Книга рецептов не ответила. Пробую запасную ручную раскладку.";
+            return;
+        }
+
+        fail(client, "Книга рецептов начала заполнять сетку, но не завершила раскладку. "
+                + "Предметы оставлены в верстаке; смотри CA-RECIPEBOOK-FILL в diagnostics.log.");
+    }
+
+    private void waitForRecipeBookClear(MinecraftClient client, CraftingScreenHandler handler) {
+        if (!actions.isEmpty()) return;
+        if (!handler.getCursorStack().isEmpty()) {
+            if (!tryReturnCursorToInventory(client, handler, lastSourceSlot)) {
+                status = "Освобождаю курсор после отмены заполнения. Нужен свободный слот инвентаря.";
+            }
+            return;
+        }
+        if (gridIsEmpty(handler)) {
+            stage = Stage.PLACE_INPUTS;
+            status = "Сетка очищена. Выставляю ровно оставшееся количество вручную.";
+            return;
+        }
+        if (++recipeBookWaitTicks >= RECIPE_BOOK_FILL_TIMEOUT_TICKS) {
+            fail(client, "Не удалось очистить лишние ингредиенты после заполнения книги рецептов. "
+                    + "Предметы оставлены в сетке; смотри CA-RECIPEBOOK-CLEAR.");
+        }
+    }
+
     private void waitForRecipeResult(MinecraftClient client, CraftingScreenHandler handler) {
         RecipeDefinition recipe = plan.get(stepIndex).recipe();
         resultWaitTicks++;
@@ -775,6 +893,11 @@ public final class CraftAutomation {
             return;
         }
         if (--timeout <= 0) {
+            if (currentBatchUsesRecipeBook) {
+                fail(client, "Книга рецептов заполнила ингредиенты, но сервер не показал выходной предмет. "
+                        + "Проверь, что рецепт доступен в книге сервера; код CA-RECIPEBOOK-OUTPUT.");
+                return;
+            }
             resultWaitRetries++;
             if (resultWaitRetries < MAX_RESULT_WAIT_RETRIES) {
                 slowAutoSpeedAfterTimeout();
@@ -787,7 +910,7 @@ public final class CraftAutomation {
             } else {
                 fail(client, "Сервер не показал результат после "
                         + (SERVER_RESPONSE_TIMEOUT_TICKS * MAX_RESULT_WAIT_RETRIES / 20)
-                        + " секунд. Ингредиенты оставлены в сетке. Увеличь задержку кликов в настройках.");
+                        + " секунд. Ингредиенты оставлены в сетке. Проверь recipe-book ID и diagnostics.log.");
             }
         }
     }
@@ -933,6 +1056,7 @@ public final class CraftAutomation {
         remainingInStep -= completedBatchCrafts;
         if (remainingInStep <= 0) {
             stepIndex++;
+            recipeBookDisabledForStep = false;
             if (stepIndex >= plan.size()) {
                 complete(client);
                 return;
@@ -941,6 +1065,8 @@ public final class CraftAutomation {
         }
 
         status = "Партия завершена. Осталось крафтов на шаге: " + remainingInStep;
+        currentBatchUsesRecipeBook = false;
+        pendingRecipeBookRecipe = null;
         stage = Stage.PLACE_INPUTS;
     }
 
@@ -1136,6 +1262,10 @@ public final class CraftAutomation {
             if (stepIndex >= 0 && stepIndex < plan.size()) {
                 RecipeDefinition recipe = plan.get(stepIndex).recipe();
                 entry.append("recipe=").append(recipe.label()).append('\n');
+                entry.append("recipeId=").append(recipe.recipeId()).append('\n');
+                entry.append("recipeBookFill=").append(currentBatchUsesRecipeBook).append('\n');
+                entry.append("pendingRecipeBookId=").append(pendingRecipeBookRecipe == null
+                        ? "none" : pendingRecipeBookRecipe.getId().toString()).append('\n');
                 entry.append("output=").append(recipe.output().getName().getString())
                         .append(" x").append(recipe.output().getCount()).append('\n');
                 for (RecipeDefinition.Ingredient ingredient : recipe.ingredients()) {
@@ -1230,6 +1360,10 @@ public final class CraftAutomation {
         actionCooldownTicks = 0;
         autoEffectiveBurstSize = 2;
         autoEffectiveDelayTicks = 0;
+        recipeBookWaitTicks = 0;
+        recipeBookDisabledForStep = false;
+        currentBatchUsesRecipeBook = false;
+        pendingRecipeBookRecipe = null;
         lastChestSearchCenter = null;
         lastSourceSlot = -1;
         cleanupQueued = false;

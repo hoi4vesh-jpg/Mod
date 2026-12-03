@@ -1,51 +1,52 @@
-# Craft Assistant 0.1.0-alpha.10 — Minecraft Java 1.20.0
+# Craft Assistant 0.1.0-alpha.11 — Minecraft Java 1.20.0
 
-Client-side Fabric mod for Minecraft Java 1.20.0. It records server-visible 3×3 crafting recipes and automates crafting through ordinary client inventory interactions. The server does not need the mod.
+Client-side Fabric mod for Minecraft Java 1.20.0. It records server-visible 3×3 crafting recipes and automates crafting through ordinary client/server inventory interactions. The server does not need the mod.
 
-## Alpha.10 changes
+## Alpha.11 changes
 
-- Rebuilt the Settings layout so each label is placed on a separate line above its input. Wide screens use one row for quantity/radius/interval/burst; narrow screens use a second row. The compact layout is selected using both GUI width and height so the controls do not overlap the footer.
-- Added Auto/Manual speed mode. Auto starts at 2 actions per client tick, uses the selected burst size as an upper limit, and adjusts its burst and interval after observing the time until the server-visible crafting result appears. Slow/no response reduces the burst and increases the interval for subsequent batches.
-- Manual speed mode supports 0–20 ticks between bursts and 1–32 slot actions per client tick. Zero interval means send the configured burst on each client tick without an extra wait.
-- Changed the action queue from one click per several ticks to configurable bursts. This is especially important for uneven ingredient amounts that still require several right-click placements.
-- Optimized ingredient placement: a whole required stack is moved with two left-click actions; an exact half-stack is split using right-click on the source and placed with one left-click; arbitrary uneven counts remain exact and use right-clicks only for the required remainder.
-- Preserved the progressive crafting behavior: start with materials available for the current recipe step, pause only when the next craft cannot be made, rescan nearby containers after movement and periodically, and resume when items enter the player inventory.
-- Kept the extended wait/retry path for servers that update the crafting result slowly. If no server-visible result arrives, the mod retains the ingredients in the grid and writes diagnostic information instead of blindly re-placing them.
-- The GitHub Actions regression guard now verifies click burst pacing, auto calibration, whole/half/uneven stack placement, adaptive UI, exact target recipe selection, partial-resource crafting and container rescanning before Gradle compilation.
+- Uses the vanilla Minecraft recipe-book protocol whenever a recorded recipe can be resolved to a server-synchronised crafting recipe. The mod calls `ClientPlayerInteractionManager.clickRecipe(syncId, recipe, true)`, equivalent to shift-clicking the recipe-book entry to fill the grid with the maximum supported ingredients.
+- Stores the recipe's server recipe identifier in each saved entry. Existing alpha.8–alpha.10 recipe files remain readable; old entries attempt to recover their recipe ID by matching their saved 3×3 ingredients and output against the client's synchronised recipe manager.
+- Waits for the server to populate the grid, validates the real recipe against the filled grid, calculates the actual number of crafts in the grid (position-aware for shaped recipes and item-count aggregated for shapeless recipes), then shift-clicks the result slot to move output into inventory.
+- If recipe-book placement exceeds the remaining target quantity, the mod waits until the grid is confirmed empty before switching to exact manual placement; it does not race a cleanup click against a new fill.
+- Recipe-book placement is used only when the maximum available fill will not exceed the requested remaining amount. Smaller exact quantities retain the precise manual fallback rather than silently overcrafting.
+- If the server does not answer the recipe-book fill, the mod records `CA-RECIPEBOOK-FILL`; if it fills ingredients but does not calculate the output, it records `CA-RECIPEBOOK-OUTPUT` and preserves the grid for inspection.
+- Manual placement remains available for server-defined crafting recipes that are not present in the client's recipe manager.
+- Added a configurable-by-Minecraft-controls quick-craft key with default N. In Settings, select a recipe and choose `N: Назначить выбранный рецепт`. Press N in the world or at a crafting table to run a maximum-size batch of that recipe; it uses the normal multi-step planner and resource recovery.
+- The quick-craft key appears in Options → Controls → Craft Assistant and can be rebound to another key.
+- Diagnostics now include the stored recipe ID and whether the current batch used the native recipe-book path.
 
-## Settings
+## Quick recipe hotkey
 
-| Setting | Range | Meaning |
-|---|---:|---|
-| Auto speed | On/Off | Adapts action burst and interval to observed crafting-result response |
-| Interval | 0–20 ticks | Manual mode: extra wait between action bursts; 0 means no extra wait |
-| Clicks/tick | 1–32 | Manual burst size; in Auto mode this is the maximum burst size |
-| Container radius | 1–5 blocks | Nearby loaded chests, barrels and shulker boxes |
+1. Open the recipe library with G and select the recipe you want to use as a shortcut.
+2. Open Settings and click `N: Назначить выбранный рецепт`.
+3. Press N in the world or while a crafting table is open. The shortcut requests up to one grid-sized batch (up to 64 recipe operations), uses the same resource search and multi-step planning, and pauses for missing materials rather than deleting the task.
+4. Rebind N from Options → Controls → Craft Assistant if another key is more convenient.
 
-Auto mode starts conservatively at two slot actions per tick. When the expected result appears quickly, the next batch may use a larger burst; when the response is slow, the mod reduces the burst and adds a delay. This measures the visible crafting-result response, not a direct network ping, and cannot override server cooldowns or anti-cheat rules.
+## Native recipe book versus fallback
 
-## Use
+When a recipe exists in the server-synchronised vanilla recipe manager, Craft Assistant asks the server to fill the crafting grid using Minecraft's own recipe-book placement. This should match the same result as shift-clicking the recipe entry manually and avoids sending one click per ingredient. A recorded recipe that has no matching recipe-book identifier falls back to the mod's exact slot-placement routine.
 
-1. Open a normal crafting table, lay out the recipe, wait for the server to display the result, then press R or click the record button.
-2. Record all recipes that make up the crafting chain. Recipes remain in `.minecraft/config/craft-assistant-recipes.json`.
-3. Press G, select the target recipe, then open Settings. Choose Auto or Manual, set the burst cap/interval and container radius, save and start.
-4. The mod opens a nearby vanilla crafting table, crafts the amount supported by current inventory, and pauses when it needs materials.
-5. When paused, move toward another area with containers or collect dropped materials. The mod rescans its surroundings and continues as soon as it has enough items for one craft of the current step.
-6. Press H to stop.
+The recipe-book path uses craft-all only when its maximum fill does not exceed the remaining requested quantity. When the remaining request is smaller than the available maximum, the exact manual route is used to avoid producing extra items.
 
-## Regression guard and diagnostics
+## Existing features retained
 
-`tools/regression_guard.py` runs deterministic checks for speed settings and transfer-count examples (full stack, exact half, uneven count), and checks that prior recipe-selection, cursor, crafting-chain and container-search behaviors remain present. GitHub Actions runs this guard before Gradle compilation.
+- Adaptable two-page recipe library and settings interface.
+- Manual interval (0–20 ticks), click burst (1–32) and automatic speed calibration based on visible result latency.
+- Search of nearby chests, barrels and shulker boxes; rescans after movement and periodically while waiting.
+- Progressive crafting from resources currently available for the active recipe step.
+- Cursor recovery, stop hotkey H and diagnostic log at `.minecraft/config/craft-assistant-diagnostics.log`.
 
-Unrecoverable runtime errors are written to `.minecraft/config/craft-assistant-diagnostics.log`. Send this file if the server still rejects a recipe; it includes the active plan step, expected ingredients, screen and cursor state.
+## Diagnostics
+
+If the server still does not fill the grid or show the result, send `.minecraft/config/craft-assistant-diagnostics.log`. The important new codes are `CA-RECIPEBOOK-FILL` and `CA-RECIPEBOOK-OUTPUT`. The log includes the exact recipe ID, active stage, cursor and grid contents.
 
 ## Limitations
 
-- The client cannot discover server recipes that are not displayed in a crafting interface. Each required recipe must be recorded once.
-- A dropped resource is usable only after Minecraft picks it up into the player's inventory.
-- Container search is limited to loaded containers in the selected radius and normal server interaction range. The mod does not walk to remote containers or bypass protections.
-- Furnace-like items are still treated as crafting outputs. Automated smelting and fuel management are not included.
-- Auto speed adapts to visible result timing; it cannot detect or bypass every server-side anti-cheat/cooldown rule. If the server continues to reject fast input, disable Auto and increase the manual interval.
+- The native recipe-book path requires the recipe to be present in the server-synchronised client recipe manager and usable by the player's recipe book. Recipes that are not synchronised use the manual fallback.
+- Some server plugins implement custom crafting outside Minecraft's recipe manager. A client cannot send a vanilla recipe-book click for a recipe that the server has not registered/synchronised; the manual fallback may be required.
+- Quick craft N runs the selected recipe through the multi-step planner and is intended for a maximum grid-sized batch. It does not add custom server recipes or bypass server cooldowns/anti-cheat.
+- Nearby container search is limited to loaded containers in the configured radius and normal server interaction range. It does not walk to remote containers or bypass protections.
+- Furnace-like crafting outputs are handled as crafting recipes. Automated smelting and fuel management are not included.
 
 ## Install and build
 

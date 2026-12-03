@@ -13,12 +13,19 @@ public final class RecipeDefinition {
     private int level;
     private final ItemStack output;
     private final List<Ingredient> ingredients;
+    private String recipeId;
 
     public RecipeDefinition(String label, String group, int level, ItemStack output, List<Ingredient> ingredients) {
+        this(label, group, level, output, ingredients, "");
+    }
+
+    public RecipeDefinition(String label, String group, int level, ItemStack output,
+                            List<Ingredient> ingredients, String recipeId) {
         this.label = label == null ? "" : label;
         this.group = group == null ? "default" : group;
         this.level = Math.max(0, level);
         this.output = output.copy();
+        this.recipeId = recipeId == null ? "" : recipeId.trim();
         this.ingredients = new ArrayList<>();
         for (Ingredient ingredient : ingredients) {
             this.ingredients.add(new Ingredient(ingredient.gridPosition(), ingredient.stack().copy()));
@@ -30,6 +37,11 @@ public final class RecipeDefinition {
     public int level() { return level; }
     public ItemStack output() { return output.copy(); }
     public List<Ingredient> ingredients() { return Collections.unmodifiableList(ingredients); }
+    public String recipeId() { return recipeId; }
+
+    public void setRecipeId(String id) {
+        this.recipeId = id == null ? "" : id.trim();
+    }
 
     public void setMetadata(String newLabel, String newGroup, int newLevel) {
         this.label = newLabel == null ? "" : newLabel.trim();

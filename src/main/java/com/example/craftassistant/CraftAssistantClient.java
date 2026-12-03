@@ -3,6 +3,7 @@ package com.example.craftassistant;
 import com.example.craftassistant.automation.CraftAutomation;
 import com.example.craftassistant.data.RecipeDefinition;
 import com.example.craftassistant.data.RecipeStore;
+import com.example.craftassistant.data.RecipeBookBridge;
 import com.example.craftassistant.ui.CraftAssistantScreen;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -29,6 +30,7 @@ public final class CraftAssistantClient implements ClientModInitializer {
 
     private KeyBinding openBinding;
     private KeyBinding stopBinding;
+    private KeyBinding quickCraftBinding;
 
     @Override
     public void onInitializeClient() {
@@ -40,6 +42,9 @@ public final class CraftAssistantClient implements ClientModInitializer {
         stopBinding = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.craft_assistant.stop", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_H,
                 "category.craft_assistant"));
+        quickCraftBinding = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.craft_assistant.quick_craft", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_N,
+                "category.craft_assistant"));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (openBinding.wasPressed()) {
@@ -47,6 +52,19 @@ public final class CraftAssistantClient implements ClientModInitializer {
             }
             while (stopBinding.wasPressed()) {
                 AUTOMATION.stop(client);
+            }
+            while (quickCraftBinding.wasPressed()) {
+                if (client.player == null) continue;
+                if (client.currentScreen != null && !(client.currentScreen instanceof CraftingScreen)) {
+                    continue;
+                }
+                RecipeDefinition quickRecipe = STORE.getQuickRecipe();
+                if (quickRecipe == null) {
+                    client.player.sendMessage(Text.literal(
+                            "[Craft Assistant] Не назначен быстрый рецепт. Выбери рецепт в G → Настройки → Назначить N."), false);
+                } else {
+                    AUTOMATION.armQuickCraft(client, quickRecipe);
+                }
             }
             AUTOMATION.tick(client);
         });
@@ -109,8 +127,13 @@ public final class CraftAssistantClient implements ClientModInitializer {
         }
 
         String label = output.getName().getString();
-        STORE.add(new RecipeDefinition(label, "default", 0, output.copy(), ingredients));
+        String recipeId = RecipeBookBridge.findRecipeId(client, handler, output);
+        STORE.add(new RecipeDefinition(label, "default", 0, output.copy(), ingredients, recipeId));
         client.player.sendMessage(Text.literal(
-                "[Craft Assistant] Рецепт сохранён: " + label + ". В библиотеке: " + STORE.size()), false);
+                "[Craft Assistant] Рецепт сохранён: " + label
+                        + (recipeId.isBlank()
+                        ? ". ID книги рецептов не найден — для него останется ручной режим."
+                        : ". Рецепт книги: " + recipeId + ". Быстрое заполнение доступно.")
+                        + " В библиотеке: " + STORE.size()), false);
     }
 }

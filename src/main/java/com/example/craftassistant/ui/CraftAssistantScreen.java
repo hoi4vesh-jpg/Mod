@@ -40,6 +40,7 @@ public final class CraftAssistantScreen extends Screen {
     private int settingsHintY;
     private boolean settingsNarrow;
     private boolean settingsTightWidth;
+    private boolean settingsCompactHeight;
     private int settingsStatusY;
     private int settingsMessageY;
 
@@ -62,6 +63,7 @@ public final class CraftAssistantScreen extends Screen {
     private ButtonWidget startButton;
     private ButtonWidget stopButton;
     private ButtonWidget autoSpeedButton;
+    private ButtonWidget quickBindButton;
 
     private String message = "Запиши рецепт в обычном верстаке клавишей R.";
     private int messageColor = 0xFFB8C7D9;
@@ -141,8 +143,8 @@ public final class CraftAssistantScreen extends Screen {
 
     private void initSettingsPage(int innerX, int innerWidth) {
         RecipeDefinition selected = CraftAssistantClient.STORE.get(selectedIndex);
-        boolean compactHeight = panelHeight < 330;
-        int offset = compactHeight ? -13 : 0;
+        settingsCompactHeight = panelHeight < 330;
+        int offset = settingsCompactHeight ? -13 : 0;
         int gap = Math.max(4, Math.min(7, innerWidth / 100));
         settingsTightWidth = innerWidth < 560;
         settingsNarrow = settingsTightWidth && panelHeight >= 390;
@@ -151,9 +153,10 @@ public final class CraftAssistantScreen extends Screen {
         settingsGroupLabelY = panelY + 111 + offset;
         settingsActionLabelY = panelY + 158 + offset;
         settingsExtraLabelY = settingsNarrow ? settingsActionLabelY + 36 : settingsActionLabelY;
-        settingsHintY = panelY + (settingsNarrow ? 273 : 232) + offset;
-        settingsStatusY = settingsHintY + 21;
-        settingsMessageY = settingsHintY + 36;
+        settingsHintY = settingsCompactHeight
+                ? panelY + 207 : panelY + (settingsNarrow ? 273 : 232);
+        settingsStatusY = settingsCompactHeight ? panelY + 207 : settingsHintY + 21;
+        settingsMessageY = settingsCompactHeight ? panelY + 220 : settingsHintY + 36;
 
         labelField = new TextFieldWidget(textRenderer, innerX, settingsNameLabelY + 13,
                 innerWidth, 20, Text.literal("Имя рецепта"));
@@ -231,7 +234,9 @@ public final class CraftAssistantScreen extends Screen {
         burstField.setTextPredicate(value -> value.isEmpty() || value.matches("\\d{0,2}"));
         addDrawableChild(burstField);
 
-        int autoY = settingsHintY - 24;
+        boolean sideBySide = innerWidth >= 320;
+        int autoY = settingsHintY - (sideBySide ? 24 : 47);
+        int autoWidth = sideBySide ? Math.min(190, innerWidth / 2 - 4) : innerWidth;
         autoSpeedButton = addDrawableChild(ButtonWidget.builder(
                 Text.literal(autoSpeedButtonText()), button -> {
                     boolean enabled = !CraftAssistantClient.STORE.isAutoSpeedEnabled();
@@ -240,7 +245,24 @@ public final class CraftAssistantScreen extends Screen {
                     setMessage(enabled
                             ? "Автоскорость включена: темп меняется по отклику сервера."
                             : "Ручной режим: используются интервал и клики за тик.", 0xFFB8C7D9);
-                }).dimensions(innerX, autoY, Math.min(190, innerWidth), 20).build());
+                }).dimensions(innerX, autoY, autoWidth, 20).build());
+
+        RecipeDefinition quickRecipe = CraftAssistantClient.STORE.getQuickRecipe();
+        int quickY = sideBySide ? autoY : autoY + 22;
+        int quickX = sideBySide ? innerX + autoWidth + 6 : innerX;
+        int quickWidth = sideBySide ? innerWidth - autoWidth - 6 : innerWidth;
+        quickBindButton = addDrawableChild(ButtonWidget.builder(
+                Text.literal(quickBindButtonText()), button -> {
+                    RecipeDefinition selectedForQuick = CraftAssistantClient.STORE.get(selectedIndex);
+                    if (selectedForQuick == null) {
+                        setMessage("Сначала выбери рецепт, который нужно назначить на N.", 0xFFFFCC66);
+                        return;
+                    }
+                    CraftAssistantClient.STORE.setQuickRecipe(selectedForQuick);
+                    quickBindButton.setMessage(Text.literal(quickBindButtonText()));
+                    setMessage("Быстрый рецепт N: " + selectedForQuick.label()
+                            + ". Нажми N в игровом мире или у верстака.", 0xFF79D7A5);
+                }).dimensions(quickX, quickY, quickWidth, 20).build());
 
         int footerY = panelY + panelHeight - 26;
         int buttonGap = 3;
@@ -265,6 +287,13 @@ public final class CraftAssistantScreen extends Screen {
     private static String autoSpeedButtonText() {
         return CraftAssistantClient.STORE.isAutoSpeedEnabled()
                 ? "Автоскорость: ВКЛ" : "Автоскорость: ВЫКЛ";
+    }
+
+    private static String quickBindButtonText() {
+        RecipeDefinition recipe = CraftAssistantClient.STORE.getQuickRecipe();
+        return recipe == null ? "N: Назначить выбранный рецепт"
+                : "N: " + (recipe.label().isBlank()
+                ? recipe.output().getName().getString() : recipe.label());
     }
 
     private void updatePageButtons() {
@@ -453,7 +482,7 @@ public final class CraftAssistantScreen extends Screen {
         context.drawTextWithShadow(textRenderer, "CRAFT ASSISTANT",
                 panelX + 9, panelY + 7, 0xFFFFFFFF);
 
-        String hotkeys = "G: меню  H: стоп";
+        String hotkeys = "G: меню  H: стоп  N: быстрый крафт";
         int hotkeyX = Math.max(panelX + 150, right - textRenderer.getWidth(hotkeys) - 9);
         if (hotkeyX + textRenderer.getWidth(hotkeys) < right - 4) {
             context.drawTextWithShadow(textRenderer, hotkeys, hotkeyX, panelY + 7, 0xFF9BAEC3);
@@ -568,11 +597,13 @@ public final class CraftAssistantScreen extends Screen {
                 burstLabelX, controlLabelY, 0xFF9BAEC3);
 
         String help = CraftAssistantClient.STORE.isAutoSpeedEnabled()
-                ? "Авто подбирает темп по отклику сервера. Кликов/тик — верхний предел."
-                : "Ручной режим: интервал 0–20 тиков, пакет 1–32 клика за тик.";
-        context.drawTextWithShadow(textRenderer,
-                textRenderer.trimToWidth(help, innerWidth),
-                innerX, settingsHintY, 0xFF8297AC);
+                ? "Авто подбирает темп по отклику сервера. N запускает назначенный быстрый рецепт."
+                : "Ручной режим: интервал 0–20 тиков, пакет 1–32 клика/тик. N — быстрый рецепт.";
+        if (!settingsCompactHeight) {
+            context.drawTextWithShadow(textRenderer,
+                    textRenderer.trimToWidth(help, innerWidth),
+                    innerX, settingsHintY, 0xFF8297AC);
+        }
 
         String status = "СТАТУС: " + CraftAssistantClient.AUTOMATION.status();
         context.drawTextWithShadow(textRenderer,

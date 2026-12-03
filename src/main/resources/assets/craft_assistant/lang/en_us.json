@@ -2,5 +2,6 @@
   "key.craft_assistant.open": "Open Craft Assistant",
   "key.craft_assistant.record": "Record recipe from crafting table",
   "key.craft_assistant.stop": "Stop Craft Assistant",
+  "key.craft_assistant.quick_craft": "Quick craft assigned recipe",
   "category.craft_assistant": "Craft Assistant"
 }

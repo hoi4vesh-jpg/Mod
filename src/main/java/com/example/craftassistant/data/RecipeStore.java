@@ -26,6 +26,7 @@ public final class RecipeStore {
     private int actionDelayTicks = 0;
     private int clickBurstSize = 8;
     private boolean autoSpeedEnabled = true;
+    private String quickRecipeSignature = "";
 
     public void load() {
         recipes.clear();
@@ -36,6 +37,7 @@ public final class RecipeStore {
             actionDelayTicks = Math.max(0, Math.min(20, intOr(root, "actionDelayTicks", 0)));
             clickBurstSize = Math.max(1, Math.min(32, intOr(root, "clickBurstSize", 8)));
             autoSpeedEnabled = boolOr(root, "autoSpeedEnabled", true);
+            quickRecipeSignature = stringOr(root, "quickRecipeSignature", "");
             JsonArray array = root.getAsJsonArray("recipes");
             if (array == null) return;
             for (JsonElement element : array) {
@@ -56,7 +58,8 @@ public final class RecipeStore {
                         recipes.add(new RecipeDefinition(
                                 stringOr(object, "label", output.getName().getString()),
                                 stringOr(object, "group", "default"),
-                                intOr(object, "level", 0), output, ingredients));
+                                intOr(object, "level", 0), output, ingredients,
+                                stringOr(object, "recipeId", "")));
                     }
                 } catch (Exception ignored) {
                     // Ignore a damaged entry without losing the remaining recipes.
@@ -71,11 +74,12 @@ public final class RecipeStore {
         try {
             Files.createDirectories(file.getParent());
             JsonObject root = new JsonObject();
-            root.addProperty("format", 5);
+            root.addProperty("format", 6);
             root.addProperty("chestSearchRadius", chestSearchRadius);
             root.addProperty("actionDelayTicks", actionDelayTicks);
             root.addProperty("clickBurstSize", clickBurstSize);
             root.addProperty("autoSpeedEnabled", autoSpeedEnabled);
+            root.addProperty("quickRecipeSignature", quickRecipeSignature);
             JsonArray array = new JsonArray();
             for (RecipeDefinition recipe : recipes) {
                 JsonObject object = new JsonObject();
@@ -83,6 +87,7 @@ public final class RecipeStore {
                 object.addProperty("group", recipe.group());
                 object.addProperty("level", recipe.level());
                 object.addProperty("output", encodeStack(recipe.output()));
+                if (!recipe.recipeId().isBlank()) object.addProperty("recipeId", recipe.recipeId());
                 JsonArray ingredients = new JsonArray();
                 for (RecipeDefinition.Ingredient ingredient : recipe.ingredients()) {
                     JsonObject entry = new JsonObject();
@@ -185,7 +190,25 @@ public final class RecipeStore {
         return single.writeNbt(new NbtCompound()).toString();
     }
 
-    private static String signature(RecipeDefinition recipe) {
+    public void setQuickRecipe(RecipeDefinition recipe) {
+        quickRecipeSignature = recipe == null ? "" : signature(recipe);
+        save();
+    }
+
+    public RecipeDefinition getQuickRecipe() {
+        if (quickRecipeSignature.isBlank()) return null;
+        for (RecipeDefinition recipe : recipes) {
+            if (signature(recipe).equals(quickRecipeSignature)) return recipe;
+        }
+        return null;
+    }
+
+    public boolean isQuickRecipe(RecipeDefinition recipe) {
+        return recipe != null && !quickRecipeSignature.isBlank()
+                && signature(recipe).equals(quickRecipeSignature);
+    }
+
+    public static String signature(RecipeDefinition recipe) {
         StringBuilder builder = new StringBuilder(fingerprint(recipe.output()))
                 .append(":out=").append(recipe.output().getCount());
         for (RecipeDefinition.Ingredient ingredient : recipe.ingredients()) {
