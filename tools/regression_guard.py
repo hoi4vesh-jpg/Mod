@@ -126,7 +126,8 @@ checks = {
     "after collecting intermediate products the dependency plan is rebuilt from live inventory": (
         "rebuildPlanFromInventory(client)" in automation
         and "CraftPlanner.create(" in automation
-        and "Первый обход завершён. Начинаю доступный этап из найденных ресурсов." in automation
+        and "Первый полный обход завершён (" in automation
+        and "Первый обход завершён. Пока недостаточно ингредиентов" in automation
     ),
     "initial intermediate and raw-material requirements are collected in one combined pass": (
         "mergeMissingResources(intermediate, missingForCurrentStep(client.player))" in automation
