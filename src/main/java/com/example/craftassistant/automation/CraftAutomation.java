@@ -51,8 +51,11 @@ public final class CraftAutomation {
         CLOSE_CHEST, WAIT_CHEST_CLOSE, WAITING_FOR_RESOURCES, WAITING_FOR_OUTPUT_SPACE
     }
 
-    private static final int ACTIONS_PER_TICK = 32;
     private static final int MAX_BATCH_CRAFTS = 64;
+    private static final int SERVER_RESPONSE_TIMEOUT_TICKS = 400;
+    private static final int CONTAINER_RESPONSE_TIMEOUT_TICKS = 200;
+    private static final int MAX_RESULT_WAIT_RETRIES = 3;
+    private static final int RESOURCE_RESCAN_INTERVAL_TICKS = 40;
 
     private final RecipeStore store;
     private final Deque<ClickAction> actions = new ArrayDeque<>();
@@ -74,9 +77,12 @@ public final class CraftAutomation {
     private int timeout;
     private int stableTicks;
     private int resourceWaitTicks;
+    private int resultWaitRetries;
+    private int actionCooldownTicks;
     private int chestIndex;
     private int chestSlot;
     private int tableOpenCooldown;
+    private BlockPos lastChestSearchCenter;
     private ItemStack pendingChestStack = ItemStack.EMPTY;
 
     private Stage stage = Stage.IDLE;
@@ -119,12 +125,21 @@ public final class CraftAutomation {
             status = "План готов: " + created.scheduledCrafts() + " крафтов";
 
             if (!created.missingResources().isEmpty()) {
-                setMissing(created.missingResources());
-                beginChestSearch(client);
+                // Start with the available part of the current step. Do not wait
+                // for every resource needed by the entire chain.
+                setMissing(missingForCurrentStep(client.player));
+                if (canCraftOneCurrentStep(client.player)) {
+                    stage = Stage.WAITING_FOR_TABLE;
+                    status = "Начинаю с доступных ресурсов. Недостающие материалы буду искать по ходу цепочки.";
+                    notify(client.player, status);
+                    client.setScreen(null);
+                } else {
+                    beginChestSearch(client);
+                }
             } else {
                 stage = Stage.WAITING_FOR_TABLE;
                 notify(client.player, "План готов: " + created.scheduledCrafts()
-                        + " крафтов. Открой обычный верстак 3×3 с пустой сеткой.");
+                        + " крафтов. Открываю ближайший верстак, когда он будет в пределах досягаемости.");
                 client.setScreen(null);
             }
         } catch (CraftPlanner.PlanningException exception) {
@@ -185,9 +200,9 @@ public final class CraftAutomation {
             return;
         }
 
-        // Treat the carried stack as automation state, not as the physical mouse
-        // position. Recover it before opening a table or continuing any other stage.
-        if (client.player.currentScreenHandler != null
+        // Do not reclaim the cursor while a planned click sequence still has
+        // pending destinations. The cursor is temporarily used to move stacks.
+        if (actions.isEmpty() && client.player.currentScreenHandler != null
                 && !client.player.currentScreenHandler.getCursorStack().isEmpty()
                 && stage != Stage.WAIT_FALLBACK_OUTPUT
                 && stage != Stage.WAIT_FALLBACK_STORE
@@ -197,6 +212,30 @@ public final class CraftAutomation {
             } else {
                 status = "Пауза: нет места для предмета с курсора. Освободи слот инвентаря.";
             }
+            return;
+        }
+
+        // One slot action per interval: give the server time to acknowledge it.
+        if (actionCooldownTicks > 0) {
+            actionCooldownTicks--;
+            return;
+        }
+        if (!actions.isEmpty()) {
+            if (!(client.currentScreen instanceof CraftingScreen)
+                    || !(client.player.currentScreenHandler instanceof CraftingScreenHandler)) {
+                actions.clear();
+                if (client.player.currentScreenHandler != null
+                        && !client.player.currentScreenHandler.getCursorStack().isEmpty()) {
+                    tryReturnCursorToInventory(client, client.player.currentScreenHandler, lastSourceSlot);
+                }
+                stage = Stage.WAITING_FOR_TABLE;
+                status = "Верстак был закрыт во время раскладки. Сохранил задачу и жду повторного открытия.";
+                notify(client.player, status);
+                return;
+            }
+            ClickAction action = actions.removeFirst();
+            if (action.sourceSlot()) lastSourceSlot = action.slot();
+            click(client, client.player.currentScreenHandler, action.slot(), action.button(), action.type());
             return;
         }
 
@@ -232,8 +271,7 @@ public final class CraftAutomation {
                 || !(client.player.currentScreenHandler instanceof CraftingScreenHandler handler)) {
             if (stage != Stage.WAITING_FOR_TABLE) {
                 stage = Stage.WAITING_FOR_TABLE;
-                status = "Верстак закрыт. Открой его снова — план сохранён.";
-                actions.clear();
+                status = "Верстак закрыт. План сохранён; ищу его снова.";
                 notify(client.player, status);
             }
             return;
@@ -241,27 +279,6 @@ public final class CraftAutomation {
 
         if (stage == Stage.WAITING_FOR_OUTPUT_SPACE) {
             tickWaitingForOutputSpace(client, handler);
-            return;
-        }
-
-        int processed = 0;
-        while (!actions.isEmpty() && processed < ACTIONS_PER_TICK) {
-            ClickAction action = actions.removeFirst();
-            if (action.sourceSlot()) lastSourceSlot = action.slot();
-            click(client, handler, action.slot(), action.button(), action.type());
-            processed++;
-        }
-        if (!actions.isEmpty()) return;
-
-        if (!handler.getCursorStack().isEmpty()
-                && stage != Stage.WAIT_FALLBACK_OUTPUT
-                && stage != Stage.WAIT_FALLBACK_STORE
-                && stage != Stage.WAITING_FOR_OUTPUT_SPACE) {
-            if (tryReturnCursorToInventory(client, handler, lastSourceSlot)) {
-                status = "Возвращаю остаток стака в инвентарь.";
-            } else {
-                status = "Пауза: некуда вернуть остаток стака с курсора. Освободи слот инвентаря.";
-            }
             return;
         }
 
@@ -296,7 +313,7 @@ public final class CraftAutomation {
             for (int i = 0; i < currentGridSize; i++) {
                 int slotId = currentGridStart + i;
                 if (!handler.getSlot(slotId).getStack().isEmpty()) {
-                    click(client, handler, slotId, 0, SlotActionType.QUICK_MOVE);
+                    actions.addLast(new ClickAction(slotId, 0, SlotActionType.QUICK_MOVE, false));
                 }
             }
             status = "Освобождаю сетку верстака перед началом.";
@@ -309,16 +326,26 @@ public final class CraftAutomation {
         if (canCraftOneCurrentStep(client.player)) {
             resourceWaitTicks = 0;
             stage = Stage.WAITING_FOR_TABLE;
-            status = "Ресурсы появились. Открой верстак — продолжаю автоматически.";
+            status = "Появились ресурсы для следующего крафта. Продолжаю цепочку.";
             notify(client.player, status);
             return;
         }
 
-        if (++resourceWaitTicks >= 100) {
+        boolean movedToAnotherArea = hasMovedSinceChestSearch(client.player);
+        if (movedToAnotherArea || ++resourceWaitTicks >= RESOURCE_RESCAN_INTERVAL_TICKS) {
             resourceWaitTicks = 0;
             setMissing(missingForCurrentStep(client.player));
             beginChestSearch(client);
         }
+    }
+
+    private boolean hasMovedSinceChestSearch(PlayerEntity player) {
+        if (lastChestSearchCenter == null) return true;
+        BlockPos current = player.getBlockPos();
+        long dx = (long) current.getX() - lastChestSearchCenter.getX();
+        long dy = (long) current.getY() - lastChestSearchCenter.getY();
+        long dz = (long) current.getZ() - lastChestSearchCenter.getZ();
+        return dx * dx + dy * dy + dz * dz >= 4;
     }
 
     private void tickWaitingForOutputSpace(MinecraftClient client, CraftingScreenHandler handler) {
@@ -329,7 +356,7 @@ public final class CraftAutomation {
             int destination = findOutputInventorySlot(handler, cursor, client);
             if (destination >= 0) {
                 click(client, handler, destination, 0, SlotActionType.PICKUP);
-                timeout = 80;
+                timeout = SERVER_RESPONSE_TIMEOUT_TICKS;
                 stage = Stage.WAIT_FALLBACK_STORE;
                 status = "Перемещаю результат в освободившийся слот.";
             } else {
@@ -347,7 +374,7 @@ public final class CraftAutomation {
         if (hasInventorySpace(client.player, output)) {
             lastObservedOutputCount = countInPlayerInventory(handler, output, client.player);
             stableTicks = 0;
-            timeout = 100;
+            timeout = SERVER_RESPONSE_TIMEOUT_TICKS;
             click(client, handler, currentResultSlot, 0, SlotActionType.QUICK_MOVE);
             stage = Stage.WAIT_BATCH_DONE;
             status = "Свободное место появилось. Продолжаю забирать результат Shift+ЛКМ.";
@@ -373,6 +400,7 @@ public final class CraftAutomation {
 
         chestCandidates.clear();
         chestCandidates.addAll(findNearbyContainers(client, store.getChestSearchRadius()));
+        lastChestSearchCenter = client.player.getBlockPos().toImmutable();
         chestIndex = 0;
         chestSlot = 0;
         resourceWaitTicks = 0;
@@ -390,7 +418,7 @@ public final class CraftAutomation {
     }
 
     private void openNextChest(MinecraftClient client) {
-        if (allResourcesFound()) {
+        if (canCraftOneCurrentStep(client.player) || allResourcesFound()) {
             finishChestSearch(client);
             return;
         }
@@ -408,7 +436,7 @@ public final class CraftAutomation {
                     new Vec3d(pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5),
                     Direction.UP, pos, false);
             client.interactionManager.interactBlock(client.player, Hand.MAIN_HAND, hit);
-            timeout = 30;
+            timeout = CONTAINER_RESPONSE_TIMEOUT_TICKS;
             stage = Stage.WAIT_CHEST_OPEN;
             status = "Открываю контейнер " + (chestIndex + 1) + "/" + chestCandidates.size();
             return;
@@ -462,7 +490,7 @@ public final class CraftAutomation {
             stage = Stage.SCAN_CHESTS;
             return;
         }
-        if (allResourcesFound()) {
+        if (canCraftOneCurrentStep(client.player) || allResourcesFound()) {
             stage = Stage.CLOSE_CHEST;
             return;
         }
@@ -477,7 +505,7 @@ public final class CraftAutomation {
                     pendingChestStack = stack.copy();
                     inventoryCountBefore = countInPlayerInventory(handler, pendingChestStack, client.player);
                     click(client, handler, chestSlot, 0, SlotActionType.QUICK_MOVE);
-                    timeout = 15;
+                    timeout = CONTAINER_RESPONSE_TIMEOUT_TICKS;
                     stage = Stage.WAIT_CHEST_TRANSFER;
                     status = "Забираю " + stack.getName().getString();
                     return;
@@ -663,8 +691,10 @@ public final class CraftAutomation {
         }
 
         stage = Stage.WAIT_RESULT;
-        timeout = 100;
-        status = "Партия " + batch + " крафтов: раскладываю стаки";
+        timeout = SERVER_RESPONSE_TIMEOUT_TICKS;
+        resultWaitRetries = 0;
+        status = "Партия " + batch + " крафтов: раскладываю стаки. Интервал кликов: "
+                + store.getActionDelayTicks() + " тик(ов).";
     }
 
     private void waitForRecipeResult(MinecraftClient client, CraftingScreenHandler handler) {
@@ -674,13 +704,27 @@ public final class CraftAutomation {
             inventoryCountBefore = countInPlayerInventory(handler, recipe.output(), client.player);
             lastObservedOutputCount = inventoryCountBefore;
             stableTicks = 0;
-            timeout = 100;
+            timeout = SERVER_RESPONSE_TIMEOUT_TICKS;
+            resultWaitRetries = 0;
             click(client, handler, currentResultSlot, 0, SlotActionType.QUICK_MOVE);
             stage = Stage.WAIT_BATCH_DONE;
             status = "Крафчу партию " + currentBatchCrafts + " через Shift+ЛКМ";
             return;
         }
-        if (--timeout <= 0) fail(client, "Сервер не показал ожидаемый результат. Проверь сохранённый рецепт.");
+        if (--timeout <= 0) {
+            resultWaitRetries++;
+            if (resultWaitRetries < MAX_RESULT_WAIT_RETRIES) {
+                timeout = SERVER_RESPONSE_TIMEOUT_TICKS;
+                status = "Сервер медленно обновляет результат. Повторно ожидаю "
+                        + resultWaitRetries + "/" + MAX_RESULT_WAIT_RETRIES + ".";
+                writeDiagnostic(client, "CA-SERVER-RETRY",
+                        "Слот результата пока пуст после раскладки; ожидание продлено.");
+            } else {
+                fail(client, "Сервер не показал результат после "
+                        + (SERVER_RESPONSE_TIMEOUT_TICKS * MAX_RESULT_WAIT_RETRIES / 20)
+                        + " секунд. Ингредиенты оставлены в сетке. Увеличь задержку кликов в настройках.");
+            }
+        }
     }
 
     private void waitForBatchDone(MinecraftClient client, CraftingScreenHandler handler) {
@@ -703,8 +747,8 @@ public final class CraftAutomation {
                     click(client, handler, currentResultSlot, 0, SlotActionType.QUICK_MOVE);
                     stableTicks = 0;
                     lastObservedOutputCount = now;
-                    timeout = 100;
-                    status = "Забираю следующую партию результата.";
+                    timeout = SERVER_RESPONSE_TIMEOUT_TICKS;
+                    status = "Забираю следующую часть результата.";
                 } else {
                     stage = Stage.WAITING_FOR_OUTPUT_SPACE;
                     status = "Инвентарь заполнен — освободи место, результат ждёт в верстаке.";
@@ -722,7 +766,7 @@ public final class CraftAutomation {
             // Fallback for servers which don't implement quick-move on crafting output.
             inventoryCountBefore = countInPlayerInventory(handler, recipe.output(), client.player);
             click(client, handler, currentResultSlot, 0, SlotActionType.PICKUP);
-            timeout = 60;
+            timeout = SERVER_RESPONSE_TIMEOUT_TICKS;
             stage = Stage.WAIT_FALLBACK_OUTPUT;
             status = "Shift+ЛКМ не сработал — забираю результат обычным кликом.";
         }
@@ -735,7 +779,7 @@ public final class CraftAutomation {
             int destination = findOutputInventorySlot(handler, cursor, client);
             if (destination >= 0) {
                 click(client, handler, destination, 0, SlotActionType.PICKUP);
-                timeout = 80;
+                timeout = SERVER_RESPONSE_TIMEOUT_TICKS;
                 stage = Stage.WAIT_FALLBACK_STORE;
             } else {
                 stage = Stage.WAITING_FOR_OUTPUT_SPACE;
@@ -1075,9 +1119,10 @@ public final class CraftAutomation {
         if (client.player != null) notify(client.player, "Готово! Цепочка крафтов полностью завершена.");
     }
 
-    private static void click(MinecraftClient client, ScreenHandler handler, int slot,
-                              int button, SlotActionType type) {
+    private void click(MinecraftClient client, ScreenHandler handler, int slot,
+                       int button, SlotActionType type) {
         client.interactionManager.clickSlot(handler.syncId, slot, button, type, client.player);
+        actionCooldownTicks = store.getActionDelayTicks();
     }
 
     private void failBeforeStart(MinecraftClient client, String message) {
@@ -1107,6 +1152,9 @@ public final class CraftAutomation {
         timeout = 0;
         stableTicks = 0;
         resourceWaitTicks = 0;
+        resultWaitRetries = 0;
+        actionCooldownTicks = 0;
+        lastChestSearchCenter = null;
         lastSourceSlot = -1;
         cleanupQueued = false;
         chestCandidates.clear();

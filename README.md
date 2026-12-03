@@ -1,46 +1,52 @@
-# Craft Assistant 0.1.0-alpha.8 — Minecraft Java 1.20.0
+# Craft Assistant 0.1.0-alpha.9 — Minecraft Java 1.20.0
 
-Client-side Fabric mod for Minecraft Java 1.20.0. It records recipes shown in a normal 3×3 crafting table and performs the inventory actions locally through standard Minecraft slot interactions. The server does not need the mod.
+Client-side Fabric mod for Minecraft Java 1.20.0. It records server-visible 3×3 crafting recipes and automates crafting through ordinary client inventory interactions. The server does not need the mod.
 
-## Alpha.8 changes
+## Alpha.9
 
-- Compact two-page recipe manager designed for scaled Minecraft GUI resolutions, including GUI scale 4.
-- Automatically returns an item carried by the screen cursor into the player inventory before opening a crafting table or continuing a task. This also applies when the task is stopped with H.
-- If the crafting grid contains old items, the executor tries to return them to the player inventory instead of terminating immediately.
-- When the task is waiting for a crafting table, the client searches for a nearby vanilla crafting table and attempts to open it.
-- The exact selected target recipe is passed directly into the planner. Duplicate recipes are not resolved by output name for the requested target.
-- Recipe records retain the output count and the count in each occupied 3×3 input slot. Recipes with the same item and inputs but different output counts are stored separately.
-- Intermediate recipe selection prefers exact ItemStack/NBT matches; if only loose matches remain, configured recipe level and recency are used.
-- Recoverable conditions pause/retry. Fatal failures receive an error code and write a state snapshot to `.minecraft/config/craft-assistant-diagnostics.log`.
+- Added configurable click interval in Settings: 1–20 ticks between inventory slot actions. Lower is faster; higher gives slower servers more time to process each click. Default: 3 ticks. The setting is stored in the existing recipe config and old alpha.8 configs default safely to 3.
+- The executor now sends one inventory click at a time instead of a burst of up to 32 clicks in a single client tick.
+- Server crafting-result waits are extended to 20 seconds per check and retried up to three times before a clear diagnostic error is raised.
+- The task starts with resources already available for the current recipe step, even when later steps in the chain still lack resources.
+- When materials run out, the executor searches for only the materials needed to perform at least one craft of the current step. It continues in partial batches instead of waiting for all resources required by the entire chain.
+- While waiting for materials, the player inventory is checked continuously. Nearby containers are rescanned every 2 seconds and immediately after moving at least 2 blocks from the previous search area. Picked-up drops such as cobblestone are therefore noticed when they enter the inventory.
+- Container searches still support chests, barrels and shulker boxes; the search is refreshed around the player's current position.
+- Added a static regression guard in `tools/regression_guard.py`. GitHub Actions runs it before Gradle compilation and verifies critical behaviors from previous releases and alpha.9 additions.
 
 ## Use
 
 1. Open a normal crafting table, lay out the recipe, wait for the server to display the result, then press R or click the record button.
-2. Record all recipes that make up the crafting chain. The saved library is in `.minecraft/config/craft-assistant-recipes.json`.
-3. Press G, select the exact target recipe in the Recipes page, then open Settings and set the quantity and container radius. Save and press Start.
-4. The mod tries to open a nearby vanilla crafting table itself. Keep within normal interaction reach. If resources are missing, it checks nearby chests, barrels and shulker boxes; if necessary it pauses and retries after resources are replenished.
-5. Press H to stop. If a carried stack is present, the mod tries to place it safely into the inventory before stopping.
+2. Record all recipes that make up the crafting chain. Recipes remain in `.minecraft/config/craft-assistant-recipes.json`.
+3. Press G, select the target recipe, then open Settings. Configure quantity, container radius and click delay. Save and press Start.
+4. Begin near a crafting table and within reach of your resource containers. The mod opens a nearby vanilla crafting table, crafts what it can, and pauses when it needs materials.
+5. When paused, move toward another area with chests or collect dropped materials. The mod rescans its surroundings and continues as soon as it has enough items for one craft of the current step.
+6. Press H to stop.
 
-## Controls
+## Click interval
 
-| Control | Action |
+| Value | Approximate rate |
 |---|---|
-| G | Open recipe library |
-| R on crafting screen | Record the recipe currently shown by the server |
-| H | Stop automation |
+| 1 tick | Fastest, about 10 clicks/second due to one tick of spacing |
+| 3 ticks | Default, about 5 clicks/second |
+| 5 ticks | Slower, about 3.3 clicks/second |
+| 10 ticks | Conservative, about 1.8 clicks/second |
+| 20 ticks | Slowest, about 1 click/second |
 
-## Diagnostics
+These are client-side spacing targets, not a guarantee of server acceptance. If a server has cooldowns, start at 5–10 ticks and lower the delay gradually.
 
-If a task cannot be recovered, the on-screen status reports a short error code. Send the complete `.minecraft/config/craft-assistant-diagnostics.log` file to the developer. It records the actual recipe step and inventory/cursor state and should make failures reproducible. It does not contain passwords or account credentials.
+## Regression guard and diagnostics
+
+`tools/regression_guard.py` checks that click pacing, cursor-safe queued placement, server result retries, partial-step crafting, movement-based rescans, supported container types, exact recipe selection, recipe output identity and the UI speed setting remain present. GitHub Actions runs these checks and then compiles the Fabric mod.
+
+Unrecoverable runtime errors are written to `.minecraft/config/craft-assistant-diagnostics.log`. Send this file if the server still rejects a recipe; it includes the active plan step, expected ingredients, screen and cursor state.
 
 ## Limitations
 
 - The client cannot discover server recipes that are not displayed in a crafting interface. Each required recipe must be recorded once.
-- The selected target recipe is exact. For intermediate ingredients where multiple saved recipes can create the same logically named item, exact item/NBT match is preferred; if the server gives indistinguishable item stacks different recipes, choose/configure their levels to disambiguate them.
-- The mod detects nearby vanilla crafting tables and searches nearby chests/barrels/shulker boxes. It does not walk to remote blocks, open containers through walls, bypass protection plugins, or override server cooldowns/anti-cheat.
-- Items named like furnaces are treated as ordinary crafting outputs. This build does not automate furnace smelting recipes or fuel management; it automates recorded 3×3 crafting recipes.
-- The server may reject unusually fast or non-standard slot actions. The executor verifies inventory changes, attempts safe recovery and logs unrecoverable states; it cannot force server acceptance.
-- Start with a small quantity and keep free inventory space available.
+- A dropped resource is usable only after Minecraft picks it up into the player's inventory.
+- Container search is limited to loaded containers in the selected radius and normal server interaction range. The mod does not walk to remote containers or bypass protections.
+- Furnace-like items are still treated as crafting outputs. Automated smelting and fuel management are not included.
+- The server may enforce recipe cooldowns or anti-cheat checks. The configurable interval and longer waits reduce timing issues but cannot force the server to accept an action.
 
 ## Install and build
 

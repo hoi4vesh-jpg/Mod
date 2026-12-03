@@ -23,6 +23,7 @@ public final class RecipeStore {
     private final Path file = FabricLoader.getInstance().getConfigDir().resolve("craft-assistant-recipes.json");
     private final List<RecipeDefinition> recipes = new ArrayList<>();
     private int chestSearchRadius = 4;
+    private int actionDelayTicks = 3;
 
     public void load() {
         recipes.clear();
@@ -30,6 +31,7 @@ public final class RecipeStore {
         try {
             JsonObject root = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
             chestSearchRadius = Math.max(1, Math.min(5, intOr(root, "chestSearchRadius", 4)));
+            actionDelayTicks = Math.max(1, Math.min(20, intOr(root, "actionDelayTicks", 3)));
             JsonArray array = root.getAsJsonArray("recipes");
             if (array == null) return;
             for (JsonElement element : array) {
@@ -65,8 +67,9 @@ public final class RecipeStore {
         try {
             Files.createDirectories(file.getParent());
             JsonObject root = new JsonObject();
-            root.addProperty("format", 3);
+            root.addProperty("format", 4);
             root.addProperty("chestSearchRadius", chestSearchRadius);
+            root.addProperty("actionDelayTicks", actionDelayTicks);
             JsonArray array = new JsonArray();
             for (RecipeDefinition recipe : recipes) {
                 JsonObject object = new JsonObject();
@@ -95,6 +98,14 @@ public final class RecipeStore {
 
     public void setChestSearchRadius(int radius) {
         chestSearchRadius = Math.max(1, Math.min(5, radius));
+        save();
+    }
+
+    /** Delay between individual inventory clicks; 1 is fastest, 20 is slowest. */
+    public int getActionDelayTicks() { return actionDelayTicks; }
+
+    public void setActionDelayTicks(int ticks) {
+        actionDelayTicks = Math.max(1, Math.min(20, ticks));
         save();
     }
 

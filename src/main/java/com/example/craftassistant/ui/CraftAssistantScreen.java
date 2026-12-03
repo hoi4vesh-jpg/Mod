@@ -41,6 +41,7 @@ public final class CraftAssistantScreen extends Screen {
     private TextFieldWidget levelField;
     private TextFieldWidget amountField;
     private TextFieldWidget radiusField;
+    private TextFieldWidget delayField;
 
     private ButtonWidget recipesTab;
     private ButtonWidget settingsTab;
@@ -157,9 +158,12 @@ public final class CraftAssistantScreen extends Screen {
         levelField.setText(selected == null ? "0" : Integer.toString(selected.level()));
         addDrawableChild(levelField);
 
-        int radiusWidth = Math.min(96, Math.max(64, innerWidth / 4));
-        int amountWidth = Math.max(60, innerWidth - radiusWidth - gap);
+        int fieldGap = 6;
+        int radiusWidth = Math.min(72, Math.max(60, innerWidth / 5));
+        int delayWidth = Math.min(92, Math.max(76, innerWidth / 4));
+        int amountWidth = Math.max(80, innerWidth - radiusWidth - delayWidth - fieldGap * 2);
         amountFieldWidth = amountWidth;
+
         amountField = new TextFieldWidget(textRenderer, innerX, panelY + 142,
                 amountWidth, 19, Text.literal("Количество"));
         amountField.setMaxLength(9);
@@ -167,12 +171,20 @@ public final class CraftAssistantScreen extends Screen {
         amountField.setTextPredicate(value -> value.isEmpty() || value.matches("\\d{0,9}"));
         addDrawableChild(amountField);
 
-        radiusField = new TextFieldWidget(textRenderer, innerX + amountWidth + gap, panelY + 142,
+        radiusField = new TextFieldWidget(textRenderer, innerX + amountWidth + fieldGap, panelY + 142,
                 radiusWidth, 19, Text.literal("Радиус"));
         radiusField.setMaxLength(1);
         radiusField.setText(Integer.toString(CraftAssistantClient.STORE.getChestSearchRadius()));
         radiusField.setTextPredicate(value -> value.isEmpty() || value.matches("\\d"));
         addDrawableChild(radiusField);
+
+        delayField = new TextFieldWidget(textRenderer,
+                innerX + amountWidth + fieldGap + radiusWidth + fieldGap, panelY + 142,
+                delayWidth, 19, Text.literal("Задержка"));
+        delayField.setMaxLength(2);
+        delayField.setText(Integer.toString(CraftAssistantClient.STORE.getActionDelayTicks()));
+        delayField.setTextPredicate(value -> value.isEmpty() || value.matches("\\d{0,2}"));
+        addDrawableChild(delayField);
 
         int footerY = panelY + panelHeight - 26;
         int buttonGap = 3;
@@ -256,18 +268,23 @@ public final class CraftAssistantScreen extends Screen {
 
         int radius;
         int level;
+        int delay;
         try {
             radius = Integer.parseInt(radiusField.getText());
             level = levelField.getText().isBlank() ? 0 : Integer.parseInt(levelField.getText());
-            if (radius < 1 || radius > 5 || level < 0) throw new NumberFormatException();
+            delay = Integer.parseInt(delayField.getText());
+            if (radius < 1 || radius > 5 || level < 0 || delay < 1 || delay > 20) {
+                throw new NumberFormatException();
+            }
         } catch (NumberFormatException exception) {
-            setMessage("Радиус: 1–5. Уровень: целое неотрицательное число.", 0xFFFF7777);
+            setMessage("Радиус: 1–5. Задержка: 1–20 тиков. Уровень: целое число.", 0xFFFF7777);
             return false;
         }
 
         CraftAssistantClient.STORE.setChestSearchRadius(radius);
+        CraftAssistantClient.STORE.setActionDelayTicks(delay);
         CraftAssistantClient.STORE.update(selectedIndex, labelField.getText(), groupField.getText(), level);
-        setMessage("Настройки сохранены. Радиус сундуков: " + radius + " блоков.", 0xFF79D7A5);
+        setMessage("Сохранено. Радиус: " + radius + ", задержка: " + delay + " тиков.", 0xFF79D7A5);
         return true;
     }
 
@@ -353,6 +370,7 @@ public final class CraftAssistantScreen extends Screen {
         if (levelField != null) levelField.tick();
         if (amountField != null) amountField.tick();
         if (radiusField != null) radiusField.tick();
+        if (delayField != null) delayField.tick();
         updateActionButtons();
     }
 
@@ -469,22 +487,28 @@ public final class CraftAssistantScreen extends Screen {
                 innerX + groupFieldWidth + 8, panelY + 97, 0xFF9BAEC3);
         context.drawTextWithShadow(textRenderer, "Количество изделий",
                 innerX, panelY + 132, 0xFF9BAEC3);
-        context.drawTextWithShadow(textRenderer, "Радиус контейнеров",
-                innerX + amountFieldWidth + 8, panelY + 132, 0xFF9BAEC3);
+        int radiusLabelX = innerX + amountFieldWidth + 6;
+        context.drawTextWithShadow(textRenderer, "Радиус",
+                radiusLabelX, panelY + 132, 0xFF9BAEC3);
+        int delayLabelX = radiusLabelX + radiusField.getWidth() + 6;
+        context.drawTextWithShadow(textRenderer, "Задержка, тики",
+                delayLabelX, panelY + 132, 0xFF9BAEC3);
+        context.drawTextWithShadow(textRenderer, "1 — быстро   ·   20 — медленно",
+                innerX, panelY + 154, 0xFF8297AC);
 
         String status = "СТАТУС: " + CraftAssistantClient.AUTOMATION.status();
         context.drawTextWithShadow(textRenderer,
                 textRenderer.trimToWidth(status, innerWidth),
-                innerX, panelY + 166, 0xFF79D7A5);
+                innerX, panelY + 162, 0xFF79D7A5);
         String diagnostic = CraftAssistantClient.AUTOMATION.lastError();
         if (!diagnostic.isBlank()) {
             context.drawTextWithShadow(textRenderer,
                     textRenderer.trimToWidth(diagnostic, innerWidth),
-                    innerX, panelY + 178, 0xFFFF9A83);
+                    innerX, panelY + 173, 0xFFFF9A83);
         } else {
             context.drawTextWithShadow(textRenderer,
                     textRenderer.trimToWidth(message, innerWidth),
-                    innerX, panelY + 178, messageColor);
+                    innerX, panelY + 173, messageColor);
         }
     }
 

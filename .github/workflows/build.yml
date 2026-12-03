@@ -20,6 +20,9 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Run Craft Assistant regression agent
+        run: python3 tools/regression_guard.py
+
       - name: Install Gradle 8.6
         uses: gradle/actions/setup-gradle@v6
         with:
