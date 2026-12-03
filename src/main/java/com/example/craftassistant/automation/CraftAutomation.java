@@ -727,25 +727,6 @@ public final class CraftAutomation {
         status = "Получено " + producedItems + " предметов. Возвращаю остатки ингредиентов.";
     }
 
-    private List<BlockPos> findNearbyContainers(MinecraftClient client, int radius) {
-        List<BlockPos> found = new ArrayList<>();
-        BlockPos center = client.player.getBlockPos();
-        int r = Math.max(1, Math.min(5, radius));
-        for (int dx = -r; dx <= r; dx++) {
-            for (int dy = -r; dy <= r; dy++) {
-                for (int dz = -r; dz <= r; dz++) {
-                    if (dx * dx + dy * dy + dz * dz > r * r) continue;
-                    BlockPos pos = center.add(dx, dy, dz);
-                    if (client.player.squaredDistanceTo(Vec3d.ofCenter(pos)) > 25.0) continue;
-                    var block = client.world.getBlockState(pos).getBlock();
-                    if (!(block instanceof ChestBlock || block instanceof BarrelBlock || block instanceof ShulkerBoxBlock)) continue;
-                    if (client.world.getBlockEntity(pos) instanceof Inventory) found.add(pos.toImmutable());
-                }
-            }
-        }
-        found.sort(Comparator.comparingDouble(pos -> client.player.squaredDistanceTo(Vec3d.ofCenter(pos))));
-        return found;
-    }
 
     private boolean canCraftOneCurrentStep(PlayerEntity player) {
         if (stepIndex >= plan.size()) return true;
