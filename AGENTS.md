@@ -23,3 +23,5 @@
 5. The owner requests direct commits to main. Check current head, avoid force-pushing, verify GitHub Actions for the exact commit, then provide the JAR link and test instructions. Releases are pre-releases, immutable by convention.
 6. Report separately: static guard, JUnit, build, archive verification, optional client smoke test, real multiplayer testing. A successful build or title screen launch does not prove crafting works.
 7. For runtime issues ask for config/craft-assistant-diagnostics.log (and .log.1 if relevant); an optional local craft-assistant-debug.flag enables snapshots on task end. Never request credentials or upload logs automatically.
+
+- For recorded custom server recipes, use local bulk placement; only use native book for unlocked verified vanilla recipes. Preserve producer phases across pickaxe refills, reserve inventory room and replan if the source cannot supply another craft. Shorten wait times only with bounded retries and observed progress; no bypass of server rules.

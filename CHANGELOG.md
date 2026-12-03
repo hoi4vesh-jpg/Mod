@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0-alpha.23 — 2026-12-03
+- Keep the intermediate producer active across pickaxe refills, stopping the accumulation phase when 35 of 36 inventory slots are occupied after raw inputs are consumed, the target is satisfied, or another refill cannot provide one craft. Replan from actual inventory before advancing. Reserve room for output and retain pickaxe-first behavior.
+- Native shift-fill restricted to verified, unlocked vanilla recipes; recorded custom recipes use saved 3x3 immediately even if RecipeManager contains an ID.
+- Retry rejected grid cleanup with live-slot checks and ordinary pickup if quick-move has not cleared a slot; never discard ingredients. Shorter waits and more bounded retries for transient failures.
+- Faster guarded placement bursts (two clicks per tick initially, one on recovery); cached exact two-slot split paths and cheap full/half/capacity cases. Repeated output collection uses observed progress rather than resending before a response.
+- Real server validation required; the 97% accumulation threshold is 35 occupied inventory slots, not a guarantee of stack fullness.
+
 ## 0.1.0-alpha.22 — 2026-12-03
 - All mode crafts from each successful pickaxe pass before checking chests; rechecks the pickaxe after crafting. Chests are a fallback when a pickaxe pass cannot provide a craft.
 - Close the pause menu automatically while multiplayer automation is running. Other menus are not automatically dismissed by this rule.

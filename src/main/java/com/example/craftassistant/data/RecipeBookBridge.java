@@ -86,6 +86,16 @@ public final class RecipeBookBridge {
         return possible.size() == 1 ? Optional.of(possible.get(0)) : Optional.empty();
     }
 
+    /** RecipeManager IDs alone are not evidence of availability in the actual book. */
+    public static boolean canUseNativeBook(MinecraftClient client, Recipe<?> recipe, RecipeDefinition definition) {
+        if (client == null || client.player == null || client.world == null || recipe == null) return false;
+        ItemStack output = recipe.getOutput(client.world.getRegistryManager());
+        return com.example.craftassistant.automation.BatchPolicy.nativeBookAllowed(
+                recipe.getId().getNamespace(), client.player.getRecipeBook().contains(recipe),
+                recipe.isIgnoredInRecipeBook(), ItemStack.canCombine(output, definition.output())
+                        && output.getCount() == definition.output().getCount());
+    }
+
     public static boolean gridMatchesInputs(Recipe<?> recipe,
                                              MinecraftClient client,
                                              CraftingScreenHandler handler) {

@@ -40,8 +40,8 @@ checks = {
         and "slowAutoSpeedAfterTimeout()" in automation
     ),
     "server result wait is bounded and retryable": (
-        "SERVER_RESPONSE_TIMEOUT_TICKS = 200" in automation
-        and "MAX_RESULT_WAIT_RETRIES = 3" in automation
+        "SERVER_RESPONSE_TIMEOUT_TICKS = 50" in automation
+        and "MAX_RESULT_WAIT_RETRIES = 8" in automation
         and "CA-SERVER-RETRY" in automation
     ),
     "native recipe-book placement uses the server clickRecipe action": (
@@ -207,7 +207,7 @@ checks = {
         and "hasCompletedBatchInTask" in automation
         and "store.getMaxContainerSweeps()" in automation
         and "hasCompletedBatchInTask = true;" in automation
-        and "POST_CRAFT_RESCAN_DELAY_TICKS = 20" in automation
+        and "POST_CRAFT_RESCAN_DELAY_TICKS = 8" in automation
         and "containerPassCompleted = false;" in automation
     ),
     "intermediate output search only considers remaining current/future producer steps": (
@@ -229,11 +229,11 @@ checks = {
                              automation.index("private void finishBatchCleanup"))
     ),
     "the delayed chest pass starts only after inventory no longer has a complete craft": (
-        "POST_CRAFT_RESCAN_DELAY_TICKS = 20" in automation
-        and "Партия завершена. Через 1 секунду начну новый обход контейнеров." in automation
+        "POST_CRAFT_RESCAN_DELAY_TICKS = 8" in automation
+        and "Партия завершена. После короткой паузы проверю источник ресурсов." in automation
     ),
     "preload sweep skips resources when inventory has no capacity": (
-        "if (!hasInventorySpace(client.player, stack))" in automation
+        "if (!hasInventorySpace(client.player, stack)" in automation
     ),
     "container search still supports chests, barrels and shulkers": all(
         token in automation for token in ("ChestBlock", "BarrelBlock", "ShulkerBoxBlock")
@@ -347,8 +347,8 @@ checks = {
         "if (fastLocalGridFillActions) {\n                actionCooldownTicks = Math.max(manualRecoveryAttempts == 0 ? 1 : MANUAL_SETTLE_TICKS, currentActionDelayTicks());" in automation
         and "if (fastLocalGridFillActions) {\n            actionCooldownTicks = 0;" in automation
     ),
-    "local fill uses at most one paced click per tick and groups a shared source stack": (
-        "fastLocalGridFillActions\n                    ? 1" in automation
+    "local fill uses at most two paced clicks per tick and groups a shared source stack": (
+        "fastLocalGridFillActions\n                    ? (manualRecoveryAttempts == 0 ? Math.min(2, store.getClickBurstSize()) : 1)" in automation
         and "for (Portion portion : portions)" in automation
         and "StackTransferPlan.plan(" in automation
     ),
@@ -595,7 +595,7 @@ checks.update({
         and "followsPickaxeWithContainers()" in automation and "beginContainerPhase(client)" in automation
     ),
     "pickaxe retries are bounded and task remains active when paused": (
-        "PICKAXE_MAX_RETRIES = 3" in automation and "PICKAXE_RETRY_COOLDOWN * pickaxeFailures" in automation
+        "PICKAXE_MAX_RETRIES = 6" in automation and "PICKAXE_RETRY_COOLDOWN * pickaxeFailures" in automation
         and "stage = Stage.PICKAXE_RETRY" in automation and "pauseOrUseContainers" in automation
     ),
     "source can be changed while waiting for resources": (
@@ -606,7 +606,7 @@ checks.update({
         and "limitedNativeRecipes.add" in automation and "!limitedNativeRecipes.contains" in automation
     ),
     "pickaxe transfer proceeds promptly after observed inventory increase": (
-        "PICKAXE_TRANSFER_TIMEOUT = 30" in automation
+        "PICKAXE_TRANSFER_TIMEOUT = 20" in automation
         and "if (activeResourceSource == ResourceSource.PICKAXE) lootCurrentChest(client);" in automation
     ),
 })
@@ -635,6 +635,26 @@ checks.update({
     ),
     "pickaxe waits after closing crafting screen before opening": (
         "PICKAXE_AFTER_CLOSE_TICKS = 4" in automation and "resourceOpenDelay > 0" in automation
+    ),
+})
+checks.update({
+    "producer stays active across pickaxe raw-material refills": (
+        "scheduleIntermediateRefill(client)" in automation and "refillingIntermediate = true;" in automation
+        and "occupiedInventorySlots(client.player)" in automation and "maximumRefill = 64L * 36" in automation
+    ),
+    "native book is used only for unlocked exact vanilla recipes": (
+        "RecipeBookBridge.canUseNativeBook(client, serverRecipe.get(), recipe)" in automation
+        and "client.player.getRecipeBook().contains(recipe)" in bridge
+        and "recipe.isIgnoredInRecipeBook()" in bridge
+    ),
+    "grid cleanup retries observed slots with pickup fallback": (
+        "retryGridClear(client, handler)" in automation
+        and "clearAttempts % 3 == 0 ? SlotActionType.PICKUP" in automation
+        and "clearWait = 60" in automation
+    ),
+    "result collection requires observed progress before next normal shift click": (
+        "now > lastCollectionAttemptCount" in automation
+        and "lastCollectionAttemptCount = now;" in automation
     ),
 })
 failed = [name for name, ok in checks.items() if not ok]

@@ -15,6 +15,10 @@ public final class StackTransferPlan {
     public record Click(boolean source, int slot, int button) {}
     private record State(int source, int target, int cursor) {}
     private record Link(State previous, Click click) {}
+    private record SplitKey(int count, int sourceLimit, int present, int limit, int amount) {}
+    private static final Map<SplitKey, List<Click>> CACHE = new java.util.LinkedHashMap<>(128, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<SplitKey, List<Click>> e) { return size() > 512; }
+    };
 
     public static List<Click> plan(int sourceCount, int sourceLimit, List<Target> targets) {
         if (sourceCount < 1 || sourceCount > sourceLimit || sourceLimit > 64 || targets.isEmpty())
@@ -52,6 +56,21 @@ public final class StackTransferPlan {
         if (count == target.amount() || (count + 1) / 2 == target.amount())
             return List.of(new Click(true, -1, count == target.amount() ? 0 : 1),
                     new Click(false, target.slot(), 0));
+        if (target.limit() - target.present() == target.amount())
+            return List.of(new Click(true, -1, 0), new Click(false, target.slot(), 0), new Click(true, -1, 0));
+        SplitKey key = new SplitKey(count, sourceLimit, target.present(), target.limit(), target.amount());
+        List<Click> path;
+        synchronized (CACHE) {
+            path = CACHE.get(key);
+            if (path == null) {
+                path = List.copyOf(search(count, sourceLimit, new Target(0, target.present(), target.limit(), target.amount())));
+                CACHE.put(key, path);
+            }
+        }
+        return path.stream().map(c -> c.source() ? c : new Click(false, target.slot(), c.button())).toList();
+    }
+
+    private static List<Click> search(int count, int sourceLimit, Target target) {
         State start = new State(count, target.present(), 0);
         State goal = new State(count - target.amount(), target.present() + target.amount(), 0);
         var queue = new ArrayDeque<State>();

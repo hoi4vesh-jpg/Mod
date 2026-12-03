@@ -16,6 +16,21 @@ class BatchPolicyTest {
         assertFalse(BatchPolicy.preferLocalBulk(32, 64));
         assertFalse(BatchPolicy.preferLocalBulk(0, 64));
     }
+    @Test void intermediateRefillsUntilReserveOrUnavailable() {
+        assertTrue(BatchPolicy.canRefillIntermediate(12, true, false, true));
+        assertTrue(BatchPolicy.canRefillIntermediate(34, true, false, true));
+        assertFalse(BatchPolicy.canRefillIntermediate(35, true, false, true));
+        assertFalse(BatchPolicy.canRefillIntermediate(12, false, false, true));
+        assertFalse(BatchPolicy.canRefillIntermediate(12, true, true, true));
+        assertFalse(BatchPolicy.canRefillIntermediate(12, true, false, false));
+    }
+    @Test void hiddenAndCustomRecipesNeverUseNativeFill() {
+        assertTrue(BatchPolicy.nativeBookAllowed("minecraft", true, false, true));
+        assertFalse(BatchPolicy.nativeBookAllowed("monolit_items", true, false, true));
+        assertFalse(BatchPolicy.nativeBookAllowed("minecraft", false, false, true));
+        assertFalse(BatchPolicy.nativeBookAllowed("minecraft", true, true, true));
+        assertFalse(BatchPolicy.nativeBookAllowed("minecraft", true, false, false));
+    }
     @Test void rejectsEmptyAndImpossibleNativeBatches() {
         assertFalse(BatchPolicy.validNativeBatch(0));
         assertFalse(BatchPolicy.validNativeBatch(-1));

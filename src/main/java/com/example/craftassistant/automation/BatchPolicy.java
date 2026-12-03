@@ -7,6 +7,17 @@ public final class BatchPolicy {
         return filled == 1 && possible > 1;
     }
 
+    /** Leave one of the 36 normal inventory slots available for result/return. */
+    public static boolean canRefillIntermediate(int occupied, boolean canStoreOutput,
+                                               boolean targetReached, boolean usesPickaxe) {
+        return usesPickaxe && !targetReached && canStoreOutput && occupied < 35;
+    }
+
+    /** Hidden/custom server recipes are deliberately placed using the saved grid. */
+    public static boolean nativeBookAllowed(String namespace, boolean unlocked, boolean ignored, boolean exactOutput) {
+        return "minecraft".equals(namespace) && unlocked && !ignored && exactOutput;
+    }
+
     public static boolean validNativeBatch(long crafts) {
         return crafts >= 1 && crafts <= 64;
     }
