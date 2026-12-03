@@ -7,7 +7,12 @@ import com.example.craftassistant.ui.CraftAssistantScreen;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents;
+import net.fabricmc.fabric.api.client.screen.v1.Screens;
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.ingame.CraftingScreen;
+import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.item.ItemStack;
@@ -23,7 +28,6 @@ public final class CraftAssistantClient implements ClientModInitializer {
     public static final CraftAutomation AUTOMATION = new CraftAutomation(STORE);
 
     private KeyBinding openBinding;
-    private KeyBinding recordBinding;
     private KeyBinding stopBinding;
 
     @Override
@@ -33,9 +37,6 @@ public final class CraftAssistantClient implements ClientModInitializer {
         openBinding = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.craft_assistant.open", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_G,
                 "category.craft_assistant"));
-        recordBinding = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-                "key.craft_assistant.record", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_R,
-                "category.craft_assistant"));
         stopBinding = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.craft_assistant.stop", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_H,
                 "category.craft_assistant"));
@@ -44,35 +45,72 @@ public final class CraftAssistantClient implements ClientModInitializer {
             while (openBinding.wasPressed()) {
                 if (client.player != null) client.setScreen(new CraftAssistantScreen());
             }
-            while (recordBinding.wasPressed()) {
-                recordCurrentRecipe(client);
-            }
             while (stopBinding.wasPressed()) {
                 AUTOMATION.stop(client);
             }
             AUTOMATION.tick(client);
         });
+
+        /*
+         * Container screens process their own keyboard events. Listen on the
+         * actual CraftingScreen instance before vanilla handles the key, and
+         * also provide a visible button so recording never depends on a
+         * global KeyBinding being polled while a GUI is open.
+         */
+        ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
+            if (!(screen instanceof CraftingScreen)) return;
+
+            int buttonX = Math.max(4, scaledWidth - 142);
+            ButtonWidget recordButton = ButtonWidget.builder(
+                    Text.literal("Записать рецепт [R]"),
+                    button -> recordCurrentRecipe(client))
+                    .dimensions(buttonX, 8, 138, 20)
+                    .build();
+            Screens.getButtons(screen).add(recordButton);
+
+            ButtonWidget assistantButton = ButtonWidget.builder(
+                    Text.literal("Craft Assistant [G]"),
+                    button -> client.setScreen(new CraftAssistantScreen()))
+                    .dimensions(buttonX, 32, 138, 20)
+                    .build();
+            Screens.getButtons(screen).add(assistantButton);
+
+            ScreenKeyboardEvents.beforeKeyPress(screen).register((currentScreen, key, scancode, modifiers) -> {
+                if (key == GLFW.GLFW_KEY_R) {
+                    recordCurrentRecipe(client);
+                } else if (key == GLFW.GLFW_KEY_H) {
+                    AUTOMATION.stop(client);
+                }
+            });
+        });
     }
 
-    private void recordCurrentRecipe(net.minecraft.client.MinecraftClient client) {
-        if (client.player == null || !(client.currentScreen instanceof CraftingScreen)
+    /**
+     * Records the recipe currently displayed by the server in a normal 3x3
+     * crafting table. ItemStack NBT is preserved by RecipeStore.
+     */
+    public static void recordCurrentRecipe(MinecraftClient client) {
+        if (client.player == null
+                || !(client.currentScreen instanceof CraftingScreen)
                 || !(client.player.currentScreenHandler instanceof CraftingScreenHandler handler)) {
             if (client.player != null) {
-                client.player.sendMessage(Text.literal("[Craft Assistant] Открой обычный верстак 3×3, положи ингредиенты до появления результата и нажми R."), false);
+                client.player.sendMessage(Text.literal(
+                        "[Craft Assistant] Открой обычный верстак 3×3, положи ингредиенты и дождись результата."), false);
             }
             return;
         }
 
-        int resultSlot = handler.getCraftingResultSlotIndex();
-        int width = handler.getCraftingWidth();
-        int height = handler.getCraftingHeight();
-        if (width != 3 || height != 3) {
-            client.player.sendMessage(Text.literal("[Craft Assistant] Для записи нужен верстак 3×3, не сетка инвентаря."), false);
+        if (handler.getCraftingWidth() != 3 || handler.getCraftingHeight() != 3) {
+            client.player.sendMessage(Text.literal(
+                    "[Craft Assistant] Запись доступна только в обычном верстаке 3×3."), false);
             return;
         }
+
+        int resultSlot = handler.getCraftingResultSlotIndex();
         ItemStack output = handler.getSlot(resultSlot).getStack();
         if (output.isEmpty()) {
-            client.player.sendMessage(Text.literal("[Craft Assistant] Результат не найден. Заполни рецепт так, чтобы результат появился в слоте вывода."), false);
+            client.player.sendMessage(Text.literal(
+                    "[Craft Assistant] Не вижу результат в выходном слоте. Заполни рецепт и дождись, пока сервер покажет готовый предмет."), false);
             return;
         }
 
@@ -83,15 +121,21 @@ public final class CraftAssistantClient implements ClientModInitializer {
                 ingredients.add(new RecipeDefinition.Ingredient(position, ingredient.copy()));
             }
         }
+
         if (ingredients.isEmpty()) {
-            client.player.sendMessage(Text.literal("[Craft Assistant] В сетке не обнаружены ингредиенты."), false);
+            client.player.sendMessage(Text.literal(
+                    "[Craft Assistant] Сетка верстака пуста — нечего записывать."), false);
             return;
         }
 
         String defaultLabel = output.getName().getString();
-        RecipeDefinition recipe = new RecipeDefinition(defaultLabel, "default", 0, output.copy(), ingredients);
+        RecipeDefinition recipe = new RecipeDefinition(
+                defaultLabel, "default", 0, output.copy(), ingredients);
         STORE.add(recipe);
-        client.player.sendMessage(Text.literal("[Craft Assistant] Рецепт записан: " + defaultLabel
-                + ". Нажми G, чтобы изменить метку/уровень и запустить цепочку."), false);
+
+        client.player.sendMessage(Text.literal(
+                "[Craft Assistant] Рецепт сохранён: " + defaultLabel
+                        + ". Всего в библиотеке: " + STORE.size()
+                        + ". Нажми G или кнопку Craft Assistant, чтобы настроить рецепт."), false);
     }
 }

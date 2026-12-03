@@ -4,11 +4,9 @@ plugins {
 }
 
 group = 'com.legend'
-version = '0.1.0-alpha.2'
+version = '0.1.0-alpha.3'
 base { archivesName = 'craft-assistant-mc1.20' }
 
-// Additional project repositories. Fabric Loom also registers its own
-// project-level repositories for remapped mods and Minecraft libraries.
 repositories {
     maven { name = 'Fabric'; url = 'https://maven.fabricmc.net/' }
     mavenCentral()
