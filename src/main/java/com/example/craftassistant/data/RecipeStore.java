@@ -154,7 +154,8 @@ public final class RecipeStore {
     }
 
     private static String signature(RecipeDefinition recipe) {
-        StringBuilder builder = new StringBuilder(fingerprint(recipe.output()));
+        StringBuilder builder = new StringBuilder(fingerprint(recipe.output()))
+                .append(":out=").append(recipe.output().getCount());
         for (RecipeDefinition.Ingredient ingredient : recipe.ingredients()) {
             builder.append('|').append(ingredient.gridPosition()).append(':')
                     .append(fingerprint(ingredient.stack())).append(':').append(ingredient.stack().getCount());

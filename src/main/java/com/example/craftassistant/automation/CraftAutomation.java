@@ -185,6 +185,21 @@ public final class CraftAutomation {
             return;
         }
 
+        // Treat the carried stack as automation state, not as the physical mouse
+        // position. Recover it before opening a table or continuing any other stage.
+        if (client.player.currentScreenHandler != null
+                && !client.player.currentScreenHandler.getCursorStack().isEmpty()
+                && stage != Stage.WAIT_FALLBACK_OUTPUT
+                && stage != Stage.WAIT_FALLBACK_STORE
+                && stage != Stage.WAITING_FOR_OUTPUT_SPACE) {
+            if (tryReturnCursorToInventory(client, client.player.currentScreenHandler, lastSourceSlot)) {
+                status = "Автоматически возвращаю предмет с курсора в инвентарь.";
+            } else {
+                status = "Пауза: нет места для предмета с курсора. Освободи слот инвентаря.";
+            }
+            return;
+        }
+
         if (isChestStage()) {
             tickChestSearch(client);
             return;
