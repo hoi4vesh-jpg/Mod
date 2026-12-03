@@ -78,7 +78,10 @@ public final class CraftAutomation {
     private int stableTicks;
     private int resourceWaitTicks;
     private int resultWaitRetries;
+    private int resultWaitTicks;
     private int actionCooldownTicks;
+    private int autoEffectiveBurstSize = 2;
+    private int autoEffectiveDelayTicks;
     private int chestIndex;
     private int chestSlot;
     private int tableOpenCooldown;
@@ -105,6 +108,10 @@ public final class CraftAutomation {
         requestedAmount = Math.max(1, Math.min(1_000_000, amount));
         targetOutput = targetRecipe.output();
         lastError = "";
+        autoEffectiveBurstSize = Math.min(2, store.getClickBurstSize());
+        autoEffectiveDelayTicks = 0;
+        resultWaitTicks = 0;
+        actionCooldownTicks = 0;
 
         try {
             CraftPlanner.Plan created = buildPlan(client, targetRecipe);
@@ -215,10 +222,11 @@ public final class CraftAutomation {
             return;
         }
 
-        // One slot action per interval: give the server time to acknowledge it.
+        // Manual mode uses the configured interval/burst. Auto mode begins
+        // conservatively and increases the burst only after confirmed results.
         if (actionCooldownTicks > 0) {
             actionCooldownTicks--;
-            return;
+            if (actionCooldownTicks > 0) return;
         }
         if (!actions.isEmpty()) {
             if (!(client.currentScreen instanceof CraftingScreen)
@@ -233,9 +241,18 @@ public final class CraftAutomation {
                 notify(client.player, status);
                 return;
             }
-            ClickAction action = actions.removeFirst();
-            if (action.sourceSlot()) lastSourceSlot = action.slot();
-            click(client, client.player.currentScreenHandler, action.slot(), action.button(), action.type());
+
+            int burst = store.isAutoSpeedEnabled()
+                    ? Math.min(autoEffectiveBurstSize, store.getClickBurstSize())
+                    : store.getClickBurstSize();
+            int processed = 0;
+            while (!actions.isEmpty() && processed < Math.max(1, burst)) {
+                ClickAction action = actions.removeFirst();
+                if (action.sourceSlot()) lastSourceSlot = action.slot();
+                click(client, client.player.currentScreenHandler, action.slot(), action.button(), action.type());
+                processed++;
+            }
+            actionCooldownTicks = currentActionDelayTicks();
             return;
         }
 
@@ -291,6 +308,32 @@ public final class CraftAutomation {
             case CLEANUP -> finishBatchCleanup(client, handler);
             default -> { }
         }
+    }
+
+    private int currentActionDelayTicks() {
+        return store.isAutoSpeedEnabled() ? autoEffectiveDelayTicks : store.getActionDelayTicks();
+    }
+
+    private void calibrateAutoSpeed(int responseTicks) {
+        if (!store.isAutoSpeedEnabled()) return;
+        int maximum = store.getClickBurstSize();
+        if (responseTicks <= 20) {
+            autoEffectiveBurstSize = Math.min(maximum, autoEffectiveBurstSize + 1);
+            autoEffectiveDelayTicks = Math.max(0, autoEffectiveDelayTicks - 1);
+        } else if (responseTicks >= 80) {
+            autoEffectiveBurstSize = Math.max(1, autoEffectiveBurstSize - 1);
+            autoEffectiveDelayTicks = Math.min(10, autoEffectiveDelayTicks + 1);
+        }
+        status = "Автоскорость: " + autoEffectiveBurstSize + " кликов/тик, интервал "
+                + autoEffectiveDelayTicks + " тиков. Отклик сервера: " + responseTicks + " тиков.";
+    }
+
+    private void slowAutoSpeedAfterTimeout() {
+        if (!store.isAutoSpeedEnabled()) return;
+        autoEffectiveBurstSize = Math.max(1, autoEffectiveBurstSize / 2);
+        autoEffectiveDelayTicks = Math.min(10, autoEffectiveDelayTicks + 1);
+        status = "Сервер отвечает медленно. Снижаю темп до " + autoEffectiveBurstSize
+                + " кликов/тик и " + autoEffectiveDelayTicks + " тиков интервала.";
     }
 
     private boolean initialiseCraftingTable(MinecraftClient client, CraftingScreenHandler handler) {
@@ -665,23 +708,41 @@ public final class CraftAutomation {
 
         for (Map.Entry<Integer, List<Portion>> transfer : transfers.entrySet()) {
             int sourceSlot = transfer.getKey();
-            int cursorCount = handler.getSlot(sourceSlot).getStack().getCount();
-            actions.addLast(new ClickAction(sourceSlot, 0, SlotActionType.PICKUP, true));
+            int remainingInSource = handler.getSlot(sourceSlot).getStack().getCount();
+            List<Portion> portions = new ArrayList<>(transfer.getValue());
 
-            for (Portion portion : transfer.getValue()) {
-                if (portion.count() == cursorCount) {
+            // If one destination needs exactly half the source stack, split at
+            // the source with ПКМ and place the whole half with one ЛКМ.
+            // Process that destination first to avoid unnecessary single-item placement.
+            int half = (remainingInSource + 1) / 2;
+            portions.sort(Comparator.comparingInt(p -> p.count() == half ? 0 : 1));
+
+            for (Portion portion : portions) {
+                if (portion.count() <= 0) continue;
+                if (portion.count() > remainingInSource) {
+                    actions.clear();
+                    setMissing(missingForCurrentStep(client.player));
+                    beginChestSearch(client);
+                    return;
+                }
+
+                if (portion.count() == remainingInSource) {
+                    actions.addLast(new ClickAction(sourceSlot, 0, SlotActionType.PICKUP, true));
                     actions.addLast(new ClickAction(portion.targetSlot(), 0, SlotActionType.PICKUP, false));
-                    cursorCount = 0;
+                } else if (portion.count() == (remainingInSource + 1) / 2) {
+                    actions.addLast(new ClickAction(sourceSlot, 1, SlotActionType.PICKUP, true));
+                    actions.addLast(new ClickAction(portion.targetSlot(), 0, SlotActionType.PICKUP, false));
                 } else {
+                    // Exact uneven amount: pick up the source stack, right-click
+                    // the target only for the required remainder, then return
+                    // the untouched cursor stack to its original inventory slot.
+                    actions.addLast(new ClickAction(sourceSlot, 0, SlotActionType.PICKUP, true));
                     for (int i = 0; i < portion.count(); i++) {
                         actions.addLast(new ClickAction(portion.targetSlot(), 1, SlotActionType.PICKUP, false));
                     }
-                    cursorCount -= portion.count();
+                    actions.addLast(new ClickAction(sourceSlot, 0, SlotActionType.PICKUP, true));
                 }
-            }
-
-            if (cursorCount > 0) {
-                actions.addLast(new ClickAction(sourceSlot, 0, SlotActionType.PICKUP, true));
+                remainingInSource -= portion.count();
             }
         }
 
@@ -693,14 +754,16 @@ public final class CraftAutomation {
         stage = Stage.WAIT_RESULT;
         timeout = SERVER_RESPONSE_TIMEOUT_TICKS;
         resultWaitRetries = 0;
-        status = "Партия " + batch + " крафтов: раскладываю стаки. Интервал кликов: "
-                + store.getActionDelayTicks() + " тик(ов).";
+        resultWaitTicks = 0;
+        status = "Партия " + batch + " крафтов: " + currentBurstDescription() + ".";
     }
 
     private void waitForRecipeResult(MinecraftClient client, CraftingScreenHandler handler) {
         RecipeDefinition recipe = plan.get(stepIndex).recipe();
+        resultWaitTicks++;
         ItemStack result = handler.getSlot(currentResultSlot).getStack();
         if (!result.isEmpty() && RecipeStore.matches(result, recipe.output())) {
+            calibrateAutoSpeed(resultWaitTicks);
             inventoryCountBefore = countInPlayerInventory(handler, recipe.output(), client.player);
             lastObservedOutputCount = inventoryCountBefore;
             stableTicks = 0;
@@ -708,15 +771,17 @@ public final class CraftAutomation {
             resultWaitRetries = 0;
             click(client, handler, currentResultSlot, 0, SlotActionType.QUICK_MOVE);
             stage = Stage.WAIT_BATCH_DONE;
-            status = "Крафчу партию " + currentBatchCrafts + " через Shift+ЛКМ";
+            status = "Крафчу партию " + currentBatchCrafts + " через Shift+ЛКМ · " + currentBurstDescription();
             return;
         }
         if (--timeout <= 0) {
             resultWaitRetries++;
             if (resultWaitRetries < MAX_RESULT_WAIT_RETRIES) {
+                slowAutoSpeedAfterTimeout();
                 timeout = SERVER_RESPONSE_TIMEOUT_TICKS;
                 status = "Сервер медленно обновляет результат. Повторно ожидаю "
-                        + resultWaitRetries + "/" + MAX_RESULT_WAIT_RETRIES + ".";
+                        + resultWaitRetries + "/" + MAX_RESULT_WAIT_RETRIES + ". Темп: "
+                        + currentBurstDescription();
                 writeDiagnostic(client, "CA-SERVER-RETRY",
                         "Слот результата пока пуст после раскладки; ожидание продлено.");
             } else {
@@ -1122,7 +1187,15 @@ public final class CraftAutomation {
     private void click(MinecraftClient client, ScreenHandler handler, int slot,
                        int button, SlotActionType type) {
         client.interactionManager.clickSlot(handler.syncId, slot, button, type, client.player);
-        actionCooldownTicks = store.getActionDelayTicks();
+    }
+
+    private String currentBurstDescription() {
+        int burst = store.isAutoSpeedEnabled()
+                ? autoEffectiveBurstSize : store.getClickBurstSize();
+        int delay = currentActionDelayTicks();
+        return store.isAutoSpeedEnabled()
+                ? "автоскорость " + burst + " кликов/тик, интервал " + delay
+                : burst + " кликов/тик, интервал " + delay + " тиков";
     }
 
     private void failBeforeStart(MinecraftClient client, String message) {
@@ -1153,7 +1226,10 @@ public final class CraftAutomation {
         stableTicks = 0;
         resourceWaitTicks = 0;
         resultWaitRetries = 0;
+        resultWaitTicks = 0;
         actionCooldownTicks = 0;
+        autoEffectiveBurstSize = 2;
+        autoEffectiveDelayTicks = 0;
         lastChestSearchCenter = null;
         lastSourceSlot = -1;
         cleanupQueued = false;
