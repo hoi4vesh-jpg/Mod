@@ -1,6 +1,18 @@
-# Craft Assistant 0.1.0-alpha.12 — Minecraft Java 1.20.0
+# Craft Assistant 0.1.0-alpha.13 — Minecraft Java 1.20.0
 
 Client-side Fabric mod for Minecraft Java 1.20.0. It records server-visible 3×3 crafting recipes and automates crafting through ordinary client/server inventory interactions. The server does not need the mod.
+
+## Alpha.13 changes
+
+- Fixes partial-batch progression: after a complete container pass, if the inventory can make at least one full craft, automation starts that batch immediately. It no longer waits for the 95% preload goal before crafting.
+- Fixes intermediate-product collection for multi-level recipes. Before collecting raw materials, the planner identifies outputs from earlier planned steps that are ingredients of later steps (for example, ordinary furnaces needed for Furnace II). It searches nearby containers for those finished products first.
+- After collecting intermediate products, the mod rebuilds the entire dependency plan from the live player inventory. Existing tier-one furnaces found in chests therefore replace unnecessary tier-one crafting steps; only any remaining deficit is crafted.
+- Normalises server item display-name casing and whitespace for matching while still keeping the item id and display name in the key. Differently named furnace tiers remain separate.
+- Added a third UI tab, **БЫСТРЫЙ КРАФТ**, separate from **АВТОКРАФТ** and **РЕЦЕПТЫ**.
+- The quick-craft tab lists saved recipes. Clicking a saved recipe row immediately loads its saved 3×3 grid; `Выложить сетку` repeats the action on demand. If the server does not know the recipe, the mod manually places the saved ingredients in their recorded positions and leaves the output ready. The other actions are `Назначить N` and `Запустить N` (run the independent quick-craft automation instance).
+- The N hotkey now runs its own `QUICK_AUTOMATION` instance and its own task state, separately from the main `AUTOMATION` instance. To prevent two controllers clicking the same screen concurrently, the UI asks you to stop one before starting the other. NumPad 1 stops both.
+- Kept the N assignment button in the main automation settings as well, so the quick recipe remains accessible while configuring the main craft workflow.
+- Updated the interface palette to a dark navy base with teal active tabs, blue save/action buttons, teal start buttons and restrained red stop/delete buttons. Added a consistent built-in Minecraft `uniform` UI font style to headings, labels, list text and action buttons, avoiding an extra client mod dependency.
 
 ## Alpha.12 changes
 
@@ -14,6 +26,18 @@ Client-side Fabric mod for Minecraft Java 1.20.0. It records server-visible 3×3
 - Prevented futile shift-click attempts when the player's inventory has no available slot/merge capacity for the matching item.
 - Rebuilt the settings form for Minecraft's scaled GUI sizes. Short screens hide the selected-item preview and help/message paragraphs, place fields in a compact non-overlapping layout, and keep the status above the bottom action buttons. Wider/taller screens use a second controls row where needed.
 - Added regression checks for 95% whole-step resource calculations, complete container sweeps, the configured retry count, one-second rechecks, NumPad 1 stop and responsive form layout.
+
+## Intermediate items and multi-level recipes
+
+For a target such as **Печь II**, the planner may initially need to craft ordinary furnaces as an earlier step. Alpha.13 now treats those ordinary furnaces as possible ready-made resources in nearby containers:
+
+1. Build the first dependency plan from the player's inventory.
+2. Look at earlier planned outputs that are required by later planned recipes.
+3. Search containers for those intermediate products before looking for raw materials.
+4. If any are found, move them into the inventory and rebuild the plan from the updated inventory.
+5. Repeat while more useful intermediate products are being found. When no more are available, collect the ingredients for the first remaining crafting step.
+
+This means ordinary furnaces already stored in chests can be used directly for Furnace II instead of being ignored while the mod searches for cobblestone to make replacements.
 
 ## Container collection behavior
 
@@ -35,6 +59,16 @@ Client-side Fabric mod for Minecraft Java 1.20.0. It records server-visible 3×3
 | Interval | 0–20 ticks | 0 | Manual action-burst interval |
 | Clicks/tick | 1–32 | 8 | Manual burst size; auto mode uses this as upper cap |
 | Auto speed | On/Off | On | Adjusts click burst based on visible server result latency |
+
+## Quick craft tab
+
+The **БЫСТРЫЙ КРАФТ** tab is independent of the main multi-step automation task. Select one of the recorded recipes and use:
+
+- `Выложить сетку`: uses the saved 3×3 recipe definition. If the server recipe is present in the vanilla recipe manager it uses the recipe-book fill; otherwise it manually places the saved ingredients in their recorded grid cells. It stops after the server displays the result, leaving that result in the output slot for you to take manually.
+- `Назначить N`: saves the selected recipe as the N hotkey target.
+- `Запустить N`: starts the separate quick-craft automation instance for the selected recipe. The N hotkey starts the same independent runner when the game screen is closed or a crafting table is open.
+
+The main **АВТОКРАФТ** tab retains its own recipe quantity, resource collection, dependency planning and start/stop controls. The main and quick runners use separate state machines but are not allowed to click inventories concurrently; stop the active runner before starting the other.
 
 ## Hotkeys
 

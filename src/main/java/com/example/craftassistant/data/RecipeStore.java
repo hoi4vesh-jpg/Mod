@@ -17,6 +17,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 
 public final class RecipeStore {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -181,16 +182,29 @@ public final class RecipeStore {
     }
 
     /** Item id + displayed name lets chest lookup tolerate harmless variable NBT. */
+    /**
+     * Server custom items often have the same item id but inconsistent letter
+     * casing/spacing in their display names. Keep the display name in the key
+     * (different furnace tiers remain distinct), but normalise harmless text
+     * differences so inventory, recipes and container stacks match reliably.
+     */
+    public static String normaliseDisplayName(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return "";
+        String name = stack.getName().getString();
+        name = name.replaceAll("(?i)§[0-9A-FK-OR]", "");
+        return name.replace('\u00A0', ' ').trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+    }
+
     public static String matchKey(ItemStack stack) {
         if (stack == null || stack.isEmpty()) return "empty";
-        return stack.getItem().toString() + "|" + stack.getName().getString();
+        return stack.getItem().toString() + "|" + normaliseDisplayName(stack);
     }
 
     public static boolean matches(ItemStack first, ItemStack second) {
         if (first == null || second == null || first.isEmpty() || second.isEmpty()) return false;
         if (ItemStack.canCombine(first, second)) return true;
         return first.getItem() == second.getItem()
-                && first.getName().getString().equals(second.getName().getString());
+                && normaliseDisplayName(first).equals(normaliseDisplayName(second));
     }
 
     public static String fingerprint(ItemStack stack) {

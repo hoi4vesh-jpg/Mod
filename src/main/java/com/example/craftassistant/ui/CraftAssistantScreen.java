@@ -8,6 +8,7 @@ import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.item.ItemStack;
 import net.minecraft.text.Text;
+import net.minecraft.util.Identifier;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -21,8 +22,10 @@ import java.util.Locale;
 public final class CraftAssistantScreen extends Screen {
     private static final int ROW_HEIGHT = 28;
     private static final int OUTER_MARGIN = 5;
+    private static final Identifier UI_FONT = new Identifier("minecraft", "uniform");
 
     private boolean settingsPage;
+    private boolean quickPage;
     private int panelX;
     private int panelY;
     private int panelWidth;
@@ -59,6 +62,10 @@ public final class CraftAssistantScreen extends Screen {
 
     private ButtonWidget recipesTab;
     private ButtonWidget settingsTab;
+    private ButtonWidget quickTab;
+    private ButtonWidget quickRunButton;
+    private ButtonWidget quickPlaceButton;
+    private ButtonWidget quickAssignButton;
     private ButtonWidget previousButton;
     private ButtonWidget nextButton;
     private ButtonWidget saveButton;
@@ -72,19 +79,29 @@ public final class CraftAssistantScreen extends Screen {
     private int messageColor = 0xFFB8C7D9;
 
     public CraftAssistantScreen() {
-        this(false, CraftAssistantClient.STORE.size() == 0
+        this(false, false, CraftAssistantClient.STORE.size() == 0
                 ? -1 : CraftAssistantClient.STORE.size() - 1, 0);
     }
 
-    private CraftAssistantScreen(boolean settingsPage, int selectedIndex, int listOffset) {
+    private CraftAssistantScreen(boolean settingsPage, boolean quickPage,
+                                 int selectedIndex, int listOffset) {
         super(Text.literal("Craft Assistant"));
         this.settingsPage = settingsPage;
+        this.quickPage = quickPage;
         this.selectedIndex = selectedIndex;
         this.listOffset = listOffset;
     }
 
+    private static Text uiText(String value) {
+        return Text.literal(value).styled(style -> style.withFont(UI_FONT));
+    }
+
     private void switchPage(boolean settings) {
-        client.setScreen(new CraftAssistantScreen(settings, selectedIndex, listOffset));
+        client.setScreen(new CraftAssistantScreen(settings, false, selectedIndex, listOffset));
+    }
+
+    private void switchQuickPage() {
+        client.setScreen(new CraftAssistantScreen(false, true, selectedIndex, listOffset));
     }
 
     @Override
@@ -98,20 +115,102 @@ public final class CraftAssistantScreen extends Screen {
         int innerWidth = panelWidth - 14;
         int tabY = panelY + 25;
         int tabGap = 4;
-        int tabWidth = Math.min(112, (innerWidth - tabGap) / 2);
+        int tabWidth = Math.max(1, (innerWidth - tabGap * 2) / 3);
 
-        recipesTab = addDrawableChild(ButtonWidget.builder(Text.literal("РЕЦЕПТЫ"), button ->
+        recipesTab = addDrawableChild(ButtonWidget.builder(uiText("РЕЦЕПТЫ"), button ->
                 switchPage(false))
                 .dimensions(innerX, tabY, tabWidth, 19).build());
 
-        settingsTab = addDrawableChild(ButtonWidget.builder(Text.literal("НАСТРОЙКИ"), button ->
+        settingsTab = addDrawableChild(ButtonWidget.builder(uiText("АВТОКРАФТ"), button ->
                 switchPage(true))
                 .dimensions(innerX + tabWidth + tabGap, tabY, tabWidth, 19).build());
 
-        if (!settingsPage) initRecipePage(innerX, innerWidth);
-        else initSettingsPage(innerX, innerWidth);
+        quickTab = addDrawableChild(ButtonWidget.builder(uiText("БЫСТРЫЙ КРАФТ"), button ->
+                switchQuickPage())
+                .dimensions(innerX + (tabWidth + tabGap) * 2, tabY, tabWidth, 19).build());
+
+        if (quickPage) initQuickPage(innerX, innerWidth);
+        else if (settingsPage) initSettingsPage(innerX, innerWidth);
+        else initRecipePage(innerX, innerWidth);
 
         updatePageButtons();
+    }
+
+    private void initQuickPage(int innerX, int innerWidth) {
+        searchField = new TextFieldWidget(textRenderer, innerX, panelY + 58,
+                innerWidth, 19, Text.literal("Поиск сохранённых рецептов"));
+        searchField.setMaxLength(80);
+        searchField.setPlaceholder(Text.literal("Найти рецепт для быстрого крафта..."));
+        searchField.setChangedListener(value -> {
+            listOffset = 0;
+            rebuildFilter();
+        });
+        addDrawableChild(searchField);
+
+        listTop = panelY + 94;
+        int listBottom = panelY + panelHeight - 55;
+        visibleRows = Math.max(1, (listBottom - listTop) / ROW_HEIGHT);
+        rebuildFilter();
+
+        int footerY = panelY + panelHeight - 26;
+        int gap = 4;
+        int buttonWidth = Math.max(1, (innerWidth - gap * 2) / 3);
+        quickPlaceButton = addDrawableChild(ButtonWidget.builder(
+                uiText("Выложить сетку"), button -> placeQuickSelected())
+                .dimensions(innerX, footerY, buttonWidth, 20).build());
+        quickAssignButton = addDrawableChild(ButtonWidget.builder(
+                uiText("Назначить N"), button -> assignQuickSelected())
+                .dimensions(innerX + buttonWidth + gap, footerY, buttonWidth, 20).build());
+        quickRunButton = addDrawableChild(ButtonWidget.builder(
+                uiText("▶ Запустить N"), button -> runQuickSelected())
+                .dimensions(innerX + (buttonWidth + gap) * 2, footerY, buttonWidth, 20).build());
+    }
+
+    private void assignQuickSelected() {
+        RecipeDefinition recipe = CraftAssistantClient.STORE.get(selectedIndex);
+        if (recipe == null) {
+            setMessage("Сначала выбери рецепт в списке.", 0xFFFFCC66);
+            return;
+        }
+        CraftAssistantClient.STORE.setQuickRecipe(recipe);
+        if (quickAssignButton != null) quickAssignButton.setMessage(uiText(quickBindButtonText()));
+        setMessage("Назначено на N: " + selectedTitle(), 0xFF79D7A5);
+    }
+
+    private void placeQuickSelected() {
+        RecipeDefinition recipe = CraftAssistantClient.STORE.get(selectedIndex);
+        if (recipe == null) {
+            setMessage("Сначала выбери рецепт в списке.", 0xFFFFCC66);
+            return;
+        }
+        if (CraftAssistantClient.AUTOMATION.isActive()
+                || CraftAssistantClient.QUICK_AUTOMATION.isActive()) {
+            setMessage("Сначала останови текущую автоматизацию. Выкладка сетки запускается отдельно.", 0xFFFFCC66);
+            return;
+        }
+        CraftAssistantClient.QUICK_AUTOMATION.armPlacement(client, recipe);
+        setMessage("Выкладываю сохранённый рецепт: " + selectedTitle(), 0xFF79D7A5);
+        updateActionButtons();
+    }
+
+    private void runQuickSelected() {
+        RecipeDefinition recipe = CraftAssistantClient.STORE.get(selectedIndex);
+        if (recipe == null) {
+            setMessage("Сначала выбери рецепт в списке.", 0xFFFFCC66);
+            return;
+        }
+        if (CraftAssistantClient.AUTOMATION.isActive()) {
+            setMessage("Сначала останови основной автокрафт. Быстрый крафт независим.", 0xFFFFCC66);
+            return;
+        }
+        if (CraftAssistantClient.QUICK_AUTOMATION.isActive()) {
+            setMessage("Быстрый крафт уже выполняется. NumPad 1 — остановить.", 0xFFFFCC66);
+            return;
+        }
+        CraftAssistantClient.STORE.setQuickRecipe(recipe);
+        CraftAssistantClient.QUICK_AUTOMATION.armQuickCraft(client, recipe);
+        setMessage("Отдельный быстрый крафт запущен: " + selectedTitle(), 0xFF79D7A5);
+        updateActionButtons();
     }
 
     private void initRecipePage(int innerX, int innerWidth) {
@@ -256,10 +355,10 @@ public final class CraftAssistantScreen extends Screen {
                 : settingsNarrow ? panelY + 228 : panelY + 188;
         int autoWidth = sideBySide ? Math.min(190, innerWidth / 2 - 4) : innerWidth;
         autoSpeedButton = addDrawableChild(ButtonWidget.builder(
-                Text.literal(autoSpeedButtonText()), button -> {
+                uiText(autoSpeedButtonText()), button -> {
                     boolean enabled = !CraftAssistantClient.STORE.isAutoSpeedEnabled();
                     CraftAssistantClient.STORE.setAutoSpeedEnabled(enabled);
-                    autoSpeedButton.setMessage(Text.literal(autoSpeedButtonText()));
+                    autoSpeedButton.setMessage(uiText(autoSpeedButtonText()));
                     setMessage(enabled
                             ? "Автоскорость включена: темп меняется по отклику сервера."
                             : "Ручной режим: используются интервал и клики за тик.", 0xFFB8C7D9);
@@ -276,7 +375,7 @@ public final class CraftAssistantScreen extends Screen {
                         return;
                     }
                     CraftAssistantClient.STORE.setQuickRecipe(selectedForQuick);
-                    quickBindButton.setMessage(Text.literal(quickBindButtonText()));
+                    quickBindButton.setMessage(uiText(quickBindButtonText()));
                     setMessage("Быстрый рецепт N: " + selectedForQuick.label()
                             + ". Нажми N в игровом мире или у верстака.", 0xFF79D7A5);
                 }).dimensions(quickX, quickY, quickWidth, 20).build());
@@ -289,16 +388,16 @@ public final class CraftAssistantScreen extends Screen {
         int buttonGap = 3;
         int buttonWidth = Math.max(1, (innerWidth - buttonGap * 3) / 4);
 
-        saveButton = addDrawableChild(ButtonWidget.builder(Text.literal("Сохранить"), button -> saveSettings())
+        saveButton = addDrawableChild(ButtonWidget.builder(uiText("Сохранить"), button -> saveSettings())
                 .dimensions(innerX, settingsFooterY, buttonWidth, 20).build());
 
-        deleteButton = addDrawableChild(ButtonWidget.builder(Text.literal("Удалить"), button -> deleteSelected())
+        deleteButton = addDrawableChild(ButtonWidget.builder(uiText("Удалить"), button -> deleteSelected())
                 .dimensions(innerX + buttonWidth + buttonGap, settingsFooterY, buttonWidth, 20).build());
 
-        startButton = addDrawableChild(ButtonWidget.builder(Text.literal("▶ Старт"), button -> start())
+        startButton = addDrawableChild(ButtonWidget.builder(uiText("▶ Старт"), button -> start())
                 .dimensions(innerX + (buttonWidth + buttonGap) * 2, settingsFooterY, buttonWidth, 20).build());
 
-        stopButton = addDrawableChild(ButtonWidget.builder(Text.literal("■ Стоп"),
+        stopButton = addDrawableChild(ButtonWidget.builder(uiText("■ Стоп"),
                         button -> CraftAssistantClient.AUTOMATION.stop(client))
                 .dimensions(innerX + (buttonWidth + buttonGap) * 3, settingsFooterY, buttonWidth, 20).build());
 
@@ -318,8 +417,9 @@ public final class CraftAssistantScreen extends Screen {
     }
 
     private void updatePageButtons() {
-        if (recipesTab != null) recipesTab.active = settingsPage;
+        if (recipesTab != null) recipesTab.active = settingsPage || quickPage;
         if (settingsTab != null) settingsTab.active = !settingsPage;
+        if (quickTab != null) quickTab.active = !quickPage;
         if (previousButton != null) previousButton.active = listOffset > 0;
         if (nextButton != null) nextButton.active = listOffset < maxListOffset();
         updateActionButtons();
@@ -352,10 +452,15 @@ public final class CraftAssistantScreen extends Screen {
         boolean hasSelection = CraftAssistantClient.STORE.get(selectedIndex) != null;
         if (saveButton != null) saveButton.active = true;
         if (deleteButton != null) deleteButton.active = hasSelection;
+        boolean anyAutomationActive = CraftAssistantClient.AUTOMATION.isActive()
+                || CraftAssistantClient.QUICK_AUTOMATION.isActive();
         if (startButton != null) {
-            startButton.active = hasSelection && !CraftAssistantClient.AUTOMATION.isActive();
+            startButton.active = hasSelection && !anyAutomationActive;
         }
         if (stopButton != null) stopButton.active = CraftAssistantClient.AUTOMATION.isActive();
+        if (quickAssignButton != null) quickAssignButton.active = hasSelection;
+        if (quickRunButton != null) quickRunButton.active = hasSelection && !anyAutomationActive;
+        if (quickPlaceButton != null) quickPlaceButton.active = hasSelection && !anyAutomationActive;
     }
 
     private void selectRecipe(int index) {
@@ -413,7 +518,7 @@ public final class CraftAssistantScreen extends Screen {
         selectedIndex = CraftAssistantClient.STORE.size() == 0
                 ? -1 : Math.min(selectedIndex, CraftAssistantClient.STORE.size() - 1);
         setMessage("Рецепт удалён.", 0xFFFFCC66);
-        client.setScreen(new CraftAssistantScreen(false, selectedIndex, listOffset));
+        client.setScreen(new CraftAssistantScreen(false, false, selectedIndex, listOffset));
     }
 
     private void start() {
@@ -451,7 +556,7 @@ public final class CraftAssistantScreen extends Screen {
         int right = panelX + panelWidth - 7;
         int bottom = panelY + panelHeight - 47;
         return !settingsPage && mouseX >= left && mouseX <= right
-                && mouseY >= listTop && mouseY <= bottom;
+                && mouseY >= listTop && mouseY <= (quickPage ? panelY + panelHeight - 55 : bottom);
     }
 
     @Override
@@ -463,6 +568,7 @@ public final class CraftAssistantScreen extends Screen {
             int visibleIndex = listOffset + row;
             if (row >= 0 && row < visibleRows && visibleIndex < filteredIndices.size()) {
                 selectRecipe(filteredIndices.get(visibleIndex));
+                if (quickPage) placeQuickSelected();
                 return true;
             }
         }
@@ -505,29 +611,31 @@ public final class CraftAssistantScreen extends Screen {
         context.fill(panelX, panelY, right, bottom, 0xF018222F);
         context.fill(panelX, panelY, right, panelY + 3, 0xFF56A6F5);
 
-        context.drawTextWithShadow(textRenderer, "CRAFT ASSISTANT",
+        context.drawTextWithShadow(textRenderer, uiText("CRAFT ASSISTANT"),
                 panelX + 9, panelY + 7, 0xFFFFFFFF);
 
         String hotkeys = "G: меню  Num1: стоп  N: быстрый крафт";
         int hotkeyX = Math.max(panelX + 150, right - textRenderer.getWidth(hotkeys) - 9);
         if (hotkeyX + textRenderer.getWidth(hotkeys) < right - 4) {
-            context.drawTextWithShadow(textRenderer, hotkeys, hotkeyX, panelY + 7, 0xFF9BAEC3);
+            context.drawTextWithShadow(textRenderer, uiText(hotkeys), hotkeyX, panelY + 7, 0xFF9BAEC3);
         }
 
-        if (!settingsPage) renderRecipePage(context, mouseX, mouseY);
-        else renderSettingsPage(context);
+        if (quickPage) renderQuickPage(context, mouseX, mouseY);
+        else if (settingsPage) renderSettingsPage(context);
+        else renderRecipePage(context, mouseX, mouseY);
 
         super.render(context, mouseX, mouseY, delta);
+        renderThemedButtons(context, mouseX, mouseY);
     }
 
     private void renderRecipePage(DrawContext context, int mouseX, int mouseY) {
         int innerX = panelX + 7;
         int innerWidth = panelWidth - 14;
 
-        context.drawTextWithShadow(textRenderer, "МОИ РЕЦЕПТЫ",
+        context.drawTextWithShadow(textRenderer, uiText("МОИ РЕЦЕПТЫ"),
                 innerX + 2, panelY + 47, 0xFFEAF2FA);
         String count = filteredIndices.size() + " / " + CraftAssistantClient.STORE.size();
-        context.drawTextWithShadow(textRenderer, count,
+        context.drawTextWithShadow(textRenderer, uiText(count),
                 panelX + panelWidth - textRenderer.getWidth(count) - 10,
                 panelY + 47, 0xFF8297AC);
 
@@ -550,36 +658,148 @@ public final class CraftAssistantScreen extends Screen {
             context.drawItem(output, innerX + 7, y + 5);
             String title = recipe.label().isBlank() ? output.getName().getString() : recipe.label();
             context.drawTextWithShadow(textRenderer,
-                    textRenderer.trimToWidth(title, innerWidth - 44),
+                    uiText(textRenderer.trimToWidth(title, innerWidth - 44)),
                     innerX + 30, y + 3, 0xFFEAF2FA);
 
             String details = recipe.group() + " · ур. " + recipe.level()
                     + " · выход ×" + output.getCount();
             context.drawTextWithShadow(textRenderer,
-                    textRenderer.trimToWidth(details, innerWidth - 44),
+                    uiText(textRenderer.trimToWidth(details, innerWidth - 44)),
                     innerX + 30, y + 15, 0xFF8FA3B8);
         }
 
         if (filteredIndices.isEmpty()) {
             context.drawCenteredTextWithShadow(textRenderer,
-                    CraftAssistantClient.STORE.size() == 0 ? "Рецептов пока нет" : "Ничего не найдено",
+                    uiText(CraftAssistantClient.STORE.size() == 0 ? "Рецептов пока нет" : "Ничего не найдено"),
                     panelX + panelWidth / 2, listTop + 18, 0xFF9BAEC3);
             context.drawCenteredTextWithShadow(textRenderer,
-                    "Запиши предмет в верстаке клавишей R",
+                    uiText("Запиши предмет в верстаке клавишей R"),
                     panelX + panelWidth / 2, listTop + 34, 0xFF73869A);
         }
 
         String pageText = filteredIndices.isEmpty() ? "0 рецептов" :
                 (listOffset + 1) + "–" + Math.min(filteredIndices.size(), listOffset + visibleRows)
                         + " / " + filteredIndices.size();
-        context.drawTextWithShadow(textRenderer, pageText,
+        context.drawTextWithShadow(textRenderer, uiText(pageText),
                 innerX + 70, panelY + panelHeight - 32, 0xFF8297AC);
 
         RecipeDefinition selected = CraftAssistantClient.STORE.get(selectedIndex);
         String chosen = selected == null ? "Не выбран" : "Выбран: " + selectedTitle();
         context.drawTextWithShadow(textRenderer,
-                textRenderer.trimToWidth(chosen, innerWidth - 4),
+                uiText(textRenderer.trimToWidth(chosen, innerWidth - 4)),
                 innerX + 2, panelY + panelHeight - 16, 0xFF79D7A5);
+    }
+
+    private void renderQuickPage(DrawContext context, int mouseX, int mouseY) {
+        int innerX = panelX + 7;
+        int innerWidth = panelWidth - 14;
+
+        context.drawTextWithShadow(textRenderer, uiText("БЫСТРЫЙ КРАФТ"),
+                innerX + 2, panelY + 47, 0xFFEAF2FA);
+        String assigned = CraftAssistantClient.STORE.getQuickRecipe() == null
+                ? "Клавиша N не назначена" : "N → " + quickBindButtonText().substring(3);
+        context.drawTextWithShadow(textRenderer,
+                uiText(textRenderer.trimToWidth(assigned, innerWidth - 100)),
+                innerX + 2, panelY + 80, 0xFF74CFC2);
+
+        String count = filteredIndices.size() + " / " + CraftAssistantClient.STORE.size();
+        context.drawTextWithShadow(textRenderer, uiText(count),
+                panelX + panelWidth - textRenderer.getWidth(count) - 10,
+                panelY + 47, 0xFF8297AC);
+
+        for (int row = 0; row < visibleRows; row++) {
+            int visibleIndex = listOffset + row;
+            if (visibleIndex >= filteredIndices.size()) break;
+
+            int recipeIndex = filteredIndices.get(visibleIndex);
+            RecipeDefinition recipe = CraftAssistantClient.STORE.get(recipeIndex);
+            int y = listTop + row * ROW_HEIGHT;
+            boolean selected = recipeIndex == selectedIndex;
+            boolean hovered = mouseX >= innerX && mouseX <= innerX + innerWidth
+                    && mouseY >= y && mouseY < y + ROW_HEIGHT - 2;
+
+            context.fill(innerX, y, innerX + innerWidth, y + ROW_HEIGHT - 2,
+                    selected ? 0xFF245B61 : hovered ? 0xFF1E3545 : 0xFF111A25);
+            if (selected) context.fill(innerX, y, innerX + 3, y + ROW_HEIGHT - 2, 0xFF67D6C7);
+
+            ItemStack output = recipe.output();
+            context.drawItem(output, innerX + 7, y + 5);
+            String title = recipe.label().isBlank() ? output.getName().getString() : recipe.label();
+            context.drawTextWithShadow(textRenderer,
+                    uiText(textRenderer.trimToWidth(title, innerWidth - 44)),
+                    innerX + 30, y + 3, 0xFFEAF2FA);
+
+            String details = recipe.group() + " · ур. " + recipe.level()
+                    + " · выход ×" + output.getCount()
+                    + (CraftAssistantClient.STORE.isQuickRecipe(recipe) ? " · назначен N" : "");
+            context.drawTextWithShadow(textRenderer,
+                    uiText(textRenderer.trimToWidth(details, innerWidth - 44)),
+                    innerX + 30, y + 15, 0xFF8FA3B8);
+        }
+
+        if (filteredIndices.isEmpty()) {
+            context.drawCenteredTextWithShadow(textRenderer,
+                    uiText(CraftAssistantClient.STORE.size() == 0 ? "Рецептов пока нет" : "Ничего не найдено"),
+                    panelX + panelWidth / 2, listTop + 18, 0xFF9BAEC3);
+            context.drawCenteredTextWithShadow(textRenderer,
+                    uiText("Запиши рецепт в обычном верстаке клавишей R"),
+                    panelX + panelWidth / 2, listTop + 34, 0xFF73869A);
+        }
+
+        String status = "БЫСТРЫЙ: " + CraftAssistantClient.QUICK_AUTOMATION.status();
+        context.drawTextWithShadow(textRenderer,
+                uiText(textRenderer.trimToWidth(status, innerWidth)),
+                innerX + 2, panelY + panelHeight - 42, 0xFF74CFC2);
+    }
+
+    private void renderThemedButtons(DrawContext context, int mouseX, int mouseY) {
+        drawThemedTab(context, recipesTab, !settingsPage && !quickPage, mouseX, mouseY);
+        drawThemedTab(context, settingsTab, settingsPage, mouseX, mouseY);
+        drawThemedTab(context, quickTab, quickPage, mouseX, mouseY);
+        drawThemedButton(context, previousButton, mouseX, mouseY, 0xFF29394A, 0xFF35536A, 0xFF456579);
+        drawThemedButton(context, nextButton, mouseX, mouseY, 0xFF29394A, 0xFF35536A, 0xFF456579);
+        drawThemedButton(context, saveButton, mouseX, mouseY, 0xFF245B7B, 0xFF2B79A3, 0xFF4A9CC3);
+        drawThemedButton(context, deleteButton, mouseX, mouseY, 0xFF683C4C, 0xFF925065, 0xFFB36A7A);
+        drawThemedButton(context, startButton, mouseX, mouseY, 0xFF20786D, 0xFF2A9A88, 0xFF58BDA6);
+        drawThemedButton(context, stopButton, mouseX, mouseY, 0xFF713B45, 0xFF9B4A55, 0xFFC36D73);
+        drawThemedButton(context, autoSpeedButton, mouseX, mouseY, 0xFF344A62, 0xFF456684, 0xFF5D87A5);
+        drawThemedButton(context, quickBindButton, mouseX, mouseY, 0xFF31566C, 0xFF427A8D, 0xFF69A7B7);
+        drawThemedButton(context, quickPlaceButton, mouseX, mouseY, 0xFF31566C, 0xFF427A8D, 0xFF69A7B7);
+        drawThemedButton(context, quickAssignButton, mouseX, mouseY, 0xFF31566C, 0xFF427A8D, 0xFF69A7B7);
+        drawThemedButton(context, quickRunButton, mouseX, mouseY, 0xFF20786D, 0xFF2A9A88, 0xFF58BDA6);
+    }
+
+    private void drawThemedTab(DrawContext context, ButtonWidget button, boolean selected,
+                               int mouseX, int mouseY) {
+        if (button == null) return;
+        int x = button.getX();
+        int y = button.getY();
+        int right = x + button.getWidth();
+        int bottom = y + button.getHeight();
+        boolean over = mouseX >= x && mouseX < right && mouseY >= y && mouseY < bottom;
+        int color = selected ? 0xFF245E63 : over ? 0xFF34546C : 0xFF25394D;
+        context.fill(x, y, right, bottom, color);
+        context.fill(x, y, right, y + 2, selected ? 0xFF74D5C9 : 0xFF4B7084);
+        context.drawCenteredTextWithShadow(textRenderer, button.getMessage(),
+                x + button.getWidth() / 2, y + (button.getHeight() - 8) / 2, 0xFFF4FAFF);
+    }
+
+    private void drawThemedButton(DrawContext context, ButtonWidget button,
+                                  int mouseX, int mouseY,
+                                  int normal, int hovered, int activeColor) {
+        if (button == null) return;
+        int x = button.getX();
+        int y = button.getY();
+        int right = x + button.getWidth();
+        int bottom = y + button.getHeight();
+        boolean over = mouseX >= x && mouseX < right && mouseY >= y && mouseY < bottom;
+        int color = !button.active ? 0xFF26313E : over ? hovered : normal;
+        if (button.active && over) color = hovered;
+        context.fill(x, y, right, bottom, color);
+        context.fill(x, y, right, y + 2, button.active ? activeColor : 0xFF46515E);
+        int textColor = button.active ? 0xFFF4FAFF : 0xFF8794A2;
+        context.drawCenteredTextWithShadow(textRenderer, button.getMessage(),
+                x + button.getWidth() / 2, y + (button.getHeight() - 8) / 2, textColor);
     }
 
     private void renderSettingsPage(DrawContext context) {
@@ -596,10 +816,10 @@ public final class CraftAssistantScreen extends Screen {
                 String title = selected.label().isBlank()
                         ? output.getName().getString() : selected.label();
                 context.drawTextWithShadow(textRenderer,
-                        textRenderer.trimToWidth(title + "  ·  выход ×" + output.getCount(), innerWidth - 28),
+                        uiText(textRenderer.trimToWidth(title + "  ·  выход ×" + output.getCount(), innerWidth - 28)),
                         innerX + 24, panelY + 53, 0xFFFFFFFF);
             } else {
-                context.drawTextWithShadow(textRenderer, "Сначала выбери рецепт на вкладке «Рецепты».",
+                context.drawTextWithShadow(textRenderer, uiText("Сначала выбери рецепт на вкладке «Рецепты»."),
                         innerX + 1, panelY + 53, 0xFFFFCC66);
             }
         }
@@ -611,14 +831,14 @@ public final class CraftAssistantScreen extends Screen {
         context.fill(innerX - 2, settingsActionLabelY - 3, right + 2,
                 (settingsNarrow ? settingsExtraLabelY : settingsActionLabelY) + 37, 0x50111A25);
 
-        context.drawTextWithShadow(textRenderer, "Название рецепта",
+        context.drawTextWithShadow(textRenderer, uiText("Название рецепта"),
                 innerX, settingsNameLabelY, 0xFFB7C7D8);
-        context.drawTextWithShadow(textRenderer, "Группа",
+        context.drawTextWithShadow(textRenderer, uiText("Группа"),
                 innerX, settingsGroupLabelY, 0xFFB7C7D8);
-        context.drawTextWithShadow(textRenderer, "Уровень",
+        context.drawTextWithShadow(textRenderer, uiText("Уровень"),
                 innerX + groupFieldWidth + 7, settingsGroupLabelY, 0xFFB7C7D8);
 
-        context.drawTextWithShadow(textRenderer, settingsTightWidth ? "Кол-во" : "Количество изделий",
+        context.drawTextWithShadow(textRenderer, uiText(settingsTightWidth ? "Кол-во" : "Количество изделий"),
                 innerX, settingsActionLabelY, 0xFFB7C7D8);
 
         int controlsLabelY = settingsNarrow ? settingsExtraLabelY : settingsActionLabelY;
@@ -628,19 +848,19 @@ public final class CraftAssistantScreen extends Screen {
         int burstX = delayX + delayField.getWidth() + 5;
         int sweepsX = burstX + burstField.getWidth() + 5;
 
-        context.drawTextWithShadow(textRenderer, "Радиус",
+        context.drawTextWithShadow(textRenderer, uiText("Радиус"),
                 radiusX, controlsLabelY, 0xFFB7C7D8);
-        context.drawTextWithShadow(textRenderer, settingsTightWidth ? "Тики" : "Интервал",
+        context.drawTextWithShadow(textRenderer, uiText(settingsTightWidth ? "Тики" : "Интервал"),
                 delayX, controlsLabelY, 0xFFB7C7D8);
-        context.drawTextWithShadow(textRenderer, settingsTightWidth ? "К/тик" : "Кликов/тик",
+        context.drawTextWithShadow(textRenderer, uiText(settingsTightWidth ? "К/тик" : "Кликов/тик"),
                 burstX, controlsLabelY, 0xFFB7C7D8);
-        context.drawTextWithShadow(textRenderer, settingsTightWidth ? "Повт." : "Обходы",
+        context.drawTextWithShadow(textRenderer, uiText(settingsTightWidth ? "Повт." : "Обходы"),
                 sweepsX, controlsLabelY, 0xFFB7C7D8);
 
         String status = "СТАТУС: " + CraftAssistantClient.AUTOMATION.status();
         context.fill(innerX - 2, settingsStatusY - 3, right + 2, settingsStatusY + 12, 0x50111A25);
         context.drawTextWithShadow(textRenderer,
-                textRenderer.trimToWidth(status, innerWidth),
+                uiText(textRenderer.trimToWidth(status, innerWidth)),
                 innerX, settingsStatusY, 0xFF79D7A5);
 
         if (settingsShowMessage) {
@@ -648,7 +868,7 @@ public final class CraftAssistantScreen extends Screen {
             String messageText = diagnostic.isBlank() ? message : diagnostic;
             int color = diagnostic.isBlank() ? messageColor : 0xFFFF9A83;
             context.drawTextWithShadow(textRenderer,
-                    textRenderer.trimToWidth(messageText, innerWidth),
+                    uiText(textRenderer.trimToWidth(messageText, innerWidth)),
                     innerX, settingsMessageY, color);
         }
     }

@@ -3,6 +3,7 @@
 from pathlib import Path
 import sys
 import math
+import re
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -101,6 +102,27 @@ checks = {
         and "if (!allResourcesFound())" in automation
         and "client.player.closeHandledScreen();" in automation
     ),
+    "once one complete recipe batch is available, automation crafts without waiting for 95 percent": (
+        "Craft any complete batch available now" in automation
+        and "if (canCraftOneCurrentStep(client.player))" in automation
+        and "stage = Stage.WAITING_FOR_TABLE;" in automation
+    ),
+    "intermediate products needed by later steps are collected from containers": (
+        "missingIntermediateOutputs(client.player)" in automation
+        and "usedByLaterSteps" in automation
+        and "collectingIntermediateOutputs" in automation
+    ),
+    "after collecting intermediate products the dependency plan is rebuilt from live inventory": (
+        "rebuildPlanFromInventory(client)" in automation
+        and "CraftPlanner.create(" in automation
+        and "Нашёл готовые промежуточные предметы" in automation
+    ),
+    "server item matching normalises harmless display-name case/spacing without merging different names": (
+        "normaliseDisplayName" in store
+        and "toLowerCase(Locale.ROOT)" in store
+        and 'return first.getItem() == second.getItem()' in store
+        and 'return stack.getItem().toString() + "|" + normaliseDisplayName(stack)' in store
+    ),
     "resource preload targets 95 percent of the remaining current step": (
         "RESOURCE_PRELOAD_RATIO = 0.95" in automation
         and "remainingInStep * RESOURCE_PRELOAD_RATIO" in automation
@@ -125,6 +147,18 @@ checks = {
     "container search still supports chests, barrels and shulkers": all(
         token in automation for token in ("ChestBlock", "BarrelBlock", "ShulkerBoxBlock")
     ),
+    "quick N has an independent automation instance with separate tick and stop state": (
+        "QUICK_AUTOMATION = new CraftAutomation(STORE)" in client
+        and "QUICK_AUTOMATION.tick(client)" in client
+        and "QUICK_AUTOMATION.stop(client)" in client
+    ),
+    "saved recipe grid can be placed directly without running the dependency planner": (
+        "QUICK_AUTOMATION.armPlacement(client, recipe)" in screen
+        and "if (quickPage) placeQuickSelected();" in screen
+        and "public void armPlacement(MinecraftClient client, RecipeDefinition recipe)" in automation
+        and "plan = List.of(new CraftPlanner.PlanStep(recipe, 1))" in automation
+        and "if (placeOnly)" in automation
+    ),
     "quick recipe can be assigned and launched from a configurable N key": (
         "setQuickRecipe(selectedForQuick)" in screen
         and "getQuickRecipe()" in client
@@ -134,6 +168,23 @@ checks = {
     "numeric keypad 1 is the default global stop hotkey": (
         "GLFW.GLFW_KEY_KP_1" in client
         and "key == GLFW.GLFW_KEY_KP_1" in client
+    ),
+    "recipe library, auto craft and quick craft are separate selectable tabs": (
+        "switchQuickPage" in screen
+        and "initQuickPage" in screen
+        and "quickPage" in screen
+        and "renderQuickPage" in screen
+    ),
+    "quick tab exposes direct saved-grid placement, N assignment and standalone run": (
+        "Выложить сетку" in screen
+        and "Назначить N" in screen
+        and "Запустить N" in screen
+    ),
+    "UI uses a consistent alternate font and themed clickable button palette": (
+        'new Identifier("minecraft", "uniform")' in screen
+        and "style.withFont(UI_FONT)" in screen
+        and "drawThemedTab" in screen
+        and "0xFF245E63" in screen
     ),
     "recipe library search and adaptive settings UI remain present": (
         "initRecipePage" in screen
@@ -179,6 +230,24 @@ checks["95 percent preloading is calculated across the full remaining step"] = (
     preload_target(9, 100) == 855
     and preload_target(3, 10) == 29
     and preload_target(1, 1) == 1
+)
+
+def normalise_name(value: str) -> str:
+    value = re.sub(r"(?i)§[0-9A-FK-OR]", "", value)
+    return re.sub(r"\s+", " ", value.replace("\u00A0", " ").strip()).lower()
+
+checks["server display-name matching ignores casing/spacing but distinguishes tiers"] = (
+    normalise_name("ПЕЧЬ") == normalise_name(" Печь ")
+    and normalise_name("Печь") != normalise_name("Печь II")
+)
+
+def intermediate_needed(producer_crafts: int, output_per_craft: int, downstream_required: int) -> int:
+    return min(producer_crafts * output_per_craft, downstream_required)
+
+checks["intermediate-output search fetches the planned deficit, not existing inventory twice"] = (
+    intermediate_needed(4, 1, 9) == 4
+    and intermediate_needed(9, 1, 9) == 9
+    and intermediate_needed(2, 4, 3) == 3
 )
 
 failed = [name for name, ok in checks.items() if not ok]

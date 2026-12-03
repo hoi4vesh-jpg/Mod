@@ -69,6 +69,8 @@ public final class CraftAutomation {
     private final List<BlockPos> chestCandidates = new ArrayList<>();
 
     private List<CraftPlanner.PlanStep> plan = List.of();
+    private RecipeDefinition selectedTargetRecipe;
+    private boolean collectingIntermediateOutputs;
     private int stepIndex;
     private int requestedAmount = 1;
     private long remainingInStep;
@@ -106,6 +108,7 @@ public final class CraftAutomation {
     private ItemStack targetOutput = ItemStack.EMPTY;
     private boolean active;
     private boolean cleanupQueued;
+    private boolean placeOnly;
 
     public CraftAutomation(RecipeStore store) { this.store = store; }
 
@@ -118,6 +121,7 @@ public final class CraftAutomation {
         stopInternal("Остановлено", true);
 
         requestedAmount = Math.max(1, Math.min(1_000_000, amount));
+        selectedTargetRecipe = targetRecipe;
         targetOutput = targetRecipe.output();
         lastError = "";
         autoEffectiveBurstSize = Math.min(2, store.getClickBurstSize());
@@ -146,19 +150,66 @@ public final class CraftAutomation {
             active = true;
             status = "План готов: " + created.scheduledCrafts() + " крафтов";
 
-            // Preload the current step from every available nearby container
-            // before the first crafting batch. The target is 95% of the remaining
-            // step resources, limited by what can actually be moved to inventory.
-            setMissing(missingForCurrentStep(client.player));
-            if (!allResourcesFound()) {
+            // First look for already-crafted intermediate products in containers.
+            // If found, rebuild the dependency plan using the updated inventory so
+            // those items replace unnecessary lower-tier crafting steps.
+            List<CraftPlanner.MissingResource> intermediates =
+                    missingIntermediateOutputs(client.player);
+            collectingIntermediateOutputs = !intermediates.isEmpty();
+            if (collectingIntermediateOutputs) {
+                setMissing(intermediates);
                 beginChestSearch(client);
             } else {
-                stage = Stage.WAITING_FOR_TABLE;
-                notify(client.player, "Ресурсов для текущего шага уже достаточно. Открываю верстак.");
-                client.setScreen(null);
+                setMissing(missingForCurrentStep(client.player));
+                if (!allResourcesFound()) {
+                    beginChestSearch(client);
+                } else {
+                    stage = Stage.WAITING_FOR_TABLE;
+                    notify(client.player, "Ресурсов для текущего шага достаточно. Открываю верстак.");
+                    client.setScreen(null);
+                }
             }
         } catch (CraftPlanner.PlanningException exception) {
             failBeforeStart(client, exception.getMessage());
+        }
+    }
+
+    /**
+     * Independent saved-recipe grid placement. This intentionally skips the
+     * multi-step planner: it places exactly the selected recipe from the
+     * player's inventory/nearby containers and leaves the result in the output
+     * slot for the player to take manually.
+     */
+    public void armPlacement(MinecraftClient client, RecipeDefinition recipe) {
+        if (client.player == null || recipe == null || recipe.output().isEmpty()) return;
+        stopInternal("Подготовка сохранённого рецепта", true);
+
+        requestedAmount = 1;
+        selectedTargetRecipe = recipe;
+        targetOutput = recipe.output();
+        plan = List.of(new CraftPlanner.PlanStep(recipe, 1));
+        stepIndex = 0;
+        remainingInStep = 1;
+        active = true;
+        placeOnly = true;
+        lastError = "";
+        autoEffectiveBurstSize = Math.min(2, store.getClickBurstSize());
+        autoEffectiveDelayTicks = 0;
+        resultWaitTicks = 0;
+        actionCooldownTicks = 0;
+        chestSweepsWithoutProgress = 0;
+        chestSweepMovedTotal = 0;
+        lastObservedResourceInventoryCount = 0;
+
+        setMissing(missingForCurrentStep(client.player));
+        if (canCraftOneCurrentStep(client.player)) {
+            stage = Stage.WAITING_FOR_TABLE;
+            status = "Выкладываю сохранённый рецепт «" + recipe.label() + "» в сетку 3×3.";
+            notify(client.player, status);
+            client.setScreen(null);
+        } else {
+            status = "Ищу ингредиенты сохранённого рецепта в доступных контейнерах.";
+            beginChestSearch(client);
         }
     }
 
@@ -393,21 +444,14 @@ public final class CraftAutomation {
 
     private void tickWaitingForResources(MinecraftClient client) {
         if (canCraftOneCurrentStep(client.player)) {
-            setMissing(missingForCurrentStep(client.player));
-            if (!allResourcesFound()) {
-                // Even when one craft is now possible, finish the 95% preload
-                // pass before returning to the crafting table.
-                stage = Stage.WAITING_FOR_RESCAN;
-                timeout = POST_CRAFT_RESCAN_DELAY_TICKS;
-                status = "Появились ресурсы. Через 1 секунду проверю остальные доступные контейнеры.";
-            } else {
-                if (client.player.currentScreenHandler instanceof GenericContainerScreenHandler) {
-                    client.player.closeHandledScreen();
-                    client.setScreen(null);
-                }
-                stage = Stage.WAITING_FOR_TABLE;
-                status = "Цель сбора 95% достигнута. Продолжаю крафт.";
+            // Craft any complete batch available now; 95% is only a preload
+            // target and must never block a feasible partial batch.
+            if (client.player.currentScreenHandler instanceof GenericContainerScreenHandler) {
+                client.player.closeHandledScreen();
+                client.setScreen(null);
             }
+            stage = Stage.WAITING_FOR_TABLE;
+            status = "В инвентаре хватает на крафт. Продолжаю без ожидания остальных ресурсов.";
             notify(client.player, status);
             return;
         }
@@ -495,10 +539,75 @@ public final class CraftAutomation {
                 || stage == Stage.CLOSE_CHEST || stage == Stage.WAIT_CHEST_CLOSE;
     }
 
+    /**
+     * Finds outputs that the current plan intends to craft in an earlier step
+     * but consumes as ingredients in a later step. Such outputs may already be
+     * stored in nearby containers (e.g. ordinary furnaces needed for Furnace II).
+     * Search them first, then rebuild the plan from the real inventory.
+     */
+    private List<CraftPlanner.MissingResource> missingIntermediateOutputs(PlayerEntity player) {
+        Map<String, CraftPlanner.MissingResource> needed = new LinkedHashMap<>();
+        for (int i = 0; i < plan.size() - 1; i++) {
+            CraftPlanner.PlanStep producer = plan.get(i);
+            ItemStack produced = producer.recipe().output();
+            long usedByLaterSteps = 0;
+
+            for (int later = i + 1; later < plan.size(); later++) {
+                CraftPlanner.PlanStep consumer = plan.get(later);
+                for (RecipeDefinition.Ingredient ingredient : consumer.recipe().ingredients()) {
+                    if (RecipeStore.matches(ingredient.stack(), produced)) {
+                        usedByLaterSteps += (long) ingredient.stack().getCount() * consumer.crafts();
+                    }
+                }
+            }
+
+            long plannedOutput = producer.crafts() * produced.getCount();
+            long wantedFromContainers = Math.min(usedByLaterSteps, plannedOutput);
+            if (wantedFromContainers <= 0) continue;
+
+            String key = RecipeStore.matchKey(produced);
+            CraftPlanner.MissingResource resource =
+                    new CraftPlanner.MissingResource(produced, wantedFromContainers);
+            needed.put(key, resource);
+        }
+        return new ArrayList<>(needed.values());
+    }
+
+    private boolean rebuildPlanFromInventory(MinecraftClient client) {
+        if (client.player == null || selectedTargetRecipe == null) return false;
+        try {
+            CraftPlanner.Plan updated = CraftPlanner.create(
+                    store.all(), inventoryCounts(client.player), selectedTargetRecipe, requestedAmount);
+            if (updated.steps().isEmpty()) {
+                if (updated.missingResources().isEmpty()) {
+                    complete(client);
+                    return false;
+                }
+                fail(client, "После пересчёта плана не осталось доступных рецептов для цели.");
+                return false;
+            }
+            plan = updated.steps();
+            stepIndex = 0;
+            remainingInStep = plan.get(0).crafts();
+            recipeBookDisabledForStep = false;
+            pendingRecipeBookRecipe = null;
+            collectingIntermediateOutputs = false;
+            return true;
+        } catch (CraftPlanner.PlanningException exception) {
+            fail(client, "Не удалось пересчитать цепочку по найденным предметам: " + exception.getMessage());
+            return false;
+        }
+    }
+
     private void beginChestSearch(MinecraftClient client) {
         if (client.player == null || client.world == null) return;
 
-        setMissing(missingForCurrentStep(client.player));
+        if (collectingIntermediateOutputs) {
+            List<CraftPlanner.MissingResource> intermediate = missingIntermediateOutputs(client.player);
+            if (intermediate.isEmpty()) collectingIntermediateOutputs = false;
+            else setMissing(intermediate);
+        }
+        if (!collectingIntermediateOutputs) setMissing(missingForCurrentStep(client.player));
         if (allResourcesFound()) {
             if (client.player.currentScreenHandler instanceof GenericContainerScreenHandler) {
                 client.player.closeHandledScreen();
@@ -678,20 +787,66 @@ public final class CraftAutomation {
     private void finishChestSearch(MinecraftClient client) {
         if (client.player == null) return;
 
-        if (chestSweepMovedTotal > 0) {
+        long movedThisSweep = chestSweepMovedTotal;
+        lastObservedResourceInventoryCount = countCurrentStepResourcesInInventory(client.player);
+
+        if (collectingIntermediateOutputs) {
+            if (movedThisSweep > 0) {
+                chestSweepsWithoutProgress = 0;
+                if (!rebuildPlanFromInventory(client)) return;
+
+                List<CraftPlanner.MissingResource> moreIntermediates =
+                        missingIntermediateOutputs(client.player);
+                if (!moreIntermediates.isEmpty()) {
+                    collectingIntermediateOutputs = true;
+                    setMissing(moreIntermediates);
+                    stage = Stage.WAITING_FOR_RESCAN;
+                    timeout = POST_CRAFT_RESCAN_DELAY_TICKS;
+                    status = "Нашёл готовые промежуточные предметы (" + movedThisSweep
+                            + "). Пересчитал цепочку; проверяю, есть ли ещё в контейнерах.";
+                    notify(client.player, status);
+                    return;
+                }
+            }
+
+            // No more ready-made intermediate products were found. Switch to
+            // the remaining first-step ingredients, but keep any partial inventory.
+            collectingIntermediateOutputs = false;
+            chestSweepsWithoutProgress = 0;
+            setMissing(missingForCurrentStep(client.player));
+
+            if (canCraftOneCurrentStep(client.player)) {
+                if (client.player.currentScreenHandler instanceof GenericContainerScreenHandler) {
+                    client.player.closeHandledScreen();
+                    client.setScreen(null);
+                }
+                stage = Stage.WAITING_FOR_TABLE;
+                status = "Промежуточные предметы учтены. Начинаю крафт из того, что уже есть.";
+                notify(client.player, status);
+                return;
+            }
+
+            beginChestSearch(client);
+            return;
+        }
+
+        if (movedThisSweep > 0) {
             chestSweepsWithoutProgress = 0;
         } else {
             chestSweepsWithoutProgress++;
         }
-        lastObservedResourceInventoryCount = countCurrentStepResourcesInInventory(client.player);
         setMissing(missingForCurrentStep(client.player));
 
+        // A single craftable recipe is enough to start. Do not wait for the
+        // full 95% preload target once every container in this pass was checked.
         if (canCraftOneCurrentStep(client.player)) {
+            if (client.player.currentScreenHandler instanceof GenericContainerScreenHandler) {
+                client.player.closeHandledScreen();
+                client.setScreen(null);
+            }
             stage = Stage.WAITING_FOR_TABLE;
-            status = allResourcesFound()
-                    ? "Цель сбора 95% достигнута. Собрано " + chestSweepMovedTotal + " предметов; запускаю крафт."
-                    : "Полный обход завершён. Собрано " + chestSweepMovedTotal
-                    + " предметов; запускаю крафт из доступных ресурсов.";
+            status = "Обход завершён. Запускаю крафт из доступных ресурсов: "
+                    + countCurrentStepResourcesInInventory(client.player) + " предметов.";
             notify(client.player, status);
             return;
         }
@@ -700,14 +855,12 @@ public final class CraftAutomation {
             stage = Stage.WAITING_FOR_RESCAN;
             timeout = POST_CRAFT_RESCAN_DELAY_TICKS;
             status = "Обход " + chestSweepsWithoutProgress + "/"
-                    + store.getMaxContainerSweeps() + " завершён без достаточных ресурсов. "
-                    + "Повторная проверка через 1 секунду.";
+                    + store.getMaxContainerSweeps() + " завершён без достаточных ресурсов. Повтор через 1 секунду.";
             notify(client.player, status);
             return;
         }
 
         stage = Stage.WAITING_FOR_RESOURCES;
-
         status = "После " + chestSweepsWithoutProgress + " полных обходов новых ресурсов не найдено. "
                 + "Задача сохранена; подойди к другим сундукам или подбери материалы.";
         notify(client.player, status);
@@ -961,6 +1114,16 @@ public final class CraftAutomation {
         ItemStack result = handler.getSlot(currentResultSlot).getStack();
         if (!result.isEmpty() && RecipeStore.matches(result, recipe.output())) {
             calibrateAutoSpeed(resultWaitTicks);
+            if (placeOnly) {
+                placeOnly = false;
+                active = false;
+                stage = Stage.IDLE;
+                actions.clear();
+                timeout = 0;
+                status = "Рецепт «" + recipe.label() + "» выложен. Результат готов в выходном слоте верстака.";
+                notify(client.player, status + " Забери его вручную.");
+                return;
+            }
             inventoryCountBefore = countInPlayerInventory(handler, recipe.output(), client.player);
             lastObservedOutputCount = inventoryCountBefore;
             stableTicks = 0;
@@ -1445,6 +1608,9 @@ public final class CraftAutomation {
         recipeBookDisabledForStep = false;
         currentBatchUsesRecipeBook = false;
         pendingRecipeBookRecipe = null;
+        selectedTargetRecipe = null;
+        collectingIntermediateOutputs = false;
+        placeOnly = false;
         lastChestSearchCenter = null;
         chestSweepsWithoutProgress = 0;
         chestSweepMovedTotal = 0;

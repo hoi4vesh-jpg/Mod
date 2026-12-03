@@ -27,6 +27,8 @@ import java.util.List;
 public final class CraftAssistantClient implements ClientModInitializer {
     public static final RecipeStore STORE = new RecipeStore();
     public static final CraftAutomation AUTOMATION = new CraftAutomation(STORE);
+    /** Standalone quick-craft runner with its own plan and state machine. */
+    public static final CraftAutomation QUICK_AUTOMATION = new CraftAutomation(STORE);
 
     private KeyBinding openBinding;
     private KeyBinding stopBinding;
@@ -52,27 +54,40 @@ public final class CraftAssistantClient implements ClientModInitializer {
             }
             while (stopBinding.wasPressed()) {
                 AUTOMATION.stop(client);
+                QUICK_AUTOMATION.stop(client);
             }
             while (quickCraftBinding.wasPressed()) {
                 if (client.player == null) continue;
                 if (client.currentScreen != null && !(client.currentScreen instanceof CraftingScreen)) {
                     continue;
                 }
+                if (AUTOMATION.isActive()) {
+                    client.player.sendMessage(Text.literal(
+                            "[Craft Assistant] Сначала останови основной автокрафт. Быстрый крафт работает отдельно."), false);
+                    continue;
+                }
+                if (QUICK_AUTOMATION.isActive()) {
+                    client.player.sendMessage(Text.literal(
+                            "[Craft Assistant] Быстрый крафт уже выполняется. NumPad 1 — остановить."), false);
+                    continue;
+                }
                 RecipeDefinition quickRecipe = STORE.getQuickRecipe();
                 if (quickRecipe == null) {
                     client.player.sendMessage(Text.literal(
-                            "[Craft Assistant] Не назначен быстрый рецепт. Выбери рецепт в G → Настройки → Назначить N."), false);
+                            "[Craft Assistant] Не назначен быстрый рецепт. Открой G → Быстрый крафт → Назначить на N."), false);
                 } else {
-                    AUTOMATION.armQuickCraft(client, quickRecipe);
+                    QUICK_AUTOMATION.armQuickCraft(client, quickRecipe);
                 }
             }
             AUTOMATION.tick(client);
+            QUICK_AUTOMATION.tick(client);
         });
 
         ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
             ScreenKeyboardEvents.beforeKeyPress(screen).register((currentScreen, key, scancode, modifiers) -> {
                 if (key == GLFW.GLFW_KEY_KP_1 || key == GLFW.GLFW_KEY_H) {
                     AUTOMATION.stop(client);
+                    QUICK_AUTOMATION.stop(client);
                 } else if (key == GLFW.GLFW_KEY_R && currentScreen instanceof CraftingScreen) {
                     recordCurrentRecipe(client);
                 }
