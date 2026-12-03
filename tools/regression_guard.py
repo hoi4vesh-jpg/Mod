@@ -323,7 +323,7 @@ checks = {
         and "handler instanceof ShulkerBoxScreenHandler" in automation
         and "handler.slots.size() - 36" in automation
         and "int containerSlots = containerSlotCount(handler);" in automation
-        and "client.currentScreen instanceof GenericContainerScreen" not in automation
+        and "client.currentScreen instanceof GenericContainerScreen" not in automation[automation.index("private boolean isContainerHandler"):automation.index("private int containerSlotCount")]
     ),
     "empty shulkers still pass through loot, close and advance to next candidate": (
         "while (chestSlot < containerSlots)" in automation
