@@ -18,17 +18,18 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-/** Persists full ItemStack NBT, so custom names and server item data are retained. */
 public final class RecipeStore {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private final Path file = FabricLoader.getInstance().getConfigDir().resolve("craft-assistant-recipes.json");
     private final List<RecipeDefinition> recipes = new ArrayList<>();
+    private int chestSearchRadius = 4;
 
     public void load() {
         recipes.clear();
         if (!Files.exists(file)) return;
         try {
             JsonObject root = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+            chestSearchRadius = Math.max(1, Math.min(6, intOr(root, "chestSearchRadius", 4)));
             JsonArray array = root.getAsJsonArray("recipes");
             if (array == null) return;
             for (JsonElement element : array) {
@@ -52,7 +53,7 @@ public final class RecipeStore {
                                 intOr(object, "level", 0), output, ingredients));
                     }
                 } catch (Exception ignored) {
-                    // A single damaged entry must not make all other saved recipes unavailable.
+                    // Ignore a damaged recipe without losing the rest of the library.
                 }
             }
         } catch (Exception exception) {
@@ -64,7 +65,8 @@ public final class RecipeStore {
         try {
             Files.createDirectories(file.getParent());
             JsonObject root = new JsonObject();
-            root.addProperty("format", 1);
+            root.addProperty("format", 2);
+            root.addProperty("chestSearchRadius", chestSearchRadius);
             JsonArray array = new JsonArray();
             for (RecipeDefinition recipe : recipes) {
                 JsonObject object = new JsonObject();
@@ -85,8 +87,15 @@ public final class RecipeStore {
             root.add("recipes", array);
             Files.writeString(file, GSON.toJson(root));
         } catch (IOException exception) {
-            System.err.println("[Craft Assistant] Could not save recipes: " + exception.getMessage());
+            System.err.println("[Craft Assistant] Could not save recipe file: " + exception.getMessage());
         }
+    }
+
+    public int getChestSearchRadius() { return chestSearchRadius; }
+
+    public void setChestSearchRadius(int radius) {
+        chestSearchRadius = Math.max(1, Math.min(6, radius));
+        save();
     }
 
     public void add(RecipeDefinition recipe) {
@@ -146,8 +155,7 @@ public final class RecipeStore {
     }
 
     private static ItemStack decodeStack(String snbt) throws Exception {
-        NbtCompound compound = StringNbtReader.parse(snbt);
-        return ItemStack.fromNbt(compound);
+        return ItemStack.fromNbt(StringNbtReader.parse(snbt));
     }
 
     private static String stringOr(JsonObject object, String key, String fallback) {

@@ -13,71 +13,46 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/**
- * Recipe library and automation control panel.
- * Designed for large recipe collections: search, wheel scrolling,
- * visible metadata and a separate details/action pane.
- */
 public final class CraftAssistantScreen extends Screen {
-    private static final int PANEL_WIDTH = 760;
-    private static final int PANEL_HEIGHT = 420;
-    private static final int LEFT_WIDTH = 266;
-    private static final int VISIBLE_ROWS = 7;
-    private static final int ROW_HEIGHT = 31;
+    private static final int MAX_PANEL_WIDTH = 900;
+    private static final int MAX_PANEL_HEIGHT = 500;
+    private static final int ROW_HEIGHT = 32;
 
-    private int panelX;
-    private int panelY;
-    private int leftX;
-    private int leftY;
-    private int rightX;
-    private int rightY;
-    private int rightWidth;
-    private int listTop;
-    private int listBottom;
-    private int listOffset;
+    private int panelX, panelY, panelWidth, panelHeight;
+    private int leftX, leftWidth, rightX, rightWidth;
+    private int listTop, listBottom, visibleRows, listOffset;
     private int selectedIndex = -1;
 
     private final List<Integer> filteredIndices = new ArrayList<>();
+    private TextFieldWidget searchField, labelField, groupField, levelField, amountField, radiusField;
+    private ButtonWidget previousButton, nextButton, saveButton, deleteButton, startButton, stopButton;
 
-    private TextFieldWidget searchField;
-    private TextFieldWidget labelField;
-    private TextFieldWidget groupField;
-    private TextFieldWidget levelField;
-    private TextFieldWidget amountField;
-
-    private ButtonWidget previousButton;
-    private ButtonWidget nextButton;
-    private ButtonWidget saveButton;
-    private ButtonWidget deleteButton;
-    private ButtonWidget startButton;
-    private ButtonWidget stopButton;
-
-    private String localMessage = "Запиши рецепт в верстаке клавишей R или кнопкой над верстаком.";
+    private String localMessage = "Запиши рецепт кнопкой над верстаком или клавишей R.";
     private int messageColor = 0xFFB8C7D9;
 
     public CraftAssistantScreen() {
         super(Text.literal("Craft Assistant"));
-        selectedIndex = CraftAssistantClient.STORE.size() == 0
-                ? -1 : CraftAssistantClient.STORE.size() - 1;
+        selectedIndex = CraftAssistantClient.STORE.size() == 0 ? -1 : CraftAssistantClient.STORE.size() - 1;
     }
 
     @Override
     protected void init() {
-        panelX = Math.max(10, (width - PANEL_WIDTH) / 2);
-        panelY = Math.max(10, (height - PANEL_HEIGHT) / 2);
+        panelWidth = Math.min(MAX_PANEL_WIDTH, width - 16);
+        panelHeight = Math.min(MAX_PANEL_HEIGHT, height - 16);
+        panelX = (width - panelWidth) / 2;
+        panelY = (height - panelHeight) / 2;
 
-        leftX = panelX + 14;
-        leftY = panelY + 58;
-        rightX = panelX + LEFT_WIDTH + 28;
-        rightY = leftY;
-        rightWidth = panelX + PANEL_WIDTH - 14 - rightX;
+        leftX = panelX + 12;
+        leftWidth = Math.min(280, Math.max(190, (panelWidth - 54) * 38 / 100));
+        rightX = leftX + leftWidth + 18;
+        rightWidth = panelX + panelWidth - 12 - rightX;
 
-        listTop = panelY + 111;
-        listBottom = panelY + 329;
+        listTop = panelY + 112;
+        listBottom = panelY + panelHeight - 80;
+        visibleRows = Math.max(2, (listBottom - listTop) / ROW_HEIGHT);
 
-        searchField = new TextFieldWidget(textRenderer,
-                leftX + 10, panelY + 82, LEFT_WIDTH - 20, 20,
-                Text.literal("Поиск рецептов"));
+        searchField = new TextFieldWidget(textRenderer, leftX + 8, panelY + 82,
+                leftWidth - 16, 20, Text.literal("Поиск по названию, группе, уровню"));
         searchField.setMaxLength(80);
         searchField.setChangedListener(value -> {
             listOffset = 0;
@@ -85,54 +60,62 @@ public final class CraftAssistantScreen extends Screen {
         });
         addDrawableChild(searchField);
 
-        labelField = new TextFieldWidget(textRenderer,
-                rightX + 14, panelY + 111, rightWidth - 28, 20,
-                Text.literal("Название рецепта"));
+        int fieldRight = rightX + rightWidth - 12;
+        labelField = new TextFieldWidget(textRenderer, rightX + 12, panelY + 112,
+                rightWidth - 24, 20, Text.literal("Название"));
         labelField.setMaxLength(64);
         addDrawableChild(labelField);
 
-        groupField = new TextFieldWidget(textRenderer,
-                rightX + 14, panelY + 168, Math.max(120, rightWidth - 174), 20,
-                Text.literal("Группа"));
+        int levelWidth = Math.min(108, Math.max(84, rightWidth / 4));
+        int groupWidth = Math.max(112, rightWidth - levelWidth - 34);
+        groupField = new TextFieldWidget(textRenderer, rightX + 12, panelY + 168,
+                groupWidth, 20, Text.literal("Группа"));
         groupField.setMaxLength(48);
         addDrawableChild(groupField);
 
-        levelField = new TextFieldWidget(textRenderer,
-                rightX + rightWidth - 146, panelY + 168, 132, 20,
-                Text.literal("Уровень"));
+        levelField = new TextFieldWidget(textRenderer, fieldRight - levelWidth, panelY + 168,
+                levelWidth, 20, Text.literal("Уровень"));
         levelField.setMaxLength(8);
         levelField.setTextPredicate(value -> value.isEmpty() || value.matches("\\d{0,6}"));
         addDrawableChild(levelField);
 
-        amountField = new TextFieldWidget(textRenderer,
-                rightX + 14, panelY + 224, 142, 20,
-                Text.literal("Количество"));
+        int amountWidth = Math.min(160, Math.max(110, rightWidth / 2 - 22));
+        amountField = new TextFieldWidget(textRenderer, rightX + 12, panelY + 226,
+                amountWidth, 20, Text.literal("Количество"));
         amountField.setMaxLength(10);
         amountField.setText("1");
         amountField.setTextPredicate(value -> value.isEmpty() || value.matches("\\d{0,9}"));
         addDrawableChild(amountField);
 
-        previousButton = addDrawableChild(ButtonWidget.builder(Text.literal("‹"), button -> {
-            listOffset = Math.max(0, listOffset - VISIBLE_ROWS);
+        radiusField = new TextFieldWidget(textRenderer, rightX + rightWidth - 112, panelY + 226,
+                100, 20, Text.literal("Радиус"));
+        radiusField.setMaxLength(2);
+        radiusField.setText(Integer.toString(CraftAssistantClient.STORE.getChestSearchRadius()));
+        radiusField.setTextPredicate(value -> value.isEmpty() || value.matches("\\d{0,2}"));
+        addDrawableChild(radiusField);
+
+        int pageY = panelY + panelHeight - 70;
+        previousButton = addDrawableChild(ButtonWidget.builder(Text.literal("‹ Назад"), button -> {
+            listOffset = Math.max(0, listOffset - visibleRows);
             updateListButtons();
-        }).dimensions(leftX + 10, panelY + 337, 28, 20).build());
-
-        nextButton = addDrawableChild(ButtonWidget.builder(Text.literal("›"), button -> {
-            listOffset = Math.min(maxListOffset(), listOffset + VISIBLE_ROWS);
+        }).dimensions(leftX + 8, pageY, 74, 20).build());
+        nextButton = addDrawableChild(ButtonWidget.builder(Text.literal("Вперёд ›"), button -> {
+            listOffset = Math.min(maxListOffset(), listOffset + visibleRows);
             updateListButtons();
-        }).dimensions(leftX + 44, panelY + 337, 28, 20).build());
+        }).dimensions(leftX + 88, pageY, 82, 20).build());
 
-        saveButton = addDrawableChild(ButtonWidget.builder(Text.literal("Сохранить"), button -> saveMetadata())
-                .dimensions(rightX + 14, panelY + 278, 112, 22).build());
-        deleteButton = addDrawableChild(ButtonWidget.builder(Text.literal("Удалить"), button -> deleteSelected())
-                .dimensions(rightX + 134, panelY + 278, 100, 22).build());
+        saveButton = addDrawableChild(ButtonWidget.builder(Text.literal("Сохранить"), button -> saveSettings())
+                .dimensions(rightX + 12, panelY + 288, Math.min(150, rightWidth / 2 - 18), 22).build());
+        deleteButton = addDrawableChild(ButtonWidget.builder(Text.literal("Удалить рецепт"), button -> deleteSelected())
+                .dimensions(rightX + 170, panelY + 288, Math.min(132, rightWidth - 182), 22).build());
 
-        int actionWidth = Math.min(164, (rightWidth - 42) / 2);
+        int actionGap = 10;
+        int actionWidth = Math.max(96, (rightWidth - 24 - actionGap) / 2);
         startButton = addDrawableChild(ButtonWidget.builder(Text.literal("▶  НАЧАТЬ"), button -> start())
-                .dimensions(rightX + 14, panelY + 316, actionWidth, 25).build());
-        stopButton = addDrawableChild(ButtonWidget.builder(Text.literal("■  ОСТАНОВИТЬ"), button ->
+                .dimensions(rightX + 12, panelY + 326, actionWidth, 25).build());
+        stopButton = addDrawableChild(ButtonWidget.builder(Text.literal("■  СТОП"), button ->
                         CraftAssistantClient.AUTOMATION.stop(client))
-                .dimensions(rightX + 24 + actionWidth, panelY + 316, actionWidth, 25).build());
+                .dimensions(rightX + 12 + actionWidth + actionGap, panelY + 326, actionWidth, 25).build());
 
         rebuildFilter();
         loadSelectedFields();
@@ -140,28 +123,24 @@ public final class CraftAssistantScreen extends Screen {
         updateActionButtons();
     }
 
+    private int maxListOffset() { return Math.max(0, filteredIndices.size() - visibleRows); }
+
     private void rebuildFilter() {
         filteredIndices.clear();
         String query = searchField == null ? "" : searchField.getText().trim().toLowerCase(Locale.ROOT);
         for (int i = 0; i < CraftAssistantClient.STORE.size(); i++) {
             RecipeDefinition recipe = CraftAssistantClient.STORE.get(i);
-            if (recipe == null) continue;
             String name = recipe.output().getName().getString();
-            String haystack = (recipe.label() + " " + recipe.group() + " "
-                    + recipe.level() + " " + name).toLowerCase(Locale.ROOT);
+            String haystack = (recipe.label() + " " + recipe.group() + " " + recipe.level() + " " + name)
+                    .toLowerCase(Locale.ROOT);
             if (query.isEmpty() || haystack.contains(query)) filteredIndices.add(i);
         }
-
         listOffset = Math.min(listOffset, maxListOffset());
         if (!filteredIndices.contains(selectedIndex)) {
             selectedIndex = filteredIndices.isEmpty() ? -1 : filteredIndices.get(0);
             if (labelField != null) loadSelectedFields();
         }
         updateListButtons();
-    }
-
-    private int maxListOffset() {
-        return Math.max(0, filteredIndices.size() - VISIBLE_ROWS);
     }
 
     private void updateListButtons() {
@@ -171,54 +150,60 @@ public final class CraftAssistantScreen extends Screen {
 
     private void updateActionButtons() {
         boolean hasSelection = CraftAssistantClient.STORE.get(selectedIndex) != null;
-        if (saveButton != null) saveButton.active = hasSelection;
+        if (saveButton != null) saveButton.active = true;
         if (deleteButton != null) deleteButton.active = hasSelection;
         if (startButton != null) startButton.active = hasSelection && !CraftAssistantClient.AUTOMATION.isActive();
         if (stopButton != null) stopButton.active = CraftAssistantClient.AUTOMATION.isActive();
     }
 
     private void selectRecipe(int index) {
-        if (index < 0 || index >= CraftAssistantClient.STORE.size()) return;
         selectedIndex = index;
-        localMessage = "Выбран рецепт. Настрой параметры справа и нажми «Начать».";
-        messageColor = 0xFFB8C7D9;
         loadSelectedFields();
+        showMessage("Рецепт выбран. Измени настройки справа или нажми «Начать».", 0xFFB8C7D9);
         updateActionButtons();
     }
 
     private void loadSelectedFields() {
-        RecipeDefinition recipe = CraftAssistantClient.STORE.get(selectedIndex);
         if (labelField == null) return;
+        RecipeDefinition recipe = CraftAssistantClient.STORE.get(selectedIndex);
         if (recipe == null) {
             labelField.setText("");
             groupField.setText("default");
             levelField.setText("0");
-            return;
+        } else {
+            labelField.setText(recipe.label());
+            groupField.setText(recipe.group());
+            levelField.setText(Integer.toString(recipe.level()));
         }
-        labelField.setText(recipe.label());
-        groupField.setText(recipe.group());
-        levelField.setText(Integer.toString(recipe.level()));
     }
 
-    private void saveMetadata() {
-        RecipeDefinition recipe = CraftAssistantClient.STORE.get(selectedIndex);
-        if (recipe == null) {
-            showMessage("Сначала запиши рецепт на верстаке.", 0xFFFFCC66);
-            return;
-        }
-
-        int level;
+    private void saveSettings() {
+        int radius;
         try {
-            level = levelField.getText().isBlank() ? 0 : Integer.parseInt(levelField.getText());
+            radius = Integer.parseInt(radiusField.getText());
+            if (radius < 1 || radius > 6) throw new NumberFormatException();
         } catch (NumberFormatException exception) {
-            showMessage("Уровень должен быть целым числом.", 0xFFFF7777);
+            showMessage("Радиус поиска должен быть от 1 до 6 блоков.", 0xFFFF7777);
             return;
         }
 
-        CraftAssistantClient.STORE.update(selectedIndex,
-                labelField.getText(), groupField.getText(), level);
-        rebuildFilter();
-        showMessage("Изменения сохранены в библиотеке рецептов.", 0xFF79D7A5);
+        RecipeDefinition recipe = CraftAssistantClient.STORE.get(selectedIndex);
+        int level = 0;
+        if (recipe != null) {
+            try {
+                level = levelField.getText().isBlank() ? 0 : Integer.parseInt(levelField.getText());
+            } catch (NumberFormatException exception) {
+                showMessage("Уровень должен быть целым числом.", 0xFFFF7777);
+                return;
+            }
+        }
+
+        CraftAssistantClient.STORE.setChestSearchRadius(radius);
+        if (recipe != null) {
+            CraftAssistantClient.STORE.update(selectedIndex, labelField.getText(), groupField.getText(), level);
+            rebuildFilter();
+        }
+        showMessage("Сохранено. Поиск контейнеров: радиус " + radius + " блоков.", 0xFF79D7A5);
         updateActionButtons();
     }
 
@@ -236,10 +221,9 @@ public final class CraftAssistantScreen extends Screen {
     private void start() {
         RecipeDefinition recipe = CraftAssistantClient.STORE.get(selectedIndex);
         if (recipe == null) {
-            showMessage("Выбери рецепт в списке слева.", 0xFFFFCC66);
+            showMessage("Сначала выбери рецепт слева.", 0xFFFFCC66);
             return;
         }
-
         int amount;
         try {
             amount = Integer.parseInt(amountField.getText());
@@ -248,13 +232,9 @@ public final class CraftAssistantScreen extends Screen {
             showMessage("Количество должно быть от 1 до 1 000 000.", 0xFFFF7777);
             return;
         }
-
-        saveMetadata();
-        recipe = CraftAssistantClient.STORE.get(selectedIndex);
-        if (recipe != null) {
-            CraftAssistantClient.AUTOMATION.arm(client, recipe, amount);
-            showMessage("План передан автоматизатору. Открой обычный верстак с пустой сеткой 3×3.", 0xFF79D7A5);
-        }
+        saveSettings();
+        CraftAssistantClient.AUTOMATION.arm(client, CraftAssistantClient.STORE.get(selectedIndex), amount);
+        showMessage("Задача рассчитана. Следи за сообщениями и статусом.", 0xFF79D7A5);
         updateActionButtons();
     }
 
@@ -264,7 +244,7 @@ public final class CraftAssistantScreen extends Screen {
     }
 
     private boolean isInsideList(double mouseX, double mouseY) {
-        return mouseX >= leftX + 6 && mouseX <= leftX + LEFT_WIDTH - 6
+        return mouseX >= leftX + 6 && mouseX <= leftX + leftWidth - 6
                 && mouseY >= listTop && mouseY <= listBottom;
     }
 
@@ -273,9 +253,9 @@ public final class CraftAssistantScreen extends Screen {
         if (super.mouseClicked(mouseX, mouseY, button)) return true;
         if (button == 0 && isInsideList(mouseX, mouseY)) {
             int row = (int) ((mouseY - listTop) / ROW_HEIGHT);
-            int indexInFiltered = listOffset + row;
-            if (row >= 0 && row < VISIBLE_ROWS && indexInFiltered < filteredIndices.size()) {
-                selectRecipe(filteredIndices.get(indexInFiltered));
+            int visibleIndex = listOffset + row;
+            if (row >= 0 && row < visibleRows && visibleIndex < filteredIndices.size()) {
+                selectRecipe(filteredIndices.get(visibleIndex));
                 return true;
             }
         }
@@ -285,8 +265,7 @@ public final class CraftAssistantScreen extends Screen {
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double amount) {
         if (isInsideList(mouseX, mouseY)) {
-            int direction = amount > 0 ? -2 : 2;
-            listOffset = Math.max(0, Math.min(maxListOffset(), listOffset + direction));
+            listOffset = Math.max(0, Math.min(maxListOffset(), listOffset + (amount > 0 ? -2 : 2)));
             updateListButtons();
             return true;
         }
@@ -301,125 +280,100 @@ public final class CraftAssistantScreen extends Screen {
         if (groupField != null) groupField.tick();
         if (levelField != null) levelField.tick();
         if (amountField != null) amountField.tick();
+        if (radiusField != null) radiusField.tick();
         updateActionButtons();
     }
 
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         renderBackground(context);
+        int right = panelX + panelWidth;
+        int bottom = panelY + panelHeight;
 
-        int panelRight = panelX + PANEL_WIDTH;
-        int panelBottom = panelY + PANEL_HEIGHT;
+        context.fill(panelX - 2, panelY - 2, right + 2, bottom + 2, 0xFF080D14);
+        context.fill(panelX, panelY, right, bottom, 0xF018222F);
+        context.fill(panelX, panelY, right, panelY + 3, 0xFF56A6F5);
+        context.fill(leftX, panelY + 58, leftX + leftWidth, bottom - 12, 0xFF111A25);
+        context.fill(rightX, panelY + 58, right - 12, bottom - 12, 0xFF111A25);
 
-        // Outer frame and two work areas.
-        context.fill(panelX - 2, panelY - 2, panelRight + 2, panelBottom + 2, 0xFF080D14);
-        context.fill(panelX, panelY, panelRight, panelBottom, 0xF018222F);
-        context.fill(panelX, panelY, panelRight, panelY + 3, 0xFF56A6F5);
-        context.fill(leftX, leftY, leftX + LEFT_WIDTH, panelBottom - 14, 0xFF111A25);
-        context.fill(rightX, rightY, panelRight - 14, panelBottom - 14, 0xFF111A25);
+        context.drawTextWithShadow(textRenderer, "CRAFT ASSISTANT", panelX + 14, panelY + 12, 0xFFFFFFFF);
+        context.drawTextWithShadow(textRenderer, "Библиотека рецептов · пакетный крафт · поиск ресурсов",
+                panelX + 14, panelY + 30, 0xFF9BAEC3);
+        context.drawTextWithShadow(textRenderer, "G — меню · H — стоп",
+                right - 150, panelY + 20, 0xFF9BAEC3);
 
-        context.drawTextWithShadow(textRenderer, "CRAFT ASSISTANT", panelX + 16, panelY + 13, 0xFFFFFFFF);
-        context.drawTextWithShadow(textRenderer,
-                "Библиотека рецептов  •  Автоматизация крафта",
-                panelX + 16, panelY + 31, 0xFF9BAEC3);
-        context.drawTextWithShadow(textRenderer,
-                "G — меню     R — запись на верстаке     H — аварийная остановка",
-                panelX + PANEL_WIDTH - 350, panelY + 20, 0xFF9BAEC3);
+        context.drawTextWithShadow(textRenderer, "МОИ РЕЦЕПТЫ", leftX + 8, panelY + 67, 0xFFEAF2FA);
+        String count = filteredIndices.size() + " / " + CraftAssistantClient.STORE.size();
+        context.drawTextWithShadow(textRenderer, count,
+                leftX + leftWidth - textRenderer.getWidth(count) - 8, panelY + 67, 0xFF7F93A9);
+        context.drawTextWithShadow(textRenderer, "ПАРАМЕТРЫ И ЗАПУСК", rightX + 12, panelY + 67, 0xFFEAF2FA);
 
-        context.drawTextWithShadow(textRenderer, "МОИ РЕЦЕПТЫ", leftX + 10, panelY + 67, 0xFFEAF2FA);
-        context.drawTextWithShadow(textRenderer,
-                filteredIndices.size() + " из " + CraftAssistantClient.STORE.size(),
-                leftX + LEFT_WIDTH - 58, panelY + 67, 0xFF7F93A9);
-
-        context.drawTextWithShadow(textRenderer, "НАСТРОЙКИ И ЗАПУСК", rightX + 14, panelY + 68, 0xFFEAF2FA);
-
-        // Recipe library rows; they are clickable and scroll with the mouse wheel.
-        for (int row = 0; row < VISIBLE_ROWS; row++) {
-            int visibleIndex = listOffset + row;
-            if (visibleIndex >= filteredIndices.size()) break;
-
-            int recipeIndex = filteredIndices.get(visibleIndex);
+        for (int row = 0; row < visibleRows; row++) {
+            int indexInList = listOffset + row;
+            if (indexInList >= filteredIndices.size()) break;
+            int recipeIndex = filteredIndices.get(indexInList);
             RecipeDefinition recipe = CraftAssistantClient.STORE.get(recipeIndex);
-            if (recipe == null) continue;
-
             int y = listTop + row * ROW_HEIGHT;
             boolean selected = recipeIndex == selectedIndex;
-            boolean hovered = mouseX >= leftX + 6 && mouseX <= leftX + LEFT_WIDTH - 6
+            boolean hovered = mouseX >= leftX + 6 && mouseX <= leftX + leftWidth - 6
                     && mouseY >= y && mouseY < y + ROW_HEIGHT - 2;
-            int background = selected ? 0xFF24435F : hovered ? 0xFF1E2C3B : 0xFF17222E;
-            context.fill(leftX + 7, y, leftX + LEFT_WIDTH - 7, y + ROW_HEIGHT - 2, background);
-            if (selected) context.fill(leftX + 7, y, leftX + 10, y + ROW_HEIGHT - 2, 0xFF56A6F5);
-
+            context.fill(leftX + 6, y, leftX + leftWidth - 6, y + ROW_HEIGHT - 2,
+                    selected ? 0xFF24435F : hovered ? 0xFF1E2C3B : 0xFF17222E);
+            if (selected) context.fill(leftX + 6, y, leftX + 9, y + ROW_HEIGHT - 2, 0xFF56A6F5);
             ItemStack output = recipe.output();
-            context.drawItem(output, leftX + 14, y + 6);
-            String label = recipe.label().isBlank()
-                    ? output.getName().getString() : recipe.label();
-            context.drawTextWithShadow(textRenderer,
-                    textRenderer.trimToWidth(label, LEFT_WIDTH - 72),
-                    leftX + 39, y + 4, 0xFFEAF2FA);
-            String details = recipe.group() + "  •  ур. " + recipe.level()
-                    + "  •  выход ×" + output.getCount();
-            context.drawTextWithShadow(textRenderer,
-                    textRenderer.trimToWidth(details, LEFT_WIDTH - 56),
-                    leftX + 39, y + 17, 0xFF8FA3B8);
+            context.drawItem(output, leftX + 13, y + 7);
+            String label = recipe.label().isBlank() ? output.getName().getString() : recipe.label();
+            context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(label, leftWidth - 62),
+                    leftX + 38, y + 4, 0xFFEAF2FA);
+            String details = recipe.group() + " · ур. " + recipe.level() + " · ×" + output.getCount();
+            context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(details, leftWidth - 52),
+                    leftX + 38, y + 17, 0xFF8FA3B8);
         }
 
         if (filteredIndices.isEmpty()) {
             context.drawCenteredTextWithShadow(textRenderer,
-                    CraftAssistantClient.STORE.size() == 0
-                            ? "Пока нет сохранённых рецептов"
-                            : "По запросу ничего не найдено",
-                    leftX + LEFT_WIDTH / 2, listTop + 72, 0xFF9BAEC3);
-            context.drawCenteredTextWithShadow(textRenderer,
-                    "Открой верстак и нажми R",
-                    leftX + LEFT_WIDTH / 2, listTop + 89, 0xFF73869A);
+                    CraftAssistantClient.STORE.size() == 0 ? "Рецептов пока нет" : "Ничего не найдено",
+                    leftX + leftWidth / 2, listTop + 50, 0xFF9BAEC3);
+            context.drawCenteredTextWithShadow(textRenderer, "Запиши рецепт у верстака клавишей R",
+                    leftX + leftWidth / 2, listTop + 67, 0xFF73869A);
         }
 
-        context.drawTextWithShadow(textRenderer, "Название / понятная метка", rightX + 14, panelY + 96, 0xFF9BAEC3);
-        context.drawTextWithShadow(textRenderer, "Группа", rightX + 14, panelY + 153, 0xFF9BAEC3);
-        context.drawTextWithShadow(textRenderer, "Уровень", rightX + rightWidth - 146, panelY + 153, 0xFF9BAEC3);
-        context.drawTextWithShadow(textRenderer, "Сколько предметов создать", rightX + 14, panelY + 209, 0xFF9BAEC3);
+        String pageText = filteredIndices.isEmpty() ? "0 рецептов" :
+                (listOffset + 1) + "–" + Math.min(filteredIndices.size(), listOffset + visibleRows)
+                        + " из " + filteredIndices.size();
+        context.drawTextWithShadow(textRenderer, pageText,
+                leftX + 180, panelY + panelHeight - 64, 0xFF73869A);
 
         RecipeDefinition selected = CraftAssistantClient.STORE.get(selectedIndex);
         if (selected != null) {
-            ItemStack output = selected.output();
-            context.drawItem(output, rightX + 15, panelY + 75);
-            context.drawTextWithShadow(textRenderer,
-                    textRenderer.trimToWidth(output.getName().getString(), rightWidth - 58),
-                    rightX + 38, panelY + 79, 0xFFFFFFFF);
+            context.drawItem(selected.output(), rightX + 14, panelY + 82);
+            String outputName = selected.output().getName().getString();
+            context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(outputName, rightWidth - 54),
+                    rightX + 38, panelY + 86, 0xFFFFFFFF);
         } else {
-            context.drawTextWithShadow(textRenderer,
-                    "Выбери рецепт слева или запиши новый на верстаке.",
-                    rightX + 14, panelY + 79, 0xFF9BAEC3);
+            context.drawTextWithShadow(textRenderer, "Выбери рецепт в списке слева",
+                    rightX + 12, panelY + 87, 0xFF9BAEC3);
         }
 
-        context.drawTextWithShadow(textRenderer,
-                "Как добавить рецепт: открой обычный верстак → разложи ингредиенты",
-                rightX + 14, panelY + 253, 0xFF9BAEC3);
-        context.drawTextWithShadow(textRenderer,
-                "→ дождись результата → нажми R или «Записать рецепт» над верстаком.",
-                rightX + 14, panelY + 266, 0xFF9BAEC3);
+        context.drawTextWithShadow(textRenderer, "Название рецепта", rightX + 12, panelY + 96, 0xFF9BAEC3);
+        context.drawTextWithShadow(textRenderer, "Группа", rightX + 12, panelY + 152, 0xFF9BAEC3);
+        context.drawTextWithShadow(textRenderer, "Уровень", rightX + rightWidth - 124, panelY + 152, 0xFF9BAEC3);
+        context.drawTextWithShadow(textRenderer, "Количество", rightX + 12, panelY + 210, 0xFF9BAEC3);
+        context.drawTextWithShadow(textRenderer, "Радиус (блоки)", rightX + rightWidth - 112, panelY + 210, 0xFF9BAEC3);
 
-        int statusY = panelY + 366;
-        context.drawTextWithShadow(textRenderer,
-                "Прокрутка списка: колесо мыши  •  Страница: " +
-                        (filteredIndices.isEmpty() ? 0 : (listOffset / VISIBLE_ROWS + 1)) + "/" +
-                        Math.max(1, (filteredIndices.size() + VISIBLE_ROWS - 1) / VISIBLE_ROWS),
-                leftX + 10, panelY + 365, 0xFF73869A);
+        context.drawTextWithShadow(textRenderer, "При нехватке ресурсов мод ищет их в сундуках,",
+                rightX + 12, panelY + 258, 0xFF9BAEC3);
+        context.drawTextWithShadow(textRenderer, "бочках и шалкерах рядом с игроком.",
+                rightX + 12, panelY + 272, 0xFF9BAEC3);
 
-        String status = CraftAssistantClient.AUTOMATION.status();
-        context.drawTextWithShadow(textRenderer,
-                "СТАТУС: " + status,
-                rightX + 14, statusY, 0xFF79D7A5);
-        context.drawTextWithShadow(textRenderer,
-                textRenderer.trimToWidth(localMessage, rightWidth - 28),
-                rightX + 14, statusY + 16, messageColor);
+        context.drawTextWithShadow(textRenderer, "СТАТУС: " + CraftAssistantClient.AUTOMATION.status(),
+                rightX + 12, panelY + panelHeight - 82, 0xFF79D7A5);
+        context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(localMessage, rightWidth - 24),
+                rightX + 12, panelY + panelHeight - 64, messageColor);
 
         super.render(context, mouseX, mouseY, delta);
     }
 
     @Override
-    public boolean shouldPause() {
-        return false;
-    }
+    public boolean shouldPause() { return false; }
 }
