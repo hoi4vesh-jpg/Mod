@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0-alpha.19 — 2026-12-03
+- Prioritize crafting the selected output from available inventory before planning missing intermediate items. Replan against actual inventory after every completed batch or container sweep.
+- Collect up to the full outstanding requirement, not 95%; traverse nearby containers until the demand is satisfied or the list is exhausted.
+- Prefer the server recipe book even for small requested remainders: use the normal single-fill action when a maximum fill could overcraft.
+- Resolve an unambiguous synced recipe with matching input and output type/count even when the server changes output NBT; verify the live result before collecting it. Otherwise retain the local saved-grid fallback.
+- Pace local placement conservatively and wait for corrections; on persistent desync, return cursor, clear the grid safely and retry up to twice. Record the differing slot and quantities.
+- No changes to saved recipe files or the Minecraft/Fabric version. Multiplayer validation required.
+
 ## 0.1.0-alpha.18 — 2026-12-03
 - Restore Minecraft-aware JUnit via matching Fabric Loader JUnit; adjust headless client environment.
 - Allocate each local grid cell from physically compatible stacks only; reduce batch size if needed and stop safely on impossible allocation.

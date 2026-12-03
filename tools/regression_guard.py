@@ -45,7 +45,7 @@ checks = {
         and "CA-SERVER-RETRY" in automation
     ),
     "native recipe-book placement uses the server clickRecipe action": (
-        "clickRecipe(handler.syncId, pendingRecipeBookRecipe, true)" in automation
+        "clickRecipe(handler.syncId, pendingRecipeBookRecipe, fillAll)" in automation
         and "WAIT_RECIPE_BOOK_FILL" in automation
     ),
     "recipe identifiers are captured, stored and recoverable for old entries": (
@@ -88,7 +88,7 @@ checks = {
     "cursor recovery does not interrupt a queued placement": (
         "if (actions.isEmpty() && client.player.currentScreenHandler != null" in automation
     ),
-    "task performs 95 percent preload before first craft": (
+    "task performs 100 percent preload before first craft": (
         "setMissing(missingForCurrentStep(client.player));" in automation
         and "if (!allResourcesFound())" in automation
         and "beginChestSearch(client);" in automation
@@ -103,15 +103,15 @@ checks = {
         and "setMissing(missingForCurrentStep(client.player));" in automation
     ),
     "one craft being possible does not interrupt an active container pass": (
-        "A container pass may end early ONLY when the 95% preload target is" in automation
+        "A container pass may end early ONLY when the 100% preload target is" in automation
         and "if (containerPassInProgress) return;" in automation
         and "if (containerPassCompleted && canCraftOneCurrentStep(client.player))" in automation
     ),
-    "crafting starts only after 95 percent target or the full nearby-container list is checked": (
+    "crafting starts only after 100 percent target or the full nearby-container list is checked": (
         "containerPassCompleted = true;" in automation
         and "if (containerPassCompleted && canCraftOneCurrentStep(client.player))" in automation
         and "Первый полный обход завершён (" in automation
-        and "Цель 95% достигнута после проверки" in automation
+        and "Цель 100% достигнута после проверки" in automation
     ),
     "a new area or changed inventory starts another full scan before crafting": (
         automation.index("if (inventoryChanged || movedToAnotherArea)") <
@@ -126,7 +126,7 @@ checks = {
     ),
     "after collecting intermediate products the dependency plan is rebuilt from live inventory": (
         "rebuildPlanFromInventory(client)" in automation
-        and "CraftPlanner.create(" in automation
+        and "CraftPlanner.createInventoryFirst(" in automation
         and "Первый полный обход завершён (" in automation
         and "Первый обход завершён. Пока недостаточно ингредиентов" in automation
     ),
@@ -178,9 +178,9 @@ checks = {
         and 'return first.getItem() == second.getItem()' in store
         and 'return stack.getItem().toString() + "|" + normaliseDisplayName(stack)' in store
     ),
-    "container pass stops early only at 95 percent or after every candidate has been checked": (
+    "container pass stops early only at 100 percent or after every candidate has been checked": (
         "if (allResourcesFound())" in automation
-        and "containerPassReached95 = true;" in automation
+        and "containerPassReachedTarget = true;" in automation
         and "while (chestIndex < chestCandidates.size())" in automation
         and "finishChestSearch(client);" in automation
     ),
@@ -196,8 +196,8 @@ checks = {
                          automation.index("private void tickWaitingForResources"))
         and "Сначала выполню полный обход, затем крафт" in automation
     ),
-    "resource preload targets 95 percent of the remaining current step": (
-        "RESOURCE_PRELOAD_RATIO = 0.95" in automation
+    "resource preload targets 100 percent of the remaining current step": (
+        "RESOURCE_PRELOAD_RATIO = 1.0" in automation
         and "remainingInStep * RESOURCE_PRELOAD_RATIO" in automation
     ),
     "the resource pass combines intermediate outputs and current-step ingredients": (
@@ -346,14 +346,14 @@ checks = {
         and "Pick up each source stack once, distribute all planned portions" in automation
         and "fastLocalGridFillActions = !currentBatchUsesRecipeBook;" in automation
         and "fastLocalGridFillActions" in automation
-        and "? Math.min(4, store.getClickBurstSize())" in automation
+        and "? 1" in automation
     ),
     "custom saved-recipe grid fill respects configured delay": (
-        "if (fastLocalGridFillActions) {\n                actionCooldownTicks = Math.max(1, currentActionDelayTicks());" in automation
+        "if (fastLocalGridFillActions) {\n                actionCooldownTicks = Math.max(MANUAL_SETTLE_TICKS, currentActionDelayTicks());" in automation
         and "if (fastLocalGridFillActions) {\n            actionCooldownTicks = 0;" in automation
     ),
-    "local fill uses at most four configured clicks per tick and groups a shared source stack": (
-        "fastLocalGridFillActions\n                    ? Math.min(4, store.getClickBurstSize())" in automation
+    "local fill uses at most one paced click per tick and groups a shared source stack": (
+        "fastLocalGridFillActions\n                    ? 1" in automation
         and "for (Portion portion : portions)" in automation
         and "if (totalToMove < remainingInSource)" in automation
     ),
@@ -434,7 +434,7 @@ checks["local recipe grid uses two clicks when a whole or half stack fits one ce
 )
 
 def pass_ends(remaining_target: int, unvisited_containers: int) -> bool:
-    """A scan ends only at the 95% target or after the last candidate."""
+    """A scan ends only at the 100% target or after the last candidate."""
     return remaining_target <= 0 or unvisited_containers <= 0
 
 def craft_may_start(pass_completed: bool, can_make_one_craft: bool) -> bool:
@@ -444,11 +444,11 @@ checks["partial ingredients do not start craft before the first full pass ends"]
     not pass_ends(30, 4)
     and not craft_may_start(False, True)
 )
-checks["when the 95 percent target is not met, the last container completes the pass before craft"] = (
+checks["when the 100 percent target is not met, the last container completes the pass before craft"] = (
     pass_ends(30, 0)
     and craft_may_start(True, True)
 )
-checks["when the 95 percent target is reached early, the pass may end before remaining containers"] = (
+checks["when the 100 percent target is reached early, the pass may end before remaining containers"] = (
     pass_ends(0, 4)
     and craft_may_start(True, True)
 )
@@ -458,11 +458,11 @@ checks["after a complete pass, insufficient inventory does not start an impossib
 )
 
 def preload_target(per_craft: int, remaining_crafts: int) -> int:
-    return math.ceil(per_craft * remaining_crafts * 0.95)
+    return math.ceil(per_craft * remaining_crafts * 1.0)
 
-checks["95 percent preloading is calculated across the full remaining step"] = (
-    preload_target(9, 100) == 855
-    and preload_target(3, 10) == 29
+checks["100 percent preloading is calculated across the full remaining step"] = (
+    preload_target(9, 100) == 900
+    and preload_target(3, 10) == 30
     and preload_target(1, 1) == 1
 )
 
@@ -550,6 +550,24 @@ checks.update({
         "inventoryCountBefore = countInPlayerInventory(handler, recipe.output(), client.player);\n            click(client, handler, currentResultSlot, 0, SlotActionType.PICKUP);" not in automation
     ),
     "registry tests load matching Fabric JUnit": "fabric-loader-junit:0.14.21" in build,
+})
+checks.update({
+    "target is crafted from existing intermediates before recursive planning": (
+        "CraftPlanner.createInventoryFirst(" in automation
+        and "if (direct > 0) return new Plan" in planner
+        and "if (!rebuildPlanFromInventory(client)) return;" in automation
+    ),
+    "native recipe book handles small remainders without shift overfill": (
+        "boolean fillAll = availableCapacity <= remainingInStep;" in automation
+        and "clickRecipe(handler.syncId, pendingRecipeBookRecipe, fillAll)" in automation
+        and "actual > remainingInStep" in automation
+    ),
+    "persistent manual desync triggers bounded recovery, not an immediate abort": (
+        "++manualMismatchTicks >= MANUAL_SETTLE_TICKS" in automation
+        and "++manualRecoveryAttempts > MAX_MANUAL_RECOVERIES" in automation
+        and "stage = Stage.RECOVER_MANUAL_GRID" in automation
+        and "tickManualRecovery(client)" in automation
+    ),
 })
 failed = [name for name, ok in checks.items() if not ok]
 for name, ok in checks.items():

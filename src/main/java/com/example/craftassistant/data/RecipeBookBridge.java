@@ -74,7 +74,16 @@ public final class RecipeBookBridge {
                 return Optional.of(candidate);
             }
         }
-        return Optional.empty();
+        // Some servers synchronize a normal recipe shape with a plain item
+        // output and then decorate its NBT server-side. Only try a unique
+        // matching shape and output item/count; never collect an unverified result.
+        List<CraftingRecipe> possible = matches.stream().filter(candidate -> {
+            ItemStack out = candidate.getOutput(client.world.getRegistryManager());
+            return out.getItem() == definition.output().getItem()
+                    && out.getCount() == definition.output().getCount()
+                    && definition.ingredients().stream().allMatch(i -> i.stack().getCount() == 1);
+        }).toList();
+        return possible.size() == 1 ? Optional.of(possible.get(0)) : Optional.empty();
     }
 
     public static boolean gridMatchesInputs(Recipe<?> recipe,

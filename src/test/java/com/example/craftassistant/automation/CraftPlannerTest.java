@@ -52,6 +52,42 @@ class CraftPlannerTest {
         assertEquals(1, plan.missingResources().get(0).count());
     }
 
+    @Test void furnaceTierTwoUsesExistingNinetyFurnacesBeforePlanningMore() throws Exception {
+        var tierOne = recipe(new ItemStack(Items.FURNACE), new ItemStack(Items.COBBLESTONE, 8));
+        var higher = new ItemStack(Items.FURNACE);
+        higher.setCustomName(net.minecraft.text.Text.literal("Печь II"));
+        ItemStack[] inputs = new ItemStack[9];
+        java.util.Arrays.setAll(inputs, i -> new ItemStack(Items.FURNACE));
+        var target = recipe(higher, inputs);
+        var inventory = Map.of(RecipeStore.matchKey(tierOne.output()), 90L);
+        var plan = CraftPlanner.createInventoryFirst(List.of(tierOne, target), inventory, target, 100);
+        assertEquals(1, plan.steps().size());
+        assertSame(target, plan.steps().get(0).recipe());
+        assertEquals(10, plan.steps().get(0).crafts());
+        assertTrue(plan.missingResources().isEmpty());
+        var next = CraftPlanner.createInventoryFirst(List.of(tierOne, target),
+                Map.of(RecipeStore.matchKey(target.output()), 10L), target, 100);
+        assertSame(tierOne, next.steps().get(0).recipe());
+        assertEquals(810, next.steps().get(0).crafts());
+    }
+
+    @Test void inventoryFirstDoesNotExceedTargetRemainder() throws Exception {
+        var target = recipe(new ItemStack(Items.STICK, 4), new ItemStack(Items.OAK_PLANKS));
+        var plan = CraftPlanner.createInventoryFirst(List.of(target),
+                Map.of(RecipeStore.matchKey(target.output()), 7L,
+                       RecipeStore.matchKey(new ItemStack(Items.OAK_PLANKS)), 64L), target, 10);
+        assertEquals(1, plan.steps().get(0).crafts());
+    }
+
+    @Test void inventoryFirstFallsBackToDependenciesWhenNoFullGridPossible() throws Exception {
+        var intermediate = recipe(new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.OAK_LOG));
+        var target = recipe(new ItemStack(Items.STICK), new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.OAK_PLANKS));
+        var plan = CraftPlanner.createInventoryFirst(List.of(intermediate, target),
+                Map.of(RecipeStore.matchKey(intermediate.output()), 1L), target, 10);
+        assertSame(intermediate, plan.steps().get(0).recipe());
+        assertEquals(19, plan.steps().get(0).crafts());
+    }
+
     @Test void rejectsCyclicRecipes() {
         var a = recipe(new ItemStack(Items.STICK), new ItemStack(Items.OAK_PLANKS));
         var b = recipe(new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.STICK));

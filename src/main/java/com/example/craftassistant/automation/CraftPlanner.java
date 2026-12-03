@@ -40,6 +40,28 @@ public final class CraftPlanner {
         return new Plan(compactAdjacentSteps(planner.steps), planner.scheduledCrafts, missingItems);
     }
 
+    /** Prefer any immediately craftable selected output to making its missing
+     * intermediates. Replan from live stock when the returned tranche ends.
+     */
+    public static Plan createInventoryFirst(List<RecipeDefinition> recipes, Map<String, Long> inventory,
+                                            RecipeDefinition selected, long targetAmount) throws PlanningException {
+        if (selected == null || selected.output().isEmpty() || targetAmount < 1)
+            return create(recipes, inventory, selected, targetAmount);
+        long deficit = targetAmount - inventory.getOrDefault(RecipeStore.matchKey(selected.output()), 0L);
+        if (deficit <= 0) return new Plan(List.of(), 0, List.of());
+        long requiredCrafts = (deficit + selected.output().getCount() - 1) / selected.output().getCount();
+        Map<String, Long> perCraft = new LinkedHashMap<>();
+        for (RecipeDefinition.Ingredient ingredient : selected.ingredients()) {
+            perCraft.merge(RecipeStore.matchKey(ingredient.stack()), (long) ingredient.stack().getCount(), Long::sum);
+        }
+        long direct = perCraft.isEmpty() ? 0 : requiredCrafts;
+        for (var entry : perCraft.entrySet()) {
+            direct = Math.min(direct, inventory.getOrDefault(entry.getKey(), 0L) / Math.max(1, entry.getValue()));
+        }
+        if (direct > 0) return new Plan(List.of(new PlanStep(selected, direct)), direct, List.of());
+        return create(recipes, inventory, selected, targetAmount);
+    }
+
     /**
      * Repeated ingredients are recursively expanded one at a time. When the
      * same recipe is emitted by consecutive ensure() calls, merge those steps
