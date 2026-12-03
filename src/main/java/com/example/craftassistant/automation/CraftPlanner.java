@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+/** Builds a dependency-ordered plan and reports missing base materials without cancelling it. */
 public final class CraftPlanner {
     public static final long MAX_TOTAL_CRAFTS = 10_000_000L;
 
@@ -39,7 +40,7 @@ public final class CraftPlanner {
     }
 
     private void ensure(ItemStack item, long wanted) throws PlanningException {
-        String key = RecipeStore.fingerprint(item);
+        String key = RecipeStore.matchKey(item);
         long stock = available.getOrDefault(key, 0L);
         long fromStock = Math.min(stock, wanted);
         available.put(key, stock - fromStock);
@@ -48,14 +49,12 @@ public final class CraftPlanner {
 
         RecipeDefinition recipe = null;
         for (RecipeDefinition candidate : recipes) {
-            if (RecipeStore.fingerprint(candidate.output()).equals(key)) {
+            if (RecipeStore.matches(candidate.output(), item)) {
                 recipe = candidate;
                 break;
             }
         }
 
-        // If a recipe has not been recorded, treat the missing item as a base resource.
-        // The automation will look for it in nearby storage containers.
         if (recipe == null) {
             missing.compute(key, (ignored, current) -> {
                 if (current == null) return new MissingAccumulator(item.copy(), deficit);
@@ -83,7 +82,8 @@ public final class CraftPlanner {
 
         recursion.remove(key);
         steps.add(new PlanStep(recipe, crafts));
-        available.put(key, crafts * outputPerCraft - deficit);
+        long surplus = crafts * outputPerCraft - deficit;
+        available.put(key, available.getOrDefault(key, 0L) + surplus);
     }
 
     public record Plan(List<PlanStep> steps, long scheduledCrafts, List<MissingResource> missingResources) {

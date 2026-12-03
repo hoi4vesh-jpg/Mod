@@ -4,7 +4,7 @@ plugins {
 }
 
 group = 'com.legend'
-version = '0.1.0-alpha.5'
+version = '0.1.0-alpha.6'
 base { archivesName = 'craft-assistant-mc1.20' }
 
 repositories {

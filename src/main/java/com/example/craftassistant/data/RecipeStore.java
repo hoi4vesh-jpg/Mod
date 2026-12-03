@@ -29,7 +29,7 @@ public final class RecipeStore {
         if (!Files.exists(file)) return;
         try {
             JsonObject root = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
-            chestSearchRadius = Math.max(1, Math.min(6, intOr(root, "chestSearchRadius", 4)));
+            chestSearchRadius = Math.max(1, Math.min(5, intOr(root, "chestSearchRadius", 4)));
             JsonArray array = root.getAsJsonArray("recipes");
             if (array == null) return;
             for (JsonElement element : array) {
@@ -53,7 +53,7 @@ public final class RecipeStore {
                                 intOr(object, "level", 0), output, ingredients));
                     }
                 } catch (Exception ignored) {
-                    // Ignore a damaged recipe without losing the rest of the library.
+                    // Ignore a damaged entry without losing the remaining recipes.
                 }
             }
         } catch (Exception exception) {
@@ -65,7 +65,7 @@ public final class RecipeStore {
         try {
             Files.createDirectories(file.getParent());
             JsonObject root = new JsonObject();
-            root.addProperty("format", 2);
+            root.addProperty("format", 3);
             root.addProperty("chestSearchRadius", chestSearchRadius);
             JsonArray array = new JsonArray();
             for (RecipeDefinition recipe : recipes) {
@@ -87,14 +87,14 @@ public final class RecipeStore {
             root.add("recipes", array);
             Files.writeString(file, GSON.toJson(root));
         } catch (IOException exception) {
-            System.err.println("[Craft Assistant] Could not save recipe file: " + exception.getMessage());
+            System.err.println("[Craft Assistant] Could not save recipes: " + exception.getMessage());
         }
     }
 
     public int getChestSearchRadius() { return chestSearchRadius; }
 
     public void setChestSearchRadius(int radius) {
-        chestSearchRadius = Math.max(1, Math.min(6, radius));
+        chestSearchRadius = Math.max(1, Math.min(5, radius));
         save();
     }
 
@@ -127,11 +127,23 @@ public final class RecipeStore {
     public int size() { return recipes.size(); }
 
     public RecipeDefinition findByOutput(ItemStack output) {
-        String wanted = fingerprint(output);
         for (RecipeDefinition recipe : recipes) {
-            if (fingerprint(recipe.output()).equals(wanted)) return recipe;
+            if (matches(recipe.output(), output)) return recipe;
         }
         return null;
+    }
+
+    /** Item id + displayed name lets chest lookup tolerate harmless variable NBT. */
+    public static String matchKey(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return "empty";
+        return stack.getItem().toString() + "|" + stack.getName().getString();
+    }
+
+    public static boolean matches(ItemStack first, ItemStack second) {
+        if (first == null || second == null || first.isEmpty() || second.isEmpty()) return false;
+        if (ItemStack.canCombine(first, second)) return true;
+        return first.getItem() == second.getItem()
+                && first.getName().getString().equals(second.getName().getString());
     }
 
     public static String fingerprint(ItemStack stack) {

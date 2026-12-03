@@ -13,10 +13,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/**
- * Compact, responsive recipe library. Coordinates are computed from the actual
- * scaled Minecraft window size, all dynamic text is clipped to its panel.
- */
 public final class CraftAssistantScreen extends Screen {
     private static final int MAX_WIDTH = 760;
     private static final int MAX_HEIGHT = 440;
@@ -67,9 +63,8 @@ public final class CraftAssistantScreen extends Screen {
         addDrawableChild(searchField);
 
         int fieldRight = rightX + rightWidth - 12;
-        int labelWidth = Math.max(96, rightWidth - 24);
         labelField = new TextFieldWidget(textRenderer, rightX + 12, panelY + 119,
-                labelWidth, 20, Text.literal("Название"));
+                Math.max(96, rightWidth - 24), 20, Text.literal("Название"));
         labelField.setMaxLength(64);
         addDrawableChild(labelField);
 
@@ -97,9 +92,9 @@ public final class CraftAssistantScreen extends Screen {
         int radiusWidth = Math.min(84, Math.max(65, rightWidth / 5));
         radiusField = new TextFieldWidget(textRenderer, fieldRight - radiusWidth, panelY + 226,
                 radiusWidth, 20, Text.literal("Радиус"));
-        radiusField.setMaxLength(2);
+        radiusField.setMaxLength(1);
         radiusField.setText(Integer.toString(CraftAssistantClient.STORE.getChestSearchRadius()));
-        radiusField.setTextPredicate(value -> value.isEmpty() || value.matches("\\d{0,2}"));
+        radiusField.setTextPredicate(value -> value.isEmpty() || value.matches("\\d"));
         addDrawableChild(radiusField);
 
         int footerY = panelY + panelHeight - 65;
@@ -114,15 +109,15 @@ public final class CraftAssistantScreen extends Screen {
 
         int halfWidth = Math.max(76, (rightWidth - 34) / 2);
         saveButton = addDrawableChild(ButtonWidget.builder(Text.literal("Сохранить"), button -> saveSettings())
-                .dimensions(rightX + 12, panelY + 269, halfWidth, 22).build());
+                .dimensions(rightX + 12, panelY + 282, halfWidth, 22).build());
         deleteButton = addDrawableChild(ButtonWidget.builder(Text.literal("Удалить"), button -> deleteSelected())
-                .dimensions(rightX + 22 + halfWidth, panelY + 269, halfWidth, 22).build());
+                .dimensions(rightX + 22 + halfWidth, panelY + 282, halfWidth, 22).build());
 
         startButton = addDrawableChild(ButtonWidget.builder(Text.literal("▶  НАЧАТЬ"), button -> start())
-                .dimensions(rightX + 12, panelY + 306, halfWidth, 25).build());
+                .dimensions(rightX + 12, panelY + 317, halfWidth, 25).build());
         stopButton = addDrawableChild(ButtonWidget.builder(Text.literal("■  СТОП"), button ->
                         CraftAssistantClient.AUTOMATION.stop(client))
-                .dimensions(rightX + 22 + halfWidth, panelY + 306, halfWidth, 25).build());
+                .dimensions(rightX + 22 + halfWidth, panelY + 317, halfWidth, 25).build());
 
         rebuildFilter();
         loadSelectedFields();
@@ -294,7 +289,6 @@ public final class CraftAssistantScreen extends Screen {
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         renderBackground(context);
-
         int right = panelX + panelWidth;
         int bottom = panelY + panelHeight;
         context.fill(panelX - 2, panelY - 2, right + 2, bottom + 2, 0xFF080D14);
@@ -377,8 +371,8 @@ public final class CraftAssistantScreen extends Screen {
         context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(help2, rightWidth - 24),
                 rightX + 12, panelY + 265, 0xFF9BAEC3);
 
-        String status = "СТАТУС: " + CraftAssistantClient.AUTOMATION.status();
-        context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(status, rightWidth - 24),
+        String statusText = "СТАТУС: " + CraftAssistantClient.AUTOMATION.status();
+        context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(statusText, rightWidth - 24),
                 rightX + 12, panelY + panelHeight - 51, 0xFF79D7A5);
         context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(message, rightWidth - 24),
                 rightX + 12, panelY + panelHeight - 34, messageColor);
