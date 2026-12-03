@@ -116,10 +116,47 @@ checks = {
         and "CraftPlanner.create(" in automation
         and "Нашёл готовые промежуточные предметы" in automation
     ),
+    "initial intermediate and raw-material requirements are collected in one combined pass": (
+        "mergeMissingResources(intermediate, missingForCurrentStep(client.player))" in automation
+        and "mergeMissingResources(intermediates, missingForCurrentStep(client.player))" in automation
+    ),
+    "completed intermediate producers are not searched again after the plan advances": (
+        "for (int i = stepIndex; i < plan.size() - 1; i++)" in automation
+        and "i == stepIndex ? remainingInStep : producer.crafts()" in automation
+    ),
+    "post-craft scan can resume intermediate search for later container areas": (
+        "collectingIntermediateOutputs = !intermediates.isEmpty();" in automation
+        and "scheduleResourceRescan(client)" in automation
+        and "hasCompletedBatchInTask = true;" in automation
+    ),
+    "a fully collected intermediate preload rebuilds the plan before opening the table": (
+        "if (collectingIntermediateOutputs) {\n                if (!rebuildPlanFromInventory(client)) return;" in automation
+        and "Цель сбора достигнута. План пересчитан по найденным предметам" in automation
+    ),
     "repeated intermediate producer steps are aggregated before container collection": (
         "plannedOutputs.merge(key, producer.crafts() * produced.getCount(), Long::sum)" in automation
         and "firstProducerStep.merge(key, i, Math::min)" in automation
         and "Calculate downstream demand once per output key" in automation
+    ),
+    "saved local recipe grid verifies all nine positions, item identity and per-cell counts": (
+        "SavedRecipeGrid.inspect(handler, recipe, currentGridStart)" in automation
+        and "public static Inspection inspect(" in read("src/main/java/com/example/craftassistant/data/SavedRecipeGrid.java")
+        and "handler.getSlot(gridStart + position)" in read("src/main/java/com/example/craftassistant/data/SavedRecipeGrid.java")
+        and "actual.getCount() < wanted.getCount()" in read("src/main/java/com/example/craftassistant/data/SavedRecipeGrid.java")
+    ),
+    "manual server recipes verify the local grid before waiting for a result": (
+        "WAIT_GRID_CONFIRM" in automation
+        and "stage = Stage.WAIT_GRID_CONFIRM;" in automation
+        and "waitForSavedGridConfirmation(client, handler)" in automation
+    ),
+    "local grid mismatch and server no-output cases have distinct diagnostics": (
+        "CA-LOCAL-GRID-MISMATCH" in automation
+        and "CA-SERVER-NO-OUTPUT-FOR-SAVED-GRID" in automation
+        and "actualResult=" in automation
+    ),
+    "server recipes are captured into a client local recipe book even without vanilla recipe IDs": (
+        "Серверный рецепт сохранён в локальную книгу" in client
+        and "recipeId.isBlank()" in client
     ),
     "server item matching normalises harmless display-name case/spacing without merging different names": (
         "normaliseDisplayName" in store
@@ -131,10 +168,21 @@ checks = {
         "RESOURCE_PRELOAD_RATIO = 0.95" in automation
         and "remainingInStep * RESOURCE_PRELOAD_RATIO" in automation
     ),
-    "container sweeps do not stop after one craft and stop early only at the 95 percent target": (
-        "Do not stop merely because one craft is possible" in automation
-        and "if (allResourcesFound())" in automation
-        and "if (canCraftOneCurrentStep(client.player) || allResourcesFound())" not in automation
+    "the first resource pass includes intermediate products and first-step ingredients, then crafts or pauses": (
+        "same first pass, also preload ingredients for the" in automation
+        and "mergeMissingResources(intermediate, missingForCurrentStep(client.player))" in automation
+        and "Первый обход завершён. Начинаю доступный этап из найденных ресурсов." in automation
+        and "Первый обход завершён. Пока недостаточно ингредиентов" in automation
+    ),
+    "repeated nearby scans are allowed only after at least one successful crafting batch": (
+        "hasCompletedBatchInTask" in automation
+        and "if (hasCompletedBatchInTask" in automation
+        and "store.getMaxContainerSweeps()" in automation
+        and "hasCompletedBatchInTask = true;" in automation
+    ),
+    "intermediate output search only considers remaining current/future producer steps": (
+        "for (int i = stepIndex; i < plan.size() - 1; i++)" in automation
+        and "i == stepIndex ? remainingInStep : producer.crafts()" in automation
     ),
     "container sweeps repeat for a configurable count before pausing without cancelling": (
         "chestSweepsWithoutProgress < store.getMaxContainerSweeps()" in automation
@@ -172,6 +220,12 @@ checks = {
     "numeric keypad 1 is the default global stop hotkey": (
         "GLFW.GLFW_KEY_KP_1" in client
         and "key == GLFW.GLFW_KEY_KP_1" in client
+    ),
+    "quick recipe book shows the saved server recipe as a 3x3 grid preview": (
+        "МОИ СЕРВЕРНЫЕ РЕЦЕПТЫ" in screen
+        and "СОХРАНЁННАЯ СХЕМА 3×3" in screen
+        and "SavedRecipeGrid.expectedAt(recipe, pos)" in screen
+        and "Заполнить сетку" in screen
     ),
     "recipe library, auto craft and quick craft are separate selectable tabs": (
         "switchQuickPage" in screen
@@ -231,6 +285,39 @@ checks["transfer model handles full, half and uneven counts"] = (
     and planned_clicks(64, 20) == 22
     and planned_clicks(9, 5) == 2
     and planned_clicks(9, 4) == 6
+)
+
+def saved_grid_matches(expected, actual) -> bool:
+    if len(expected) != 9 or len(actual) != 9:
+        return False
+    for position in range(9):
+        wanted = expected[position]
+        found = actual[position]
+        if wanted is None:
+            if found is not None:
+                return False
+        elif found is None or found[0] != wanted[0] or found[1] < wanted[1]:
+            return False
+    return True
+
+furnace_pattern = [("furnace", 1)] * 9
+empty_middle = list(furnace_pattern)
+empty_middle[4] = None
+actual_furnaces = [("furnace", 4)] * 9
+wrong_middle = list(actual_furnaces)
+wrong_middle[4] = ("stone", 4)
+extra_empty_cell = list(actual_furnaces)
+extra_empty_cell[4] = ("stone", 1)
+
+checks["local server recipe grid accepts the exact 3x3 pattern with larger ingredient stacks"] = (
+    saved_grid_matches(furnace_pattern, actual_furnaces)
+)
+checks["local server recipe grid rejects a wrong item and an unexpected occupied cell"] = (
+    not saved_grid_matches(furnace_pattern, wrong_middle)
+    and not saved_grid_matches(empty_middle, extra_empty_cell)
+)
+checks["local server recipe grid rejects missing per-cell quantities"] = (
+    not saved_grid_matches(furnace_pattern, [("furnace", 0)] * 9)
 )
 
 def preload_target(per_craft: int, remaining_crafts: int) -> int:

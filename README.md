@@ -1,6 +1,19 @@
-# Craft Assistant 0.1.0-alpha.13 — Minecraft Java 1.20.0
+# Craft Assistant 0.1.0-alpha.14 — Minecraft Java 1.20.0
 
 Client-side Fabric mod for Minecraft Java 1.20.0. It records server-visible 3×3 crafting recipes and automates crafting through ordinary client/server inventory interactions. The server does not need the mod.
+
+## Alpha.14 changes
+
+- First-pass resource collection now searches for ready-made intermediate products and ingredients for the earliest remaining recipe step in the same container sweep. The first pass no longer reopens the same containers merely to approach 95 percent.
+- After that first pass, the dependency plan is rebuilt from the actual inventory. If at least one full craft is possible, it starts immediately. If no single craft is possible, the task pauses with collected items retained until the player reaches a new container area or inventory resources change.
+- Additional container sweeps are retained for post-batch replenishment only. They are controlled by the existing **Обходы** setting and begin after at least one successful crafting batch.
+- Intermediate-item lookup now considers only the current and future plan steps, and uses the remaining craft count for the active step. Already completed intermediate producers are not searched again.
+- Added SavedRecipeGrid, an independent 3×3 server-recipe matcher that does not require the recipe to exist in Minecraft's vanilla RecipeManager. It verifies each saved grid position, item identity/name, per-cell count and empty cells.
+- Custom recipe placement now enters a dedicated grid-confirmation stage after inventory clicks. The mod checks the actual crafting table against the locally recorded pattern before it waits for the server output.
+- Added separate error codes for grid mismatch, wrong output and a matching grid that receives no server result. Diagnostics now include the actual output slot and all nine live grid cells.
+- The client UI's **КНИГА РЕЦЕПТОВ** tab now displays saved server recipes on the left and a 3×3 pattern plus output preview on the right. `Заполнить сетку` places the selected saved pattern into the normal crafting table.
+- Recipe recording now explains that the recipe is stored in the local server-recipe book; a vanilla recipe-book ID is optional rather than required.
+- The client remains server-authoritative: local patterns can fill and validate the grid, but only the server can accept the recipe and produce its output.
 
 ## Alpha.13 changes
 
@@ -38,6 +51,24 @@ For a target such as **Печь II**, the planner may initially need to craft or
 5. Repeat while more useful intermediate products are being found. When no more are available, collect the ingredients for the first remaining crafting step.
 
 This means ordinary furnaces already stored in chests can be used directly for Furnace II instead of being ignored while the mod searches for cobblestone to make replacements.
+
+## First-pass collection and post-batch scans
+
+The first full container sweep is not a request to collect 95 percent at any cost. It is a single pass that searches for both ready-made intermediate products and the ingredients needed for the earliest remaining crafting step. At the end of that pass:
+
+- If at least one full recipe craft is possible, the mod starts it immediately.
+- If no complete craft is possible, the task pauses with everything collected still in inventory. It waits for the player to move to another container area or for inventory resources to change.
+- After a successful batch, the mod waits one second and performs a replenishment sweep. The **Обходы** setting controls additional no-progress searches in these post-batch cycles.
+
+This prevents the initial run from repeatedly opening the same chests while waiting for the 95 percent preload target.
+
+## Local server-recipe grid
+
+The **КНИГА РЕЦЕПТОВ** page stores the 3×3 pattern observed when a recipe is recorded with R. The pattern includes each cell position, its item identity/display name and the observed per-cell amount. The page shows a 3×3 preview and the output item.
+
+A saved recipe can be placed even when the server does not publish a vanilla recipe-book ID. The mod fills the ordinary crafting-table slots using normal client inventory interactions, then verifies that all nine live cells match the saved pattern. Only after that verification does it wait for the server to display the output item.
+
+This is a client-side recipe book and grid matcher; it does not register new recipes on the server. The server remains authoritative and must accept the same ingredient arrangement.
 
 ## Container collection behavior
 

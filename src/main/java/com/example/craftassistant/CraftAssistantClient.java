@@ -146,10 +146,10 @@ public final class CraftAssistantClient implements ClientModInitializer {
         String recipeId = RecipeBookBridge.findRecipeId(client, handler, output);
         STORE.add(new RecipeDefinition(label, "default", 0, output.copy(), ingredients, recipeId));
         client.player.sendMessage(Text.literal(
-                "[Craft Assistant] Рецепт сохранён: " + label
-                        + (recipeId.isBlank()
-                        ? ". ID книги рецептов не найден — для него останется ручной режим."
-                        : ". Рецепт книги: " + recipeId + ". Быстрое заполнение доступно.")
-                        + " В библиотеке: " + STORE.size()), false);
+                "[Craft Assistant] Серверный рецепт сохранён в локальную книгу: " + label
+                        + ". Записана схема 3×3; ID ванильной книги "
+                        + (recipeId.isBlank() ? "не требуется." : "найден: " + recipeId + ".")
+                        + " Мод сможет сверять сетку и ждать подтверждение сервера. "
+                        + "В библиотеке: " + STORE.size()), false);
     }
 }

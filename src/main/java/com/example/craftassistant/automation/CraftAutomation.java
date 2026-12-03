@@ -3,6 +3,7 @@ package com.example.craftassistant.automation;
 import com.example.craftassistant.data.RecipeDefinition;
 import com.example.craftassistant.data.RecipeStore;
 import com.example.craftassistant.data.RecipeBookBridge;
+import com.example.craftassistant.data.SavedRecipeGrid;
 import net.minecraft.block.BarrelBlock;
 import net.minecraft.block.ChestBlock;
 import net.minecraft.block.CraftingTableBlock;
@@ -48,7 +49,7 @@ import java.time.LocalDateTime;
  */
 public final class CraftAutomation {
     private enum Stage {
-        IDLE, WAITING_FOR_TABLE, PLACE_INPUTS, WAIT_RECIPE_BOOK_FILL, WAIT_RECIPE_BOOK_CLEAR, WAIT_RESULT, WAIT_BATCH_DONE,
+        IDLE, WAITING_FOR_TABLE, PLACE_INPUTS, WAIT_RECIPE_BOOK_FILL, WAIT_RECIPE_BOOK_CLEAR, WAIT_GRID_CONFIRM, WAIT_RESULT, WAIT_BATCH_DONE,
         WAIT_FALLBACK_OUTPUT, WAIT_FALLBACK_STORE, CLEANUP,
         SCAN_CHESTS, WAIT_CHEST_OPEN, LOOT_CHEST, WAIT_CHEST_TRANSFER,
         CLOSE_CHEST, WAIT_CHEST_CLOSE, WAITING_FOR_RESOURCES, WAITING_FOR_RESCAN, WAITING_FOR_OUTPUT_SPACE
@@ -58,6 +59,7 @@ public final class CraftAutomation {
     private static final int SERVER_RESPONSE_TIMEOUT_TICKS = 200;
     private static final int RECIPE_BOOK_FILL_TIMEOUT_TICKS = 100;
     private static final int RECIPE_BOOK_RESULT_TIMEOUT_TICKS = 200;
+    private static final int SAVED_GRID_CONFIRM_TIMEOUT_TICKS = 80;
     private static final int CONTAINER_RESPONSE_TIMEOUT_TICKS = 200;
     private static final int MAX_RESULT_WAIT_RETRIES = 3;
     private static final int POST_CRAFT_RESCAN_DELAY_TICKS = 20;
@@ -109,6 +111,7 @@ public final class CraftAutomation {
     private boolean active;
     private boolean cleanupQueued;
     private boolean placeOnly;
+    private boolean hasCompletedBatchInTask;
 
     public CraftAutomation(RecipeStore store) { this.store = store; }
 
@@ -130,6 +133,7 @@ public final class CraftAutomation {
         actionCooldownTicks = 0;
         chestSweepsWithoutProgress = 0;
         chestSweepMovedTotal = 0;
+        hasCompletedBatchInTask = false;
         lastObservedResourceInventoryCount = 0;
 
         try {
@@ -157,7 +161,9 @@ public final class CraftAutomation {
                     missingIntermediateOutputs(client.player);
             collectingIntermediateOutputs = !intermediates.isEmpty();
             if (collectingIntermediateOutputs) {
-                setMissing(intermediates);
+                // In the same first pass, also preload ingredients for the
+                // earliest remaining recipe step. This avoids scanning the
+                // same chest list twice before the first possible craft.
                 beginChestSearch(client);
             } else {
                 setMissing(missingForCurrentStep(client.player));
@@ -219,7 +225,7 @@ public final class CraftAutomation {
                 Math.min(1_000_000, recipe.output().getCount() * MAX_BATCH_CRAFTS));
         if (client.player != null) {
             notify(client.player, "Быстрый крафт: " + recipe.label()
-                    + ". Запрашиваю максимальное заполнение через книгу рецептов (N).");
+                    + ". Использую сохранённую серверную схему 3×3 (N).");
         }
         arm(client, recipe, maximumOutput);
     }
@@ -378,6 +384,7 @@ public final class CraftAutomation {
             case PLACE_INPUTS -> prepareBatch(client, handler);
             case WAIT_RECIPE_BOOK_FILL -> waitForRecipeBookFill(client, handler);
             case WAIT_RECIPE_BOOK_CLEAR -> waitForRecipeBookClear(client, handler);
+            case WAIT_GRID_CONFIRM -> waitForSavedGridConfirmation(client, handler);
             case WAIT_RESULT -> waitForRecipeResult(client, handler);
             case WAIT_BATCH_DONE -> waitForBatchDone(client, handler);
             case WAIT_FALLBACK_OUTPUT -> waitForFallbackOutput(client, handler);
@@ -460,8 +467,9 @@ public final class CraftAutomation {
         boolean inventoryChanged = currentResourceCount != lastObservedResourceInventoryCount;
         boolean movedToAnotherArea = hasMovedSinceChestSearch(client.player);
         if (inventoryChanged || movedToAnotherArea) {
-                chestSweepsWithoutProgress = 0;
-            setMissing(missingForCurrentStep(client.player));
+            chestSweepsWithoutProgress = 0;
+            List<CraftPlanner.MissingResource> intermediates = missingIntermediateOutputs(client.player);
+            collectingIntermediateOutputs = !intermediates.isEmpty();
             stage = Stage.WAITING_FOR_RESCAN;
             timeout = POST_CRAFT_RESCAN_DELAY_TICKS;
             status = movedToAnotherArea
@@ -482,7 +490,11 @@ public final class CraftAutomation {
 
     private void scheduleResourceRescan(MinecraftClient client) {
         if (client.player == null) return;
-        setMissing(missingForCurrentStep(client.player));
+        List<CraftPlanner.MissingResource> intermediates = missingIntermediateOutputs(client.player);
+        collectingIntermediateOutputs = !intermediates.isEmpty();
+        setMissing(collectingIntermediateOutputs
+                ? mergeMissingResources(intermediates, missingForCurrentStep(client.player))
+                : missingForCurrentStep(client.player));
         timeout = POST_CRAFT_RESCAN_DELAY_TICKS;
         stage = Stage.WAITING_FOR_RESCAN;
         status = "Партия завершена. Через 1 секунду повторно проверю все контейнеры.";
@@ -540,7 +552,7 @@ public final class CraftAutomation {
     }
 
     /**
-     * Finds outputs that the current plan intends to craft in an earlier step
+     * Finds outputs that the remaining plan intends to craft in a current or future step
      * but consumes as ingredients in a later step. Such outputs may already be
      * stored in nearby containers (e.g. ordinary furnaces needed for Furnace II).
      * Search them first, then rebuild the plan from the real inventory.
@@ -554,7 +566,7 @@ public final class CraftAutomation {
         // repeated ingredient (e.g. nine ordinary furnaces for Furnace II).
         // Aggregate those producer outputs by item key before deciding how many
         // ready-made items to search for in containers.
-        for (int i = 0; i < plan.size() - 1; i++) {
+        for (int i = stepIndex; i < plan.size() - 1; i++) {
             CraftPlanner.PlanStep producer = plan.get(i);
             ItemStack produced = producer.recipe().output();
             boolean consumedLater = false;
@@ -570,7 +582,8 @@ public final class CraftAutomation {
             if (!consumedLater) continue;
 
             String key = RecipeStore.matchKey(produced);
-            plannedOutputs.merge(key, producer.crafts() * produced.getCount(), Long::sum);
+            long remainingProducerCrafts = i == stepIndex ? remainingInStep : producer.crafts();
+            plannedOutputs.merge(key, remainingProducerCrafts * produced.getCount(), Long::sum);
             templates.putIfAbsent(key, produced.copy());
             firstProducerStep.merge(key, i, Math::min);
         }
@@ -628,23 +641,47 @@ public final class CraftAutomation {
         }
     }
 
+    private List<CraftPlanner.MissingResource> mergeMissingResources(
+            List<CraftPlanner.MissingResource> first,
+            List<CraftPlanner.MissingResource> second) {
+        Map<String, ItemStack> templates = new LinkedHashMap<>();
+        Map<String, Long> amounts = new LinkedHashMap<>();
+        for (List<CraftPlanner.MissingResource> group : List.of(first, second)) {
+            for (CraftPlanner.MissingResource resource : group) {
+                String key = RecipeStore.matchKey(resource.stack());
+                templates.putIfAbsent(key, resource.stack());
+                amounts.merge(key, resource.count(), Long::sum);
+            }
+        }
+        List<CraftPlanner.MissingResource> merged = new ArrayList<>();
+        for (Map.Entry<String, Long> entry : amounts.entrySet()) {
+            merged.add(new CraftPlanner.MissingResource(templates.get(entry.getKey()), entry.getValue()));
+        }
+        return merged;
+    }
+
     private void beginChestSearch(MinecraftClient client) {
         if (client.player == null || client.world == null) return;
 
         if (collectingIntermediateOutputs) {
             List<CraftPlanner.MissingResource> intermediate = missingIntermediateOutputs(client.player);
             if (intermediate.isEmpty()) collectingIntermediateOutputs = false;
-            else setMissing(intermediate);
+            else setMissing(mergeMissingResources(intermediate, missingForCurrentStep(client.player)));
         }
         if (!collectingIntermediateOutputs) setMissing(missingForCurrentStep(client.player));
         if (allResourcesFound()) {
+            if (collectingIntermediateOutputs) {
+                if (!rebuildPlanFromInventory(client)) return;
+                collectingIntermediateOutputs = false;
+                setMissing(missingForCurrentStep(client.player));
+            }
             if (client.player.currentScreenHandler instanceof GenericContainerScreenHandler) {
                 client.player.closeHandledScreen();
                 client.setScreen(null);
             }
             lastObservedResourceInventoryCount = countCurrentStepResourcesInInventory(client.player);
             stage = Stage.WAITING_FOR_TABLE;
-            status = "В инвентаре уже есть не менее 95% ресурсов текущего шага.";
+            status = "Цель сбора достигнута. План пересчитан по найденным предметам; открываю верстак.";
             return;
         }
 
@@ -820,29 +857,18 @@ public final class CraftAutomation {
         lastObservedResourceInventoryCount = countCurrentStepResourcesInInventory(client.player);
 
         if (collectingIntermediateOutputs) {
+            // Search ready-made intermediate products only once per area/pass.
+            // Repeating immediately after finding a partial amount made the task
+            // wait for its 95% goal instead of crafting the available first step.
             if (movedThisSweep > 0) {
                 chestSweepsWithoutProgress = 0;
                 if (!rebuildPlanFromInventory(client)) return;
-
-                List<CraftPlanner.MissingResource> moreIntermediates =
-                        missingIntermediateOutputs(client.player);
-                if (!moreIntermediates.isEmpty()) {
-                    collectingIntermediateOutputs = true;
-                    setMissing(moreIntermediates);
-                    stage = Stage.WAITING_FOR_RESCAN;
-                    timeout = POST_CRAFT_RESCAN_DELAY_TICKS;
-                    status = "Нашёл готовые промежуточные предметы (" + movedThisSweep
-                            + "). Пересчитал цепочку; проверяю, есть ли ещё в контейнерах.";
-                    notify(client.player, status);
-                    return;
-                }
             }
 
-            // No more ready-made intermediate products were found. Switch to
-            // the remaining first-step ingredients, but keep any partial inventory.
             collectingIntermediateOutputs = false;
             chestSweepsWithoutProgress = 0;
             setMissing(missingForCurrentStep(client.player));
+            lastObservedResourceInventoryCount = countCurrentStepResourcesInInventory(client.player);
 
             if (canCraftOneCurrentStep(client.player)) {
                 if (client.player.currentScreenHandler instanceof GenericContainerScreenHandler) {
@@ -850,12 +876,19 @@ public final class CraftAutomation {
                     client.setScreen(null);
                 }
                 stage = Stage.WAITING_FOR_TABLE;
-                status = "Промежуточные предметы учтены. Начинаю крафт из того, что уже есть.";
+                status = "Первый обход завершён. Начинаю доступный этап из найденных ресурсов.";
                 notify(client.player, status);
                 return;
             }
 
-            beginChestSearch(client);
+            // The same pass already looked for both ready-made intermediate
+            // products and ingredients for the earliest recipe step. If these
+            // do not make one complete craft possible, pause for player movement
+            // or new inventory items instead of reopening the same chest list.
+            stage = Stage.WAITING_FOR_RESOURCES;
+            status = "Первый обход завершён. Пока недостаточно ингредиентов для одного полного крафта; "
+                    + "собранное сохранено. Подойди к другой группе сундуков или подбери недостающее.";
+            notify(client.player, status);
             return;
         }
 
@@ -880,18 +913,24 @@ public final class CraftAutomation {
             return;
         }
 
-        if (chestSweepsWithoutProgress < store.getMaxContainerSweeps()) {
+        // Before the first successful batch, stop after this one complete pass.
+        // After a batch, the configurable retry count controls extra searches.
+        if (hasCompletedBatchInTask
+                && chestSweepsWithoutProgress < store.getMaxContainerSweeps()) {
             stage = Stage.WAITING_FOR_RESCAN;
             timeout = POST_CRAFT_RESCAN_DELAY_TICKS;
-            status = "Обход " + chestSweepsWithoutProgress + "/"
-                    + store.getMaxContainerSweeps() + " завершён без достаточных ресурсов. Повтор через 1 секунду.";
+            status = "После партии — дополнительный обход "
+                    + (chestSweepsWithoutProgress + 1) + "/" + store.getMaxContainerSweeps()
+                    + " через 1 секунду.";
             notify(client.player, status);
             return;
         }
 
         stage = Stage.WAITING_FOR_RESOURCES;
-        status = "После " + chestSweepsWithoutProgress + " полных обходов новых ресурсов не найдено. "
-                + "Задача сохранена; подойди к другим сундукам или подбери материалы.";
+        status = movedThisSweep > 0
+                ? "Первый обход завершён. Для одного полного крафта пока не хватает ингредиентов. "
+                    + "Ресурсы сохранены; подойди к другой группе сундуков."
+                : "Обход завершён: подходящих ресурсов не найдено. Задача сохранена; подойди к другим сундукам.";
         notify(client.player, status);
     }
 
@@ -1060,11 +1099,15 @@ public final class CraftAutomation {
             return;
         }
 
-        stage = Stage.WAIT_RESULT;
-        timeout = SERVER_RESPONSE_TIMEOUT_TICKS;
+        // This is a locally recorded server recipe, not necessarily registered
+        // in Minecraft's vanilla recipe manager. Confirm our saved 3x3 pattern
+        // against the live handler before waiting for the server output.
+        stage = Stage.WAIT_GRID_CONFIRM;
+        timeout = SAVED_GRID_CONFIRM_TIMEOUT_TICKS;
         resultWaitRetries = 0;
         resultWaitTicks = 0;
-        status = "Партия " + batch + " крафтов: " + currentBurstDescription() + ".";
+        status = "Локальная книга: автоматически заполняю сетку 3×3 для партии "
+                + batch + " крафтов. Проверяю раскладку.";
     }
 
     private void waitForRecipeBookFill(MinecraftClient client, CraftingScreenHandler handler) {
@@ -1134,6 +1177,53 @@ public final class CraftAutomation {
         if (++recipeBookWaitTicks >= RECIPE_BOOK_FILL_TIMEOUT_TICKS) {
             fail(client, "Не удалось очистить лишние ингредиенты после заполнения книги рецептов. "
                     + "Предметы оставлены в сетке; смотри CA-RECIPEBOOK-CLEAR.");
+        }
+    }
+
+    private void waitForSavedGridConfirmation(MinecraftClient client, CraftingScreenHandler handler) {
+        RecipeDefinition recipe = plan.get(stepIndex).recipe();
+        SavedRecipeGrid.Inspection inspection =
+                SavedRecipeGrid.inspect(handler, recipe, currentGridStart);
+
+        if (!inspection.matches()) {
+            if (--timeout <= 0) {
+                String details = "Сохранённая сетка 3×3 не совпала после раскладки: " + inspection.message();
+                writeDiagnostic(client, "CA-LOCAL-GRID-MISMATCH", details);
+                fail(client, details + " Предметы и фактическая сетка записаны в diagnostics.log.");
+            } else {
+                status = "Сверяю сетку 3×3: " + inspection.message();
+            }
+            return;
+        }
+
+        ItemStack shown = handler.getSlot(currentResultSlot).getStack();
+        if (!shown.isEmpty()) {
+            if (RecipeStore.matches(shown, recipe.output())) {
+                timeout = SERVER_RESPONSE_TIMEOUT_TICKS;
+                resultWaitRetries = 0;
+                resultWaitTicks = 0;
+                stage = Stage.WAIT_RESULT;
+                status = "Сетка сервера совпала с сохранённым рецептом. Получен результат — забираю.";
+                return;
+            }
+
+            String details = "Сетка совпала с рецептом «" + recipe.label()
+                    + "», но сервер показал другой результат: " + shown.getName().getString()
+                    + " x" + shown.getCount() + "; ожидался "
+                    + recipe.output().getName().getString() + ".";
+            writeDiagnostic(client, "CA-LOCAL-GRID-WRONG-OUTPUT", details);
+            fail(client, details);
+            return;
+        }
+
+        if (--timeout <= 0) {
+            String details = "Локальная сетка 3×3 точно совпадает с сохранённым рецептом «"
+                    + recipe.label() + "», но сервер не показал выходной предмет. "
+                    + "Это не ошибка recipe-book ID: сервер не принял или не вычислил эту раскладку.";
+            writeDiagnostic(client, "CA-SERVER-NO-OUTPUT-FOR-SAVED-GRID", details);
+            fail(client, details + " Проверь ограничения сервера и отправь diagnostics.log.");
+        } else {
+            status = "Сетка 3×3 совпадает. Жду, пока сервер рассчитает результат...";
         }
     }
 
@@ -1324,6 +1414,7 @@ public final class CraftAutomation {
             return;
         }
 
+        hasCompletedBatchInTask = true;
         remainingInStep -= completedBatchCrafts;
         if (remainingInStep <= 0) {
             stepIndex++;
@@ -1537,6 +1628,8 @@ public final class CraftAutomation {
                 entry.append("recipe=").append(recipe.label()).append('\n');
                 entry.append("recipeId=").append(recipe.recipeId()).append('\n');
                 entry.append("recipeBookFill=").append(currentBatchUsesRecipeBook).append('\n');
+                entry.append("localGridVerified=").append(stage == Stage.WAIT_RESULT
+                        || stage == Stage.WAIT_GRID_CONFIRM).append('\n');
                 entry.append("pendingRecipeBookId=").append(pendingRecipeBookRecipe == null
                         ? "none" : pendingRecipeBookRecipe.getId().toString()).append('\n');
                 entry.append("output=").append(recipe.output().getName().getString())
@@ -1559,6 +1652,9 @@ public final class CraftAutomation {
                     if (handler instanceof CraftingScreenHandler crafting) {
                         int resultSlot = crafting.getCraftingResultSlotIndex();
                         int gridStart = resultSlot + 1;
+                        ItemStack actualResult = handler.getSlot(resultSlot).getStack();
+                        entry.append("actualResult=").append(actualResult.isEmpty() ? "empty"
+                                : actualResult.getName().getString() + " x" + actualResult.getCount()).append('\n');
                         int gridSize = crafting.getCraftingWidth() * crafting.getCraftingHeight();
                         for (int i = 0; i < gridSize; i++) {
                             ItemStack stack = crafting.getSlot(gridStart + i).getStack();
@@ -1640,6 +1736,7 @@ public final class CraftAutomation {
         selectedTargetRecipe = null;
         collectingIntermediateOutputs = false;
         placeOnly = false;
+        hasCompletedBatchInTask = false;
         lastChestSearchCenter = null;
         chestSweepsWithoutProgress = 0;
         chestSweepMovedTotal = 0;
