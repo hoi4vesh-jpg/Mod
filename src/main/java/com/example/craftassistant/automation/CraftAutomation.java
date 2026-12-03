@@ -4,6 +4,7 @@ import com.example.craftassistant.data.RecipeDefinition;
 import com.example.craftassistant.data.RecipeStore;
 import com.example.craftassistant.data.RecipeBookBridge;
 import com.example.craftassistant.data.SavedRecipeGrid;
+import com.example.craftassistant.diagnostics.DiagnosticTrace;
 import net.minecraft.block.BarrelBlock;
 import net.minecraft.block.ChestBlock;
 import net.minecraft.block.CraftingTableBlock;
@@ -40,7 +41,6 @@ import java.util.Optional;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.time.LocalDateTime;
 
 /**
@@ -66,6 +66,7 @@ public final class CraftAutomation {
     private static final double RESOURCE_PRELOAD_RATIO = 0.95;
 
     private final RecipeStore store;
+    private final DiagnosticTrace diagnosticTrace = new DiagnosticTrace(64);
     private final Deque<ClickAction> actions = new ArrayDeque<>();
     private final Map<String, MissingRequirement> missing = new LinkedHashMap<>();
     private final List<BlockPos> chestCandidates = new ArrayList<>();
@@ -298,6 +299,10 @@ public final class CraftAutomation {
 
     public void tick(MinecraftClient client) {
         if (!active) return;
+        diagnosticTrace.record(stage + ":" + stepIndex + ":" + chestIndex,
+                "stage=" + stage + " step=" + (stepIndex + 1) + " container=" + chestIndex
+                        + " remaining=" + remainingInStep + " batch=" + currentBatchCrafts
+                        + " queued=" + actions.size() + " timeout=" + timeout);
         if (client.player == null || client.world == null || client.interactionManager == null) {
             stopInternal("Нет подключения к миру", true);
             return;
@@ -1720,6 +1725,15 @@ public final class CraftAutomation {
             entry.append("message=").append(message).append('\n');
             entry.append("stage=").append(stage).append('\n');
             entry.append("active=").append(active).append('\n');
+            entry.append("modVersion=").append(FabricLoader.getInstance().getModContainer("craft_assistant")
+                    .map(mod -> mod.getMetadata().getVersion().getFriendlyString()).orElse("unknown")).append('\n');
+            entry.append("mode=").append(placeOnly ? "placement" : "craft").append('\n');
+            entry.append("queuedActions=").append(actions.size()).append('\n');
+            entry.append("timeout=").append(timeout).append('\n');
+            entry.append("resultWaitRetries=").append(resultWaitRetries).append('\n');
+            entry.append("chestSlot=").append(chestSlot).append('\n');
+            entry.append("missingKinds=").append(missing.size()).append('\n');
+            for (String event : diagnosticTrace.snapshot()) entry.append("trace: ").append(event).append('\n');
             entry.append("step=").append(stepIndex + 1).append('/').append(plan.size()).append('\n');
             entry.append("remainingInStep=").append(remainingInStep).append('\n');
             entry.append("containerPassInProgress=").append(containerPassInProgress).append('\n');
@@ -1770,7 +1784,7 @@ public final class CraftAutomation {
                 }
             }
             Path log = FabricLoader.getInstance().getConfigDir().resolve("craft-assistant-diagnostics.log");
-            Files.writeString(log, entry.toString(), StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            DiagnosticTrace.append(log, entry.toString(), 2L * 1024 * 1024);
         } catch (IOException | RuntimeException ignored) {
             // Diagnostics must never crash the client.
         }
@@ -1823,6 +1837,16 @@ public final class CraftAutomation {
     }
 
     private void stopInternal(String newStatus, boolean clearPlan) {
+        if (active) {
+            try {
+                if (Files.isRegularFile(FabricLoader.getInstance().getConfigDir().resolve("craft-assistant-debug.flag"))) {
+                    writeDiagnostic(null, "CA-TASK-END", newStatus);
+                }
+            } catch (RuntimeException ignored) {
+                // Optional diagnostics must never interfere with stopping a task.
+            }
+        }
+        diagnosticTrace.clear();
         active = false;
         stage = Stage.IDLE;
         actions.clear();

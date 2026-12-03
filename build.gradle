@@ -1,10 +1,12 @@
 plugins {
     id 'fabric-loom' version '1.6.12'
     id 'maven-publish'
+    id 'jacoco'
+    id 'com.github.spotbugs' version '6.0.26'
 }
 
 group = 'com.legend'
-version = '0.1.0-alpha.16'
+version = '0.1.0-alpha.17'
 base { archivesName = 'craft-assistant-mc1.20' }
 
 repositories {
@@ -17,6 +19,8 @@ dependencies {
     mappings 'net.fabricmc:yarn:1.20+build.1:v2'
     modImplementation 'net.fabricmc:fabric-loader:0.14.21'
     modImplementation 'net.fabricmc.fabric-api:fabric-api:0.83.0+1.20'
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.10.2'
 }
 
 java {
@@ -33,4 +37,36 @@ processResources {
 tasks.withType(JavaCompile).configureEach {
     options.release = 17
     options.encoding = 'UTF-8'
+}
+
+test {
+    useJUnitPlatform()
+    testLogging { events 'passed', 'failed', 'skipped' }
+    finalizedBy jacocoTestReport
+}
+jacoco {
+    toolVersion = '0.8.12'
+}
+jacocoTestReport {
+    dependsOn test
+    reports {
+        xml.required = true
+        html.required = true
+    }
+}
+// Existing findings are advisory until a reviewed baseline is established.
+spotbugs {
+    ignoreFailures = true
+}
+tasks.withType(com.github.spotbugs.snom.SpotBugsTask).configureEach {
+    reports.create('html') { required = true }
+}
+loom {
+    runs {
+        client {
+            if (project.hasProperty('craftAssistantSmoke')) {
+                vmArg '-Dcraftassistant.ciSmoke=true'
+            }
+        }
+    }
 }

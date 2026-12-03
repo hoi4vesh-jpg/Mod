@@ -13,6 +13,7 @@ import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents;
 import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.ingame.CraftingScreen;
+import net.minecraft.client.gui.screen.TitleScreen;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
@@ -49,6 +50,12 @@ public final class CraftAssistantClient implements ClientModInitializer {
                 "category.craft_assistant"));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            // Explicit CI-only opt-in: prove the mod initialized and the title screen ticks.
+            if (Boolean.getBoolean("craftassistant.ciSmoke") && client.currentScreen instanceof TitleScreen) {
+                System.out.println("CRAFT_ASSISTANT_CLIENT_SMOKE_OK");
+                client.scheduleStop();
+                return;
+            }
             while (openBinding.wasPressed()) {
                 if (client.player != null) client.setScreen(new CraftAssistantScreen());
             }

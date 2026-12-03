@@ -10,49 +10,36 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout project
         uses: actions/checkout@v6
-
       - name: Install JDK 17
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-
       - name: Run Craft Assistant regression agent
         run: python3 tools/regression_guard.py
-
-      - name: Install Gradle 8.6
+      - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v6
-        with:
-          gradle-version: '8.6'
-
-      - name: Build mod
+      - name: Build mod and run JUnit, JaCoCo and SpotBugs
+        shell: bash
+        run: ./gradlew --no-daemon --stacktrace clean build jacocoTestReport
+      - name: Verify installable JAR
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -f build.gradle ]]; then
-            PROJECT_DIR="."
-          elif [[ -f craft-assistant/build.gradle ]]; then
-            PROJECT_DIR="craft-assistant"
-          else
-            echo "Could not find build.gradle at repository root or in craft-assistant/" >&2
-            exit 1
-          fi
-          cd "$PROJECT_DIR"
-          gradle --no-daemon --stacktrace clean build
-          mkdir -p "$GITHUB_WORKSPACE/dist"
+          mkdir -p dist
           shopt -s nullglob
           for jar in build/libs/craft-assistant-mc1.20-*.jar; do
             case "$jar" in *-sources.jar) continue ;; esac
-            cp "$jar" "$GITHUB_WORKSPACE/dist/"
+            python3 tools/verify_jar.py "$jar"
+            cp "$jar" dist/
           done
-          if [[ -z "$(find "$GITHUB_WORKSPACE/dist" -maxdepth 1 -name '*.jar' -print -quit)" ]]; then
-            echo "Build finished but no installable mod JAR was found in build/libs" >&2
-            exit 1
-          fi
-
+          test "$(find dist -maxdepth 1 -name '*.jar' | wc -l)" -eq 1
+          test -f build/reports/jacoco/test/jacocoTestReport.xml
+          test -d build/test-results/test
       - name: Upload installable JAR
         uses: actions/upload-artifact@v7
         with:
@@ -60,3 +47,80 @@ jobs:
           path: dist/*.jar
           if-no-files-found: error
           retention-days: 14
+      - name: Upload quality reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: craft-assistant-quality-reports
+          path: |
+            build/reports/
+            build/test-results/
+          if-no-files-found: warn
+          retention-days: 14
+
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: craft-assistant-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          name: craft-assistant-mc1.20-jar
+          path: dist
+      - name: Publish versioned pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(find dist -maxdepth 1 -name '*.jar' | wc -l)" -eq 1
+          jar="$(find dist -maxdepth 1 -name '*.jar' -print -quit)"
+          version="$(basename "$jar" .jar | sed 's/^craft-assistant-mc1\.20-//')"
+          tag="v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists; not overwriting a published version."
+          else
+            gh release create "$tag" "$jar" --target "$GITHUB_SHA" \
+              --title "Craft Assistant $version (Minecraft 1.20)" \
+              --prerelease --notes "Automated build for Minecraft Java 1.20 / Fabric / Java 17. Static guard, JUnit and build passed; real-server testing is still required. Commit: $GITHUB_SHA."
+          fi
+
+  client-smoke:
+    name: Experimental Minecraft 1.20 client smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Install virtual display and Mesa
+        run: sudo apt-get update && sudo apt-get install -y xvfb xauth libgl1-mesa-dri libglx-mesa0 libopenal1
+      - name: Launch development client to title screen
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          set -euo pipefail
+          timeout --kill-after=20s 480s xvfb-run -a ./gradlew --no-daemon --stacktrace runClient -PcraftAssistantSmoke 2>&1 | tee client-smoke.log
+          grep -F 'CRAFT_ASSISTANT_CLIENT_SMOKE_OK' client-smoke.log
+      - name: Upload experimental client logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: craft-assistant-client-smoke-logs
+          path: |
+            client-smoke.log
+            run/logs/
+            run/crash-reports/
+          if-no-files-found: warn
+          retention-days: 7

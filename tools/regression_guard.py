@@ -484,6 +484,52 @@ checks["intermediate-output search fetches the planned deficit, not existing inv
     and intermediate_needed(2, 4, 3) == 3
 )
 
+
+# Infrastructure checks complement (do not replace) the existing behavior checks.
+import json
+import hashlib
+build = read("build.gradle")
+workflow = read(".github/workflows/build.yml")
+metadata = json.loads(read("src/main/resources/fabric.mod.json"))
+wrapper = read("gradle/wrapper/gradle-wrapper.properties")
+version = re.search(r"(?m)^version\s*=\s*'([^']+)'", build).group(1)
+checks.update({
+    "exact Minecraft 1.20 and client-only metadata": (
+        metadata["environment"] == "client" and metadata["depends"]["minecraft"] == "1.20"
+        and "com.mojang:minecraft:1.20'" in build and "yarn:1.20+build.1:v2" in build
+        and "fabric-loader:0.14.21" in build and "fabric-api:0.83.0+1.20" in build
+        and "JavaVersion.VERSION_17" in build
+    ),
+    "official Gradle 8.6 wrapper and checksum": (
+        "gradle-8.6-bin.zip" in wrapper
+        and "distributionSha256Sum=9631d53cf3e74bfa726893aee1f8994fee4e060c401335946dba2156f440f24c" in wrapper
+        and hashlib.sha256((ROOT / "gradle/wrapper/gradle-wrapper.jar").read_bytes()).hexdigest()
+            == "d3b261c2820e9e3d8d639ed084900f11f4a86050a8f83342ade7b6bc9b0d2bdd"
+        and (ROOT / "gradlew").is_file() and (ROOT / "gradlew.bat").is_file()
+    ),
+    "JUnit 5 tests are enabled and JaCoCo and SpotBugs reports configured": (
+        "useJUnitPlatform()" in build and "jacocoTestReport" in build and "com.github.spotbugs" in build
+        and (ROOT / "src/test/java/com/example/craftassistant/automation/CraftPlannerTest.java").is_file()
+        and (ROOT / "src/test/java/com/example/craftassistant/diagnostics/DiagnosticTraceTest.java").is_file()
+    ),
+    "CI runs wrapper build and verifies installable jar before upload": (
+        "./gradlew --no-daemon --stacktrace clean build jacocoTestReport" in workflow
+        and "python3 tools/verify_jar.py" in workflow and "Upload installable JAR" in workflow
+        and workflow.index("python3 tools/verify_jar.py") < workflow.index("Upload installable JAR")
+    ),
+    "changelog records current version and persistent project instructions exist": (
+        version in read("CHANGELOG.md") and "Client-only" in read("AGENTS.md")
+    ),
+    "diagnostics retain bounded local history without network telemetry": (
+        "new DiagnosticTrace(64)" in automation and "DiagnosticTrace.append(log" in automation
+        and "craft-assistant-debug.flag" in automation
+    ),
+    "release publication depends on successful build and experimental smoke is independent": (
+        "needs: build" in workflow and "gh release create" in workflow and "continue-on-error: true" in workflow
+        and "CRAFT_ASSISTANT_CLIENT_SMOKE_OK" in workflow and "craftassistant.ciSmoke" in client
+    ),
+})
+
 failed = [name for name, ok in checks.items() if not ok]
 for name, ok in checks.items():
     print(f"[{'PASS' if ok else 'FAIL'}] {name}")
