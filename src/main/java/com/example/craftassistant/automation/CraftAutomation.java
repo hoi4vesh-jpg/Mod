@@ -728,6 +728,58 @@ public final class CraftAutomation {
     }
 
 
+
+    private void queueGridCleanup(CraftingScreenHandler handler) {
+        for (int i = 0; i < currentGridSize; i++) {
+            int slotId = currentGridStart + i;
+            if (!handler.getSlot(slotId).getStack().isEmpty()) {
+                actions.addLast(new ClickAction(slotId, 0, SlotActionType.QUICK_MOVE, false));
+            }
+        }
+        cleanupQueued = true;
+    }
+
+    private void finishBatchCleanup(MinecraftClient client, CraftingScreenHandler handler) {
+        if (!actions.isEmpty()) return;
+        if (!handler.getCursorStack().isEmpty()) {
+            fail(client, "На курсоре остался предмет. Остановил автоматизацию для безопасности.");
+            return;
+        }
+
+        if (!gridIsEmpty(handler)) {
+            if (!cleanupQueued) {
+                queueGridCleanup(handler);
+                timeout = 100;
+                return;
+            }
+            if (--timeout <= 0) {
+                cleanupQueued = false;
+                timeout = 100;
+                status = "Не хватает места для возврата ингредиентов. Освободи инвентарь.";
+            }
+            return;
+        }
+
+        cleanupQueued = false;
+        if (completedBatchCrafts <= 0) {
+            fail(client, "Партия не создала предметов. Проверь рецепт и ограничения сервера.");
+            return;
+        }
+
+        remainingInStep -= completedBatchCrafts;
+        if (remainingInStep <= 0) {
+            stepIndex++;
+            if (stepIndex >= plan.size()) {
+                complete(client);
+                return;
+            }
+            remainingInStep = plan.get(stepIndex).crafts();
+        }
+
+        status = "Партия завершена. Осталось крафтов на шаге: " + remainingInStep;
+        stage = Stage.PLACE_INPUTS;
+    }
+
     private boolean canCraftOneCurrentStep(PlayerEntity player) {
         if (stepIndex >= plan.size()) return true;
         RecipeDefinition recipe = plan.get(stepIndex).recipe();
