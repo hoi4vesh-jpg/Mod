@@ -120,9 +120,11 @@ public final class StorageAssistant {
         return block instanceof ChestBlock || block instanceof BarrelBlock || block instanceof ShulkerBoxBlock;
     }
     public static StorageRules.Category category(ItemStack stack) {
-        // Server items can masquerade as vanilla items. Never sort or compress NBT items implicitly.
-        if(stack.isEmpty() || stack.hasNbt()) return null;
+        // Tagged server variants take priority over the underlying vanilla item.
+        // Vanilla NBT is indistinguishable from server NBT in the general case.
+        if(stack.isEmpty()) return null;
         Identifier id=Registries.ITEM.getId(stack.getItem());
+        if(stack.hasNbt())return StorageRules.classify(id.getPath(),true);
         if(!"minecraft".equals(id.getNamespace())) return null;
         if(stack.isIn(ItemTags.FLOWERS) || stack.isIn(ItemTags.SAPLINGS) || stack.isIn(ItemTags.LEAVES))
             return StorageRules.Category.PLANTS;
@@ -188,7 +190,7 @@ public final class StorageAssistant {
         if(cat==null)return false;
         if(source==Source.AUTO)return config.points(scope).stream().anyMatch(p->allowedArea(p.pos())&&!p.dirty()&&p.category()==cat)
             || config.zones(scope).stream().anyMatch(z->!z.dirty()&&!z.automatic()&&z.category()==cat);
-        return config.hasDestination(scope,cat)||config.fallback();
+        return config.hasDestination(scope,cat)||(StorageRules.allowsReserve(cat)&&config.fallback());
     }
     private long count(MinecraftClient c,ItemStack wanted) {
         long n=0;for(int i=0;i<36;i++){var s=c.player.getInventory().getStack(i);if(ItemStack.canCombine(s,wanted)) n+=s.getCount();}return n;
@@ -362,8 +364,8 @@ public final class StorageAssistant {
         if(!config.compress())return false;
         for(int i=0;i<36;i++) {
             ItemStack stack=c.player.getInventory().getStack(i);
-            if(routingCategory(stack)==null||stack.getMaxCount()<2||protectedPlayerSlot(c,i,stack))continue;
-            String id=Registries.ITEM.getId(stack.getItem()).getPath(), out=StorageRules.compressed(id);
+            if(stack.hasNbt()||routingCategory(stack)==null||stack.getMaxCount()<2||protectedPlayerSlot(c,i,stack))continue;
+            String id=Registries.ITEM.getId(stack.getItem()).getPath(), out=StorageRules.compressed(id,stack.hasNbt());
             if(out==null||failedCompression.contains(id)||count(c,stack)<9)continue;
             // Do not let the recipe identity merge an unapproved server variant.
             boolean unsafe=false;
@@ -387,7 +389,7 @@ public final class StorageAssistant {
     private boolean protectedPlayerSlot(MinecraftClient c,int inventoryIndex,ItemStack stack){
         if(inventoryIndex==c.player.getInventory().selectedSlot&&stack.getMaxCount()<2)return true;
         var cat=routingCategory(stack);
-        return inventoryIndex<9 && (cat==StorageRules.Category.TOOLS||cat==StorageRules.Category.WEAPONS||cat==StorageRules.Category.ARMOR);
+        return inventoryIndex<9 && StorageRules.protectHotbar(cat);
     }
     private List<BlockPos> reserves(MinecraftClient c){
         if(!config.fallback()||source==Source.AUTO)return List.of();
@@ -474,11 +476,12 @@ public final class StorageAssistant {
         var candidates=new ArrayList<DepositTarget>();
         for(var entry:snapshots.entrySet()){
             BlockPos pos=entry.getKey();var cat=config.destination(scope,pos);
-            if(cat==null||waiting.contains(cat)||!allowedArea(pos)||!config.generated(scope,pos)||temporaryUsed.contains(pos)
+            if(cat==null||!StorageRules.allowsReserve(cat)||waiting.contains(cat)||!allowedArea(pos)||!config.generated(scope,pos)||temporaryUsed.contains(pos)
                 ||machineInputs.contains(pos)||machineOutputs.contains(pos)||protectedMachines.contains(pos))continue;
             // Keep at least one empty slot uncommitted in the destination.
             if(entry.getValue().stream().filter(ItemStack::isEmpty).count()<2)continue;
             for(var wanted:waiting){
+                if(!StorageRules.allowsReserve(wanted))continue;
                 long n=estimateDeposit(c,pos,wanted);
                 if(n>0)candidates.add(new DepositTarget(pos,wanted,n));
             }
@@ -550,7 +553,7 @@ public final class StorageAssistant {
             if(!eligible(stack)||protectedPlayerSlot(c,i,stack))continue;
             var cat=routingCategory(stack);var targets=nearby(c,cat).stream().filter(p->!rejected(p,stack)&&estimateDeposit(c,p,cat)>0).toList();
             if(!targets.isEmpty()&&openBlock(c,targets.get(0),true,cat))return;
-            if(!config.hasDestination(scope,cat)){
+            if(StorageRules.allowsReserve(cat)&&!config.hasDestination(scope,cat)){
                 var reserve=reserves(c).stream().filter(p->!rejected(p,stack)).toList();
                 if(!reserve.isEmpty()){openBlock(c,reserve.get(0),true,cat,false,true);return;}
             }
@@ -708,8 +711,8 @@ public final class StorageAssistant {
     private void addDemand(List<StockDemand.Stack> demand,ItemStack stack){
         var cat=routingCategory(stack);if(cat==null)return;
         demand.add(new StockDemand.Stack(RecipeStore.fingerprint(stack),cat,stack.getCount(),stack.getMaxCount()));
-        if(config.compress()&&stack.getCount()>=9){
-            String out=StorageRules.compressed(Registries.ITEM.getId(stack.getItem()).getPath());
+        if(config.compress()&&!stack.hasNbt()&&stack.getCount()>=9){
+            String out=StorageRules.compressed(Registries.ITEM.getId(stack.getItem()).getPath(),stack.hasNbt());
             if(out!=null){var output=new ItemStack(Registries.ITEM.get(new Identifier("minecraft",out)));if(routingCategory(output)!=cat)demand.add(new StockDemand.Stack(RecipeStore.fingerprint(output),routingCategory(output),stack.getCount()/9,output.getMaxCount()));}
         }
     }
@@ -735,8 +738,8 @@ public final class StorageAssistant {
         if(role==1){machineInputs.add(pos);if(other!=null)machineInputs.add(other);if(fixed==null&&!sourceOnly){fixed=StorageRules.Category.SMELT;counts.clear();}}
         if(role==2&&fixed==null){sourceOnly=true;machineOutputs.add(pos);
             if(config.compress())for(int k=0;k<boundary;k++){
-                ItemStack raw=items.get(k);if(routingCategory(raw)==null)continue;
-                String out=StorageRules.compressed(Registries.ITEM.getId(raw.getItem()).getPath());
+                ItemStack raw=items.get(k);if(raw.hasNbt()||routingCategory(raw)==null)continue;
+                String out=StorageRules.compressed(Registries.ITEM.getId(raw.getItem()).getPath(),raw.hasNbt());
                 if(out!=null){var outputCategory=StorageRules.classify(out);if(outputCategory!=routingCategory(raw))counts.merge(outputCategory,1,Integer::sum);}
             }
         }
@@ -842,7 +845,9 @@ public final class StorageAssistant {
             if(auditing && routingCategory(stack)==category && !deposit)continue;
             if(auditing&&!deposit&&source==Source.AUTO&&!hasRoomElsewhere(stack)&&inventoryBatch(c,category,position).isEmpty()){auditIncomplete=true;continue;}
             if(!deposit && !space(c,stack)){if(auditing)auditIncomplete=true;continue;}
+            if((fallbackDeposit||temporaryDeposit)&&!StorageRules.allowsReserve(routingCategory(stack)))continue;
             if(fallbackDeposit && config.hasDestination(scope,routingCategory(stack)))continue;
+            if(deposit&&routingCategory(stack)==StorageRules.Category.SERVER_NBT&&config.destination(scope,position)!=StorageRules.Category.SERVER_NBT)continue;
             if(temporaryDeposit&&deposit){
                 int empty=0;for(int k=0;k<boundary;k++)if(owned.getSlot(k).getStack().isEmpty())empty++;
                 if(empty<=1)continue;

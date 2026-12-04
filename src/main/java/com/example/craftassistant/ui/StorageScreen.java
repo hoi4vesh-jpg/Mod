@@ -141,6 +141,7 @@ public final class StorageScreen extends Screen {
             case TROPHIES -> net.minecraft.item.Items.CREEPER_HEAD;
             case RARE -> net.minecraft.item.Items.NAME_TAG;
             case OBSIDIAN -> net.minecraft.item.Items.OBSIDIAN;
+            case SERVER_NBT -> net.minecraft.item.Items.NETHER_STAR;
         };
         return new net.minecraft.item.ItemStack(item);
     }

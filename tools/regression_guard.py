@@ -706,8 +706,8 @@ sorter=read("src/main/java/com/example/craftassistant/storage/StorageAssistant.j
 storage_config=read("src/main/java/com/example/craftassistant/storage/StorageConfig.java")
 checks.update({
     "storage categories and known compression rules are tested": (ROOT/"src/test/java/com/example/craftassistant/storage/StorageRulesTest.java").is_file(),
-    "storage protects named items and validates menus before transferring": (
-        "stack.hasNbt()" in sorter and "validOpen(c,owned)" in sorter and "store.matchesPickaxeStorage" in sorter
+    "storage protects tagged hotbar items and validates menus before transferring": (
+        "StorageRules.protectHotbar(cat)" in sorter and "stack.hasNbt()" in sorter and "validOpen(c,owned)" in sorter and "store.matchesPickaxeStorage" in sorter
     ),
     "storage destinations explicitly registered and dirty containers excluded": (
         "if(dirty(scope,pos)) return null;" in storage_config and "config.destination(scope,position)!=category" in sorter
@@ -818,6 +818,16 @@ checks.update({
 })
 checks.update({
  "warehouse confirmed category preferences and rare-item safety": "confirmedWarehousePreferences" in read("src/test/java/com/example/craftassistant/storage/StorageRulesTest.java") and "StorageRules.allowsUnstackable(result)" in sorter and "stack.hasNbt()" in sorter,
+})
+checks.update({
+ "storage tagged items have separate category without compression or reserve": (
+    "if(stack.hasNbt())return StorageRules.classify(id.getPath(),true)" in sorter
+    and "if(stack.hasNbt()||routingCategory(stack)==null" in sorter
+    and "StorageRules.compressed(id,stack.hasNbt())" in sorter
+    and "if((fallbackDeposit||temporaryDeposit)&&!StorageRules.allowsReserve" in sorter
+    and "config.destination(scope,position)!=StorageRules.Category.SERVER_NBT" in sorter
+    and "taggedItemsOverrideVanillaAndNeverCompressOrUseReserve" in read("src/test/java/com/example/craftassistant/storage/StorageRulesTest.java")
+ ),
 })
 failed = [name for name, ok in checks.items() if not ok]
 for name, ok in checks.items():

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.46 — 2026-12-04
+- Add SERVER_NBT category with nether-star icon; tagged stacks override base item classification, including server custom furnaces and plain vanilla tagged stacks.
+- Include tagged stacks in auto survey and slot demand; preserve full stack identity for moves and capacity. Only deposit into dedicated NBT storage; no reserve or temporary buffer use for tagged stacks.
+- Protect tagged hotbar items and exclude tagged inputs from all compression paths and estimates. Existing protected chests and saved category IDs are unchanged.
+- Add tests for tagged classification, compression exclusion, hotbar protection and reserve policy.
+
 ## 0.1.0-alpha.45 — 2026-12-04
 - Apply confirmed warehouse preferences: pufferfish to fish, glowstone dust to minerals, separate harvest, fertilizer, trophy, rare-item and obsidian categories; diamonds and emeralds share the existing precious category with their blocks.
 - Add category icons and colors; permit explicitly classified plain non-stackable rare items (saddles, music discs, horse armor) while retaining the NBT and non-Minecraft item safety check.

@@ -60,6 +60,21 @@ class StorageRulesTest {
         assertFalse(StorageRules.allowsUnstackable(StorageRules.Category.OTHER));
         assertFalse(StorageRules.allowsUnstackable(StorageRules.Category.UTILITY));
     }
+    @Test void taggedItemsOverrideVanillaAndNeverCompressOrUseReserve(){
+        var nbt=StorageRules.Category.SERVER_NBT;
+        for(String id:java.util.List.of("furnace","iron_ingot","gold_nugget","diamond_pickaxe","potion","unknown")){
+            assertEquals(nbt,StorageRules.classify(id,true));
+            assertNull(StorageRules.compressed(id,true));
+            assertEquals(nbt,StorageRules.legacy(nbt,id));
+        }
+        assertEquals(StorageRules.Category.METALS,StorageRules.classify("iron_ingot",false));
+        assertEquals("iron_block",StorageRules.compressed("iron_ingot",false));
+        assertTrue(StorageRules.allowsUnstackable(nbt));
+        assertTrue(StorageRules.protectHotbar(nbt));
+        assertFalse(StorageRules.protectHotbar(StorageRules.Category.STONE));
+        assertFalse(StorageRules.allowsReserve(nbt));
+        assertTrue(StorageRules.allowsReserve(StorageRules.Category.STONE));
+    }
     @Test void onlyKnownReversibleCompression(){
         assertEquals("coal_block",StorageRules.compressed("coal"));
         assertEquals("redstone_block",StorageRules.compressed("redstone"));

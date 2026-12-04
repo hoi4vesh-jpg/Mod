@@ -9,7 +9,7 @@ public final class StorageRules {
         PLANTS("Растения и семена"), STONE("Камень и шахтные блоки"),
         WOOD("Дерево"), SMELT("На переплавку"), METALS("Металлы"),
         REDSTONE("Редстоун"), MINERALS("Минералы"), BUILDING("Строительные"),
-        MOB("Добыча с мобов"), FOOD("Еда"), OTHER("Прочее"), TOOLS("Инструменты"), WEAPONS("Оружие"), ARMOR("Броня"), PRECIOUS("Драгоценности"), ALCHEMY("Алхимия"), FISH("Рыба"), EXPLOSIVES("Порох и взрывчатка"), NETHER("Блоки Нижнего мира"), GLASS("Стекло"), FUEL("Топливо"), UTILITY("Рабочие блоки"), HARVEST("Урожай"), FERTILIZERS("Удобрения"), TROPHIES("Трофеи"), RARE("Редкие предметы"), OBSIDIAN("Обсидиан");
+        MOB("Добыча с мобов"), FOOD("Еда"), OTHER("Прочее"), TOOLS("Инструменты"), WEAPONS("Оружие"), ARMOR("Броня"), PRECIOUS("Драгоценности"), ALCHEMY("Алхимия"), FISH("Рыба"), EXPLOSIVES("Порох и взрывчатка"), NETHER("Блоки Нижнего мира"), GLASS("Стекло"), FUEL("Топливо"), UTILITY("Рабочие блоки"), HARVEST("Урожай"), FERTILIZERS("Удобрения"), TROPHIES("Трофеи"), RARE("Редкие предметы"), OBSIDIAN("Обсидиан"), SERVER_NBT("Серверные предметы (NBT)");
         public final String label;
         Category(String label) { this.label=label; }
         public int color() { return switch(this) {
@@ -17,7 +17,7 @@ public final class StorageRules {
             case SMELT -> 0xFF9933; case METALS -> 0xD4DBE5; case REDSTONE -> 0xFF4444;
             case MINERALS -> 0x5588DD; case BUILDING -> 0xC19B72; case MOB -> 0xC080D0;
             case FOOD -> 0xD9AA38; case OTHER -> 0xBBBBBB; case TOOLS -> 0x44C4BF;
-            case WEAPONS -> 0xF07896; case ARMOR -> 0x8795F5; case PRECIOUS -> 0x20E0A0; case ALCHEMY -> 0xB279F4; case FISH -> 0x46B8DD; case EXPLOSIVES -> 0xDE593A; case NETHER -> 0xA04B55; case GLASS -> 0xA7E6E8; case FUEL -> 0x626878; case UTILITY -> 0xCFAB68; case HARVEST -> 0xE6B953; case FERTILIZERS -> 0xE4DFC6; case TROPHIES -> 0x9567B3; case RARE -> 0xEE81D2; case OBSIDIAN -> 0x51436D; }; }
+            case WEAPONS -> 0xF07896; case ARMOR -> 0x8795F5; case PRECIOUS -> 0x20E0A0; case ALCHEMY -> 0xB279F4; case FISH -> 0x46B8DD; case EXPLOSIVES -> 0xDE593A; case NETHER -> 0xA04B55; case GLASS -> 0xA7E6E8; case FUEL -> 0x626878; case UTILITY -> 0xCFAB68; case HARVEST -> 0xE6B953; case FERTILIZERS -> 0xE4DFC6; case TROPHIES -> 0x9567B3; case RARE -> 0xEE81D2; case OBSIDIAN -> 0x51436D; case SERVER_NBT -> 0xF5A7FF; }; }
         public Category next() { return values()[(ordinal()+1)%values().length]; }
     }
     private static final Set<String> STONE=Set.of("stone","cobblestone","granite","diorite","andesite",
@@ -38,7 +38,11 @@ public final class StorageRules {
         Map.entry("diamond","diamond_block"),Map.entry("emerald","emerald_block"),Map.entry("iron_ingot","iron_block"),
         Map.entry("gold_ingot","gold_block"),Map.entry("copper_ingot","copper_block"),
         Map.entry("netherite_ingot","netherite_block"),Map.entry("iron_nugget","iron_ingot"),Map.entry("gold_nugget","gold_ingot"));
-    public static String compressed(String id) { return COMPRESS.get(id); }
+    public static String compressed(String id) { return compressed(id,false); }
+    public static String compressed(String id,boolean tagged) { return tagged?null:COMPRESS.get(id); }
+    public static Category classify(String path,boolean tagged){return tagged?Category.SERVER_NBT:classify(path);}
+    public static boolean allowsReserve(Category cat){return cat!=Category.SERVER_NBT;}
+    public static boolean protectHotbar(Category cat){return cat==Category.SERVER_NBT||cat==Category.TOOLS||cat==Category.WEAPONS||cat==Category.ARMOR;}
     public static Category legacy(Category cat,String id){
         return switch(cat){
             case FISH -> id.equals("pufferfish")?Category.FISH:Category.FOOD;
@@ -53,7 +57,7 @@ public final class StorageRules {
     // Explicit user categories must not be silently merged into old broad groups.
     public static boolean allowsUnstackable(Category category) {
         return category==Category.TOOLS||category==Category.WEAPONS||category==Category.ARMOR
-            ||category==Category.ALCHEMY||category==Category.RARE||category==Category.TROPHIES;
+            ||category==Category.ALCHEMY||category==Category.RARE||category==Category.TROPHIES||category==Category.SERVER_NBT;
     }
     public static Category classify(String path) {
         if(Set.of("wheat","carrot","potato","beetroot","pumpkin","melon","melon_slice").contains(path))return Category.HARVEST;
