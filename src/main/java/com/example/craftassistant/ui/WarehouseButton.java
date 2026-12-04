@@ -12,7 +12,7 @@ public final class WarehouseButton extends ButtonWidget{
   @Override public Builder dimensions(int x,int y,int w,int h){this.x=x;this.y=y;this.w=w;this.h=h;return this;}
   @Override public ButtonWidget build(){return new WarehouseButton(x,y,w,h,label,action);}
  }
- @Override protected void renderButton(DrawContext ctx,int mouseX,int mouseY,float delta){
+ @Override public void renderButton(DrawContext ctx,int mouseX,int mouseY,float delta){
   String label=getMessage().getString();int x=getX(),y=getY(),w=getWidth(),h=getHeight();
   int base=label.contains("Стоп")?0xFF543039:label.contains("Автосортировка")||label.contains("Продолжить")?0xFF234A61:0xFF293747;
   if(!active)base=0xFF202833;else if(isHovered())base=label.contains("Стоп")?0xFF76434D:0xFF3B5269;
