@@ -40,6 +40,7 @@ public final class StorageScreen extends Screen {
         addDrawableChild(ButtonWidget.builder(Text.literal("Ходьба: "+(cfg.walk()?"вкл":"выкл")),b->{cfg.toggleWalk();b.setMessage(Text.literal("Ходьба: "+(cfg.walk()?"вкл":"выкл")));})
             .dimensions(x+half+6,y+step*2,half,bh).build());
 
+            addDrawableChild(ButtonWidget.builder(Text.literal("Сброс памяти ("+CraftAssistantClient.SORTER.cacheSize()+")"),b->{CraftAssistantClient.SORTER.resetMemory(client);clearChildren();init();}).dimensions(x,y+step*4,w,bh).build());
             addDrawableChild(ButtonWidget.builder(Text.literal("Назад"),b->{settings=false;clearChildren();init();}).dimensions(x,y+step*3,w,bh).build());return;
         }
         if(dropdown){
@@ -67,8 +68,8 @@ public final class StorageScreen extends Screen {
         addDrawableChild(ButtonWidget.builder(Text.literal("Зона грязнулек"),b->edit(com.example.craftassistant.storage.StorageEdit.Mode.DIRTY_ZONE))
             .dimensions(x+half+6,y+step*2,half,bh).build());
         addDrawableChild(ButtonWidget.builder(Text.literal("Автозона"),b->edit(com.example.craftassistant.storage.StorageEdit.Mode.AUTO_ZONE)).dimensions(x,y+step*3,half,bh).build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("Снять разметку"),b->edit(com.example.craftassistant.storage.StorageEdit.Mode.REMOVE)).dimensions(x+half+6,y+step*3,half,bh).build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("Автосортировка зоны").styled(s->s.withColor(0x62C7FA)),b->start(StorageAssistant.Source.AUTO)).dimensions(x,y+step*4,w,bh).build());
+        addDrawableChild(ButtonWidget.builder(Text.literal("Границы зон"),b->{if(!CraftAssistantClient.SORTER.hasJob())client.setScreen(new ZoneResizeScreen());else message="Сначала останови задачу.";}).dimensions(x+half+6,y+step*3,half,bh).build());
+        addDrawableChild(ButtonWidget.builder(Text.literal(CraftAssistantClient.SORTER.hasJob()?"Продолжить задачу":"Автосортировка зоны").styled(s->s.withColor(0x62C7FA)),b->{if(CraftAssistantClient.SORTER.hasJob())CraftAssistantClient.SORTER.resume(client);else start(StorageAssistant.Source.AUTO);}).dimensions(x,y+step*4,w,bh).build());
         int third=(w-8)/3;
         addDrawableChild(ButtonWidget.builder(Text.literal("Инвентарь"),b->start(StorageAssistant.Source.INVENTORY)).dimensions(x,y+step*5,third,bh).build());
         addDrawableChild(ButtonWidget.builder(Text.literal("Кирка"),b->start(StorageAssistant.Source.PICKAXE)).dimensions(x+third+4,y+step*5,third,bh).build());
@@ -78,7 +79,7 @@ public final class StorageScreen extends Screen {
         addDrawableChild(ButtonWidget.builder(Text.literal("Назад в Craft Assistant"),b->client.setScreen(new CraftAssistantScreen())).dimensions(x,y+step*7,w,bh).build());
     }
     private void edit(com.example.craftassistant.storage.StorageEdit.Mode mode){
-        if(CraftAssistantClient.SORTER.active()||CraftAssistantClient.AUTOMATION.isActive()||CraftAssistantClient.QUICK_AUTOMATION.isActive()){message="Сначала останови автоматизацию.";return;}
+        if(CraftAssistantClient.SORTER.hasJob()||CraftAssistantClient.AUTOMATION.isActive()||CraftAssistantClient.QUICK_AUTOMATION.isActive()){message="Сначала останови автоматизацию.";return;}
         com.example.craftassistant.storage.StorageEdit.start(client,mode,category);
     }
     private void start(StorageAssistant.Source source){

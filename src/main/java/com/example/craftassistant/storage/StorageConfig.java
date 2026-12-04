@@ -88,11 +88,18 @@ public final class StorageConfig {
         for(var pos:dirty)if(manualDestination(scope,pos)==null&&!manualDirty(scope,pos))points.add(new Point(scope,pos.getX(),pos.getY(),pos.getZ(),null,true,true));
         save();
     }
+    public boolean resize(Zone original,Zone replacement){
+        int index=zones.indexOf(original);if(index<0)return false;zones.set(index,replacement);
+        points.removeIf(p->p.generated()&&p.scope().equals(original.scope())&&original.contains(p.pos())&&!replacement.contains(p.pos()));
+        save();return true;
+    }
     public void remove(String scope,BlockPos pos) {
         points.removeIf(p->p.scope().equals(scope)&&p.pos().equals(pos));save();
     }
     public boolean removeZoneAt(String scope,BlockPos pos){
-        boolean removed=zones.removeIf(z->z.scope().equals(scope)&&z.contains(pos));
+        var removedZones=zones(scope).stream().filter(z->z.contains(pos)).toList();
+        boolean removed=zones.removeAll(removedZones);
+        if(removed)points.removeIf(p->p.generated()&&p.scope().equals(scope)&&removedZones.stream().anyMatch(z->z.contains(p.pos()))&&zones(scope).stream().noneMatch(z->z.automatic()&&z.contains(p.pos())));
         if(removed)save();return removed;
     }
     public void clearZones(String scope) { zones.removeIf(z->z.scope().equals(scope));save(); }

@@ -29,12 +29,20 @@ public final class StorageEdit {
         if(c.player==null||StorageConfig.scope(c).isEmpty())return;
         if(CraftAssistantClient.AUTOMATION.isActive()||CraftAssistantClient.QUICK_AUTOMATION.isActive()||CraftAssistantClient.SORTER.active())return;
         mode=selected;category=cat;scope=StorageConfig.scope(c);first=null;c.setScreen(null);
-        c.player.sendMessage(Text.literal("[Склад] ПКМ — назначить, F7 — настройки, NumPad 1 — выход."),false);
+        c.player.sendMessage(Text.literal("[Склад] ПКМ — назначить, ЛКМ — удалить, F7 — меню, Num1 — выход."),false);
     }
     private static String label(){
         return switch(mode){case OUTPUT -> "Склад: "+category.label;case DIRTY -> "Грязнулька";case REMOVE -> "Удаление";case ZONE -> "Зона: "+category.label;case DIRTY_ZONE -> "Зона грязнулек";case AUTO_ZONE -> "Автозона";};
     }
     public static void register(){
+        net.fabricmc.fabric.api.event.player.AttackBlockCallback.EVENT.register((player,world,hand,pos,direction)->{
+            var mc=MinecraftClient.getInstance();if(!world.isClient||player!=mc.player||!active()||!scope.equals(StorageConfig.scope(mc)))return ActionResult.PASS;
+            if(hand!=Hand.MAIN_HAND)return ActionResult.FAIL;
+            var cfg=CraftAssistantClient.SORTER.config();
+            if(zoneMode()||mode==Mode.REMOVE){if(first!=null){first=null;}else cfg.removeZoneAt(scope,pos);}
+            else if(StorageAssistant.container(mc,pos)){cfg.remove(scope,pos);var other=StorageAssistant.otherChestHalf(mc,pos);if(other!=null)cfg.remove(scope,other);}
+            player.sendMessage(Text.literal("[Склад] Разметка снята."),true);return ActionResult.FAIL;
+        });
         UseBlockCallback.EVENT.register((player,world,hand,hit)->{
             MinecraftClient c=MinecraftClient.getInstance();
             if(!world.isClient||player!=c.player||!active()||!scope.equals(StorageConfig.scope(c)))return ActionResult.PASS;
@@ -57,7 +65,7 @@ public final class StorageEdit {
             if(!active()||!scope.equals(StorageConfig.scope(c)))return;
             int color=editColor();
             ctx.drawTextWithShadow(c.textRenderer,"СКЛАД • "+label(),8,8,0xFF000000|color);
-            ctx.drawTextWithShadow(c.textRenderer,zoneMode()&&first!=null?"ПКМ — второй угол":"ПКМ — выбрать | F7 — меню | Num1 — выход",8,20,0xFFFFFFFF);
+            ctx.drawTextWithShadow(c.textRenderer,zoneMode()&&first!=null?"ПКМ — второй угол":"ПКМ — добавить | ЛКМ — удалить | F7 — меню",8,20,0xFFFFFFFF);
         });
         WorldRenderEvents.AFTER_ENTITIES.register(context->{
             var c=MinecraftClient.getInstance();

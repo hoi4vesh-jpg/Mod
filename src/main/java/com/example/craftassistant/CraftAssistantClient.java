@@ -103,8 +103,8 @@ public final class CraftAssistantClient implements ClientModInitializer {
                     QUICK_AUTOMATION.armQuickCraft(client, quickRecipe);
                 }
             }
-            if (SORTER.active()) SORTER.tick(client);
-            else { AUTOMATION.tick(client); QUICK_AUTOMATION.tick(client); }
+            SORTER.tick(client);
+            if (!SORTER.active()) { AUTOMATION.tick(client); QUICK_AUTOMATION.tick(client); }
         });
 
         ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {

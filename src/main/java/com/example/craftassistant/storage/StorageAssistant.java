@@ -54,6 +54,19 @@ public final class StorageAssistant {
     private record Consolidation(BlockPos from,BlockPos to,String key,StorageRules.Category category){}
     private Consolidation consolidation;
     private boolean carryingConsolidation;
+    private boolean suspended;
+    private long openSerial;
+    private Object cacheWorld;
+    private final TimedCache<BlockPos,List<ItemStack>> memory=new TimedCache<>(System::currentTimeMillis);
+    public boolean suspended(){return suspended;}
+    public boolean hasJob(){return active||suspended;}
+    public int cacheSize(){return memory.size();}
+    public void resetMemory(MinecraftClient c){if(hasJob())stop(c);memory.clear();log("CACHE_RESET");}
+    public void resume(MinecraftClient c){
+        if(!hasJob()||!scope.equals(StorageConfig.scope(c)))return;
+        if(active&&stage!=Stage.PAUSE){c.setScreen(null);return;}
+        suspended=false;active=true;noProgress=0;rejectedItems.clear();deferredAudits.clear();stage=Stage.CHOOSE;delay=2;previousPause="";c.setScreen(null);say(c,"Продолжаю сохранённую задачу.");
+    }
     private boolean surveying, surveyDone;
     private int noProgress, sessionFailures;
     private int surveySettle;
@@ -92,7 +105,9 @@ public final class StorageAssistant {
     }
     public void start(MinecraftClient c,Source selected) {
         if(c.player==null || c.world==null || StorageConfig.scope(c).isEmpty()) return;
+        if(hasJob()&&source==selected&&scope.equals(StorageConfig.scope(c))){resume(c);return;}
         stop(c); source=selected; scope=StorageConfig.scope(c);
+        if(cacheWorld!=c.world){memory.clear();cacheWorld=c.world;}
         exhausted.clear();audited.clear();deferredAudits.clear();blockedDestinations.clear();failedCompression.clear();
         movedCount=0;previousPause="";auditing=false;fallbackDeposit=false;
         rejectedItems.clear();observations.clear();autoTargets.clear();machineOutputs.clear();protectedMachines.clear();machineInputs.clear();snapshots.clear();consolidationRanks.clear();failedPairs.clear();consolidation=null;carryingConsolidation=false;observedHalves.clear();scannedChunks.clear();surveying=false;surveyDone=false;noProgress=0;
@@ -106,7 +121,7 @@ public final class StorageAssistant {
         if(c.player!=null && owned!=null && c.player.currentScreenHandler==owned && owned.getCursorStack().isEmpty())
             c.player.closeHandledScreen();
         if(active) log("STOP moved="+movedCount+" status="+status);
-        owned=null;active=false;status="Остановлено";
+        owned=null;active=false;suspended=false;status="Остановлено";
     }
     private void say(MinecraftClient c,String text) {
         status=text;log(text);if(c.player!=null)c.player.sendMessage(Text.literal("[Storage Assistant] "+text),false);
@@ -122,9 +137,10 @@ public final class StorageAssistant {
     private void pause(MinecraftClient c,String text) {
         walk.stop(c);
         surveying=false;
+        if(position!=null&&owned!=null)memory.remove(canonical(c,position));
         if(owned!=null && c.player.currentScreenHandler==owned && owned.getCursorStack().isEmpty()) c.player.closeHandledScreen();
         owned=null;stage=Stage.PAUSE;delay=60;
-        if(++noProgress>=4){active=false;say(c,"Пауза: нет прогресса. "+text+" Проверь место или доступ, затем запусти снова.");return;}
+        if(++noProgress>=4){active=false;suspended=true;say(c,"Пауза: нет прогресса. "+text+" F7 — Продолжить.");return;}
         if(!text.equals(previousPause)){previousPause=text;say(c,text);}else status=text;
     }
     private boolean eligible(ItemStack stack) {
@@ -197,6 +213,7 @@ public final class StorageAssistant {
         auditing=audit;fallbackDeposit=reserve;auditIncomplete=false;sessionFailures=0;
         BlockHitResult hit=WarehouseWalk.visible(c,c.player.getEyePos(),pos);
         if(hit==null)return false;
+        openSerial=InventorySync.serial();
         c.interactionManager.interactBlock(c.player,Hand.MAIN_HAND,hit);
         stage=Stage.OPEN;delay=60;return true;
     }
@@ -412,6 +429,9 @@ public final class StorageAssistant {
             if(other!=null&&!inAutoZone(other)){log("SURVEY_SKIP_PARTIAL_DOUBLE "+p);continue;}
             if(compatibleChest(c,p))autoTargets.add(canonical(c,p));
         }
+        for(var pos:autoTargets)if(!observations.containsKey(pos)&&c.world.isChunkLoaded(pos)&&container(c,pos)){
+            var cached=memory.get(pos);if(cached!=null){recordObservation(c,pos,cached);snapshots.put(pos,cached);log("SURVEY_CACHE pos="+pos);}
+        }
         var pendingPoints=autoTargets.stream().filter(p->!observations.containsKey(p)).sorted(Comparator.comparingDouble(p->c.player.squaredDistanceTo(Vec3d.ofCenter(p)))).toList();
         for(var p:pendingPoints)if(reach(c,p)){
             if(openBlock(c,p,false,null)){surveying=true;return;}
@@ -438,41 +458,46 @@ public final class StorageAssistant {
         config.applyAssignments(scope,assignments,inputs,observed);
         rankConsolidationTargets();
         surveyDone=true;surveying=false;noProgress=0;
-        say(c,"Инвентаризация: "+observations.size()+" контейнеров; назначений "+assignments.size()+"; выходов печей "+inputs.size()+". Начинаю сортировку.");
+        say(c,"Инвентаризация: "+observations.size()+" контейнеров; назначений "+assignments.size()+"; источников "+inputs.size()+". Начинаю сортировку.");
     }
     private void observe(MinecraftClient c){
         if(owned==null||owned!=c.player.currentScreenHandler||!validOpen(c,owned)||!owned.getCursorStack().isEmpty()){pause(c,"Интерфейс инвентаризации изменился.");return;}
+        var items=new ArrayList<ItemStack>();for(int i=0;i<slots(owned);i++)items.add(owned.getSlot(i).getStack().copy());
+        recordObservation(c,position,items);noProgress=0;close(c);
+    }
+    private void recordObservation(MinecraftClient c,BlockPos pos,List<ItemStack> items){
         var counts=new EnumMap<StorageRules.Category,Integer>(StorageRules.Category.class);
-        int boundary=slots(owned),usable=boundary;
+        int boundary=items.size(),usable=boundary;
         for(int i=0;i<boundary;i++){
-            var stack=owned.getSlot(i).getStack();var cat=category(stack);
+            var stack=items.get(i);var cat=category(stack);
             if(cat!=null)counts.merge(cat,1,Integer::sum);else if(!stack.isEmpty())usable--;
         }
-        BlockPos other=otherChestHalf(c,position);
-        int role=furnaceRole(c,position);
+        BlockPos other=otherChestHalf(c,pos);
+        int role=furnaceRole(c,pos);
         if(other!=null){int second=furnaceRole(c,other);if(role==0)role=second;else if(second!=0&&second!=role)role=3;}
-        if(other!=null)observedHalves.put(position,other);
-        var fixed=config.manualDestination(scope,position);
+        if(other!=null)observedHalves.put(pos,other);
+        var fixed=config.manualDestination(scope,pos);
         if(fixed==null&&other!=null)fixed=config.manualDestination(scope,other);
-        boolean sourceOnly=config.manualDirty(scope,position)||(other!=null&&config.manualDirty(scope,other));
-        if(role==1){machineInputs.add(position);if(other!=null)machineInputs.add(other);if(fixed==null&&!sourceOnly){fixed=StorageRules.Category.SMELT;counts.clear();}}
-        if(role==2&&fixed==null){sourceOnly=true;machineOutputs.add(position);
+        boolean sourceOnly=config.manualDirty(scope,pos)||(other!=null&&config.manualDirty(scope,other));
+        if(role==1){machineInputs.add(pos);if(other!=null)machineInputs.add(other);if(fixed==null&&!sourceOnly){fixed=StorageRules.Category.SMELT;counts.clear();}}
+        if(role==2&&fixed==null){sourceOnly=true;machineOutputs.add(pos);
             if(config.compress())for(int k=0;k<boundary;k++){
-                ItemStack raw=owned.getSlot(k).getStack();if(category(raw)==null)continue;
+                ItemStack raw=items.get(k);if(category(raw)==null)continue;
                 String out=StorageRules.compressed(Registries.ITEM.getId(raw.getItem()).getPath());
                 if(out!=null){var outputCategory=StorageRules.classify(out);if(outputCategory!=category(raw))counts.merge(outputCategory,1,Integer::sum);}
             }
         }
-        if(role==3){sourceOnly=true;fixed=null;counts.clear();protectedMachines.add(position);if(other!=null)protectedMachines.add(other);}
-        observations.put(position,new AutoLayout.Chest(position.toShortString(),position.getX(),position.getY(),position.getZ(),usable,counts,fixed,sourceOnly));
-        log("SURVEY pos="+position+" slots="+boundary+" stock="+counts+" machineRole="+role);
-        noProgress=0;close(c);
+        if(role==3){sourceOnly=true;fixed=null;counts.clear();protectedMachines.add(pos);if(other!=null)protectedMachines.add(other);}
+        observations.put(pos,new AutoLayout.Chest(pos.toShortString(),pos.getX(),pos.getY(),pos.getZ(),usable,counts,fixed,sourceOnly));
+        log("SURVEY pos="+pos+" slots="+boundary+" stock="+counts+" machineRole="+role);
+
     }
     private void saveSnapshot(MinecraftClient c){
-        if(!inAutoZone(position)||slots(owned)==0)return;
+        if(slots(owned)==0)return;
         var list=new ArrayList<ItemStack>();
         for(int i=0;i<slots(owned);i++)list.add(owned.getSlot(i).getStack().copy());
-        snapshots.put(canonical(c,position),List.copyOf(list));
+        var key=canonical(c,position);var saved=List.copyOf(list);memory.put(key,saved);
+        if(inAutoZone(position))snapshots.put(key,saved);
     }
     private void rankConsolidationTargets(){
         consolidationRanks.clear();
@@ -525,7 +550,7 @@ public final class StorageAssistant {
         log("CONSOLIDATE_UNREACHABLE "+target);
     }
     private void close(MinecraftClient c) {
-        if(source==Source.AUTO&&position!=null&&owned!=null&&c.player.currentScreenHandler==owned)saveSnapshot(c);
+        if(position!=null&&owned!=null&&c.player.currentScreenHandler==owned&&InventorySync.after(owned,openSerial))saveSnapshot(c);
         if(owned!=null && c.player.currentScreenHandler==owned && owned.getCursorStack().isEmpty())c.player.closeHandledScreen();
         if(surveying){surveying=false;}
         else if(consolidation!=null){
@@ -566,8 +591,12 @@ public final class StorageAssistant {
         close(c);
     }
     public void tick(MinecraftClient c) {
+        if(cacheWorld!=null&&cacheWorld!=c.world){memory.clear();cacheWorld=null;}
+        if(suspended&&(!scope.equals(StorageConfig.scope(c))||c.player==null)){stop(c);return;}
         if(!active)return;
         if(c.player==null||c.world==null||c.interactionManager==null||!scope.equals(StorageConfig.scope(c))){stop(c);return;}
+        if(c.currentScreen instanceof net.minecraft.client.gui.screen.GameMenuScreen){c.setScreen(null);return;}
+        if(c.currentScreen instanceof com.example.craftassistant.ui.StorageScreen || c.currentScreen instanceof com.example.craftassistant.ui.ZoneResizeScreen){if(stage==Stage.WALK){walk.stop(c);stage=Stage.CHOOSE;delay=2;}return;}
         switch(stage){
             case CHOOSE -> {if(delay>0){delay--;return;}choose(c);}
             case WALK -> {
@@ -589,11 +618,11 @@ public final class StorageAssistant {
                 ScreenHandler live=c.player.currentScreenHandler;
                 if(live!=c.player.playerScreenHandler){
                     if(!validOpen(c,live)){pause(c,"Неизвестный интерфейс; клики не отправлены.");return;}
-                    owned=live;stage=surveying?Stage.SURVEY:Stage.TRANSFER;delay=surveying?10:3;return;
+                    owned=live;stage=surveying?Stage.SURVEY:Stage.TRANSFER;delay=surveying?40:3;return;
                 }
                 if(--delay<=0)pause(c,"Сервер не открыл контейнер; повтор после паузы.");
             }
-            case SURVEY -> {if(delay>0){delay--;return;}observe(c);}
+            case SURVEY -> {if(owned!=null&&InventorySync.after(owned,openSerial)){observe(c);return;}if(--delay<=0)pause(c,"Не получены данные сундука.");}
             case TRANSFER -> {if(delay>0){delay--;return;}transfer(c);}
             case WAIT -> {
                 if(owned==null||c.player.currentScreenHandler!=owned||!validOpen(c,owned)){pause(c,"Контейнер изменился при переносе.");return;}
