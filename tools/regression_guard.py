@@ -713,11 +713,11 @@ checks.update({
         "if(dirty(scope,pos)) return null;" in storage_config and "config.destination(scope,position)!=category" in sorter
     ),
     "storage engine and crafting engines do not run concurrently": (
-        "if (SORTER.active()) SORTER.tick(client);" in client and "SORTER.active()" in screen
+        "SORTER.tick(client);" in client and "if (!SORTER.active())" in client and "SORTER.active()" in screen
     ),
 })
 checks.update({
-    "warehouse navigation is optional and bounded to flat loaded terrain": (
+    "warehouse navigation is optional and bounded to loaded terrain": (
         "config.walk()" in sorter and "case WALK" in sorter
         and (ROOT/"src/test/java/com/example/craftassistant/storage/FlatRouteTest.java").is_file()
         and "Route3D.find" in read("src/main/java/com/example/craftassistant/storage/WarehouseWalk.java")

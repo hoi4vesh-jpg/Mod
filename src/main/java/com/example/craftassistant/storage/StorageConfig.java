@@ -84,14 +84,20 @@ public final class StorageConfig {
     }
     public void applyAssignments(String scope,java.util.Map<BlockPos,StorageRules.Category> assignments,java.util.Set<BlockPos> dirty,java.util.Set<BlockPos> observed){
         points.removeIf(p->p.scope().equals(scope)&&p.generated()&&observed.contains(p.pos()));
-        for(var e:assignments.entrySet())if(!dirty.contains(e.getKey())&&manualDestination(scope,e.getKey())==null&&!manualDirty(scope,e.getKey()))points.add(new Point(scope,e.getKey().getX(),e.getKey().getY(),e.getKey().getZ(),e.getValue(),false,true));
-        for(var pos:dirty)if(manualDestination(scope,pos)==null&&!manualDirty(scope,pos))points.add(new Point(scope,pos.getX(),pos.getY(),pos.getZ(),null,true,true));
+        for(var e:assignments.entrySet())if(!excluded(scope,e.getKey())&&!dirty.contains(e.getKey())&&manualDestination(scope,e.getKey())==null&&!manualDirty(scope,e.getKey()))points.add(new Point(scope,e.getKey().getX(),e.getKey().getY(),e.getKey().getZ(),e.getValue(),false,true));
+        for(var pos:dirty)if(!excluded(scope,pos)&&manualDestination(scope,pos)==null&&!manualDirty(scope,pos))points.add(new Point(scope,pos.getX(),pos.getY(),pos.getZ(),null,true,true));
         save();
     }
     public boolean resize(Zone original,Zone replacement){
         int index=zones.indexOf(original);if(index<0)return false;zones.set(index,replacement);
         points.removeIf(p->p.generated()&&p.scope().equals(original.scope())&&original.contains(p.pos())&&!replacement.contains(p.pos()));
         save();return true;
+    }
+    public boolean excluded(String scope,BlockPos pos){return points(scope).stream().anyMatch(p->p.pos().equals(pos)&&!p.dirty()&&p.category()==null);}
+    public void unbind(String scope,BlockPos pos){
+        points.removeIf(p->p.scope().equals(scope)&&p.pos().equals(pos));
+        if(zones(scope).stream().anyMatch(z->z.contains(pos)))points.add(new Point(scope,pos.getX(),pos.getY(),pos.getZ(),null,false,false));
+        save();
     }
     public void remove(String scope,BlockPos pos) {
         points.removeIf(p->p.scope().equals(scope)&&p.pos().equals(pos));save();

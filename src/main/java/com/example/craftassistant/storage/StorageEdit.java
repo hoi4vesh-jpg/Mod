@@ -27,7 +27,7 @@ public final class StorageEdit {
     public static void stop(){mode=null;first=null;scope="";}
     public static void start(MinecraftClient c,Mode selected,StorageRules.Category cat){
         if(c.player==null||StorageConfig.scope(c).isEmpty())return;
-        if(CraftAssistantClient.AUTOMATION.isActive()||CraftAssistantClient.QUICK_AUTOMATION.isActive()||CraftAssistantClient.SORTER.active())return;
+        if(CraftAssistantClient.AUTOMATION.isActive()||CraftAssistantClient.QUICK_AUTOMATION.isActive()||CraftAssistantClient.SORTER.hasJob())return;
         mode=selected;category=cat;scope=StorageConfig.scope(c);first=null;c.setScreen(null);
         c.player.sendMessage(Text.literal("[Склад] ПКМ — назначить, ЛКМ — удалить, F7 — меню, Num1 — выход."),false);
     }
@@ -40,7 +40,7 @@ public final class StorageEdit {
             if(hand!=Hand.MAIN_HAND)return ActionResult.FAIL;
             var cfg=CraftAssistantClient.SORTER.config();
             if(zoneMode()||mode==Mode.REMOVE){if(first!=null){first=null;}else cfg.removeZoneAt(scope,pos);}
-            else if(StorageAssistant.container(mc,pos)){cfg.remove(scope,pos);var other=StorageAssistant.otherChestHalf(mc,pos);if(other!=null)cfg.remove(scope,other);}
+            else if(StorageAssistant.container(mc,pos)){cfg.unbind(scope,pos);var other=StorageAssistant.otherChestHalf(mc,pos);if(other!=null)cfg.unbind(scope,other);}
             player.sendMessage(Text.literal("[Склад] Разметка снята."),true);return ActionResult.FAIL;
         });
         UseBlockCallback.EVENT.register((player,world,hand,hit)->{
@@ -53,7 +53,7 @@ public final class StorageEdit {
                 else {boolean ok=cfg.addZone(scope,first,pos,mode==Mode.ZONE?category:null,mode==Mode.DIRTY_ZONE,mode==Mode.AUTO_ZONE);first=null;player.sendMessage(Text.literal(ok?"Зона сохранена":"Не удалось сохранить зону"),true);}
             } else if(StorageAssistant.container(c,pos)){
                 BlockPos other=StorageAssistant.otherChestHalf(c,pos);
-                if(mode==Mode.REMOVE){cfg.remove(scope,pos);if(other!=null)cfg.remove(scope,other);}
+                if(mode==Mode.REMOVE){cfg.unbind(scope,pos);if(other!=null)cfg.unbind(scope,other);}
                 else {cfg.bind(scope,pos,mode==Mode.DIRTY?null:category,mode==Mode.DIRTY);if(other!=null)cfg.bind(scope,other,mode==Mode.DIRTY?null:category,mode==Mode.DIRTY);}
                 player.sendMessage(Text.literal("[Склад] "+label()+": "+pos.toShortString()),true);
             }
@@ -76,7 +76,7 @@ public final class StorageEdit {
             var vertices=context.consumers().getBuffer(RenderLayer.getLines());
             for(var point:cfg.points(scope)){
                 if(c.player.squaredDistanceTo(net.minecraft.util.math.Vec3d.ofCenter(point.pos()))>4096)continue;
-                int color=point.dirty()?0xFFAA44:point.category().color();
+                int color=point.dirty()?0xFFAA44:point.category()==null?0x777777:point.category().color();
                 draw(matrices,vertices,new Box(point.pos()).expand(0.01),color);
             }
             for(var zone:cfg.zones(scope)){

@@ -40,7 +40,7 @@ public final class StorageScreen extends Screen {
         addDrawableChild(WarehouseButton.builder(Text.literal("Ходьба: "+(cfg.walk()?"вкл":"выкл")),b->{cfg.toggleWalk();b.setMessage(Text.literal("Ходьба: "+(cfg.walk()?"вкл":"выкл")));})
             .dimensions(x+half+6,y+step*2,half,bh).build());
 
-            addDrawableChild(WarehouseButton.builder(Text.literal("Сброс памяти ("+CraftAssistantClient.SORTER.cacheSize()+")"),b->{CraftAssistantClient.SORTER.resetMemory(client);clearChildren();init();}).dimensions(x,y+step*4,w,bh).build());
+            addDrawableChild(WarehouseButton.builder(Text.literal("Сброс памяти ("+CraftAssistantClient.SORTER.cacheSize()+")"),b->{if(CraftAssistantClient.SORTER.hasJob()){message="Сначала останови задачу.";return;}CraftAssistantClient.SORTER.resetMemory(client);clearChildren();init();}).dimensions(x,y+step*4,w,bh).build());
             addDrawableChild(WarehouseButton.builder(Text.literal("Назад"),b->{settings=false;clearChildren();init();}).dimensions(x,y+step*3,w,bh).build());return;
         }
         if(dropdown){

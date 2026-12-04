@@ -85,7 +85,7 @@ public final class CraftAssistantClient implements ClientModInitializer {
                 if (client.currentScreen != null && !(client.currentScreen instanceof CraftingScreen)) {
                     continue;
                 }
-                if (AUTOMATION.isActive() || SORTER.active()) {
+                if (AUTOMATION.isActive() || SORTER.hasJob()) {
                     client.player.sendMessage(Text.literal(
                             "[Craft Assistant] Сначала останови основной автокрафт. Быстрый крафт работает отдельно."), false);
                     continue;
@@ -109,7 +109,8 @@ public final class CraftAssistantClient implements ClientModInitializer {
 
         ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
             ScreenKeyboardEvents.beforeKeyPress(screen).register((currentScreen, key, scancode, modifiers) -> {
-                if (key == GLFW.GLFW_KEY_F8) { openDiagnostics(client); }
+                if (key == GLFW.GLFW_KEY_F7 && !(currentScreen instanceof com.example.craftassistant.ui.StorageScreen) && client.player!=null && client.player.currentScreenHandler==client.player.playerScreenHandler) { client.setScreen(new com.example.craftassistant.ui.StorageScreen()); }
+                else if (key == GLFW.GLFW_KEY_F8) { openDiagnostics(client); }
                 else if (key == GLFW.GLFW_KEY_KP_1 || key == GLFW.GLFW_KEY_H) {
                     AUTOMATION.stop(client);
                     QUICK_AUTOMATION.stop(client);

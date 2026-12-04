@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.37 — 2026-12-04
+- Bounded weighted 3D route planner: one-block steps, jump, limited straight-line sprint; custom flat warehouse controls.
+- Keep explicit exclusions inside zones and protect pending jobs from competing crafting tasks. Correct regression guard for new dispatcher.
+
 ## 0.1.0-alpha.36 — 2026-12-04
 - Resume paused sorting, retain twenty-minute session cache, use server inventory sync for faster survey, ignore game pause menu.
 - Left-click unbinds, right-click assigns; zone editor with adjustable six faces; new colored warehouse controls.

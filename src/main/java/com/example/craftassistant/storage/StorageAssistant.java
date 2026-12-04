@@ -63,7 +63,7 @@ public final class StorageAssistant {
     public int cacheSize(){return memory.size();}
     public void resetMemory(MinecraftClient c){if(hasJob())stop(c);memory.clear();log("CACHE_RESET");}
     public void resume(MinecraftClient c){
-        if(!hasJob()||!scope.equals(StorageConfig.scope(c)))return;
+        if(!hasJob()||!scope.equals(StorageConfig.scope(c))||com.example.craftassistant.CraftAssistantClient.AUTOMATION.isActive()||com.example.craftassistant.CraftAssistantClient.QUICK_AUTOMATION.isActive())return;
         if(active&&stage!=Stage.PAUSE){c.setScreen(null);return;}
         suspended=false;active=true;noProgress=0;rejectedItems.clear();deferredAudits.clear();stage=Stage.CHOOSE;delay=2;previousPause="";c.setScreen(null);say(c,"Продолжаю сохранённую задачу.");
     }
@@ -137,7 +137,7 @@ public final class StorageAssistant {
     private void pause(MinecraftClient c,String text) {
         walk.stop(c);
         surveying=false;
-        if(position!=null&&owned!=null)memory.remove(canonical(c,position));
+        if(position!=null&&owned!=null){var key=canonical(c,position);memory.remove(key);snapshots.remove(key);if(!surveyDone)observations.remove(key);}
         if(owned!=null && c.player.currentScreenHandler==owned && owned.getCursorStack().isEmpty()) c.player.closeHandledScreen();
         owned=null;stage=Stage.PAUSE;delay=60;
         if(++noProgress>=4){active=false;suspended=true;say(c,"Пауза: нет прогресса. "+text+" F7 — Продолжить.");return;}
@@ -203,7 +203,7 @@ public final class StorageAssistant {
         return points.stream().filter(p->allowedArea(p)&&!blockedDestinations.contains(p)&&config.destination(scope,p)==cat
             && c.world.isChunkLoaded(p)&&container(c,p)&&compatibleChest(c,p)).toList();
     }
-    private boolean allowedArea(BlockPos pos){return source!=Source.AUTO||inAutoZone(pos)&&!protectedMachines.contains(pos);}
+    private boolean allowedArea(BlockPos pos){return !config.excluded(scope,pos)&&(source!=Source.AUTO||inAutoZone(pos)&&!protectedMachines.contains(pos));}
     private boolean openBlock(MinecraftClient c,BlockPos pos,boolean output,StorageRules.Category cat) {
         return openBlock(c,pos,output,cat,false,false);
     }
@@ -235,7 +235,7 @@ public final class StorageAssistant {
     private boolean validOpen(MinecraftClient c,ScreenHandler h) {
         if(pickaxe) return h instanceof GenericContainerScreenHandler g && c.currentScreen instanceof GenericContainerScreen screen
             && store.matchesPickaxeStorage(screen.getTitle().getString(),g.getRows());
-        if(!reach(c,position))return false;
+        if(!container(c,position)||!compatibleChest(c,position))return false;
         if(surveying)return autoTargets.contains(position)&&slots(h)>0;
         if(consolidation!=null&&!deposit&&position.equals(consolidation.from()))return allowedArea(position)&&config.destination(scope,position)==consolidation.category()&&slots(h)>0;
         if(fallbackDeposit){if(!config.fallback()||!config.unassigned(scope,position))return false;
@@ -427,7 +427,7 @@ public final class StorageAssistant {
         for(var p:discovered.containers()){
             BlockPos other=otherChestHalf(c,p);
             if(other!=null&&!inAutoZone(other)){log("SURVEY_SKIP_PARTIAL_DOUBLE "+p);continue;}
-            if(compatibleChest(c,p))autoTargets.add(canonical(c,p));
+            if(!config.excluded(scope,p)&&(other==null||!config.excluded(scope,other))&&compatibleChest(c,p))autoTargets.add(canonical(c,p));
         }
         for(var pos:autoTargets)if(!observations.containsKey(pos)&&c.world.isChunkLoaded(pos)&&container(c,pos)){
             var cached=memory.get(pos);if(cached!=null){recordObservation(c,pos,cached);snapshots.put(pos,cached);log("SURVEY_CACHE pos="+pos);}
@@ -595,7 +595,7 @@ public final class StorageAssistant {
         if(suspended&&(!scope.equals(StorageConfig.scope(c))||c.player==null)){stop(c);return;}
         if(!active)return;
         if(c.player==null||c.world==null||c.interactionManager==null||!scope.equals(StorageConfig.scope(c))){stop(c);return;}
-        if(c.currentScreen instanceof net.minecraft.client.gui.screen.GameMenuScreen){c.setScreen(null);return;}
+        if(c.currentScreen instanceof net.minecraft.client.gui.screen.GameMenuScreen){if(stage==Stage.WALK){walk.stop(c);stage=Stage.CHOOSE;delay=2;}c.setScreen(null);return;}
         if(c.currentScreen instanceof com.example.craftassistant.ui.StorageScreen || c.currentScreen instanceof com.example.craftassistant.ui.ZoneResizeScreen){if(stage==Stage.WALK){walk.stop(c);stage=Stage.CHOOSE;delay=2;}return;}
         switch(stage){
             case CHOOSE -> {if(delay>0){delay--;return;}choose(c);}
