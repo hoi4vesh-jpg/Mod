@@ -338,7 +338,7 @@ checks = {
     ),
     "custom saved-recipe grid fill batches placements from each source stack": (
         "long totalToMove = portions.stream().mapToLong(Portion::count).sum();" in automation
-        and "Pick up each source stack once if grouping wins" in automation
+        and "MixedDragPlan.choose(" in automation and "transferPlan.rest()" in automation
         and "fastLocalGridFillActions = !currentBatchUsesRecipeBook;" in automation
         and "fastLocalGridFillActions" in automation
         and "? 1" in automation
