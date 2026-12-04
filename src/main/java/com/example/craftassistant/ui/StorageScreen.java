@@ -63,7 +63,7 @@ public final class StorageScreen extends Screen {
         addDrawableChild(ButtonWidget.builder(Text.literal("Инвентарь"),b->start(StorageAssistant.Source.INVENTORY)).dimensions(x,y+120,third,20).build());
         addDrawableChild(ButtonWidget.builder(Text.literal("Кирка"),b->start(StorageAssistant.Source.PICKAXE)).dimensions(x+third+4,y+120,third,20).build());
         addDrawableChild(ButtonWidget.builder(Text.literal("Грязные"),b->start(StorageAssistant.Source.DIRTY)).dimensions(x+2*(third+4),third+y+120-third,third,20).build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("Стоп"),b->{CraftAssistantClient.SORTER.stop(client);message="Остановлено.";}).dimensions(x,y+144,half,20).build());
+        addDrawableChild(ButtonWidget.builder(Text.literal("Стоп"),b->{CraftAssistantClient.SORTER.stop(client);com.example.craftassistant.storage.StorageEdit.stop();message="Остановлено.";}).dimensions(x,y+144,half,20).build());
         addDrawableChild(ButtonWidget.builder(Text.literal("Назад"),b->client.setScreen(new CraftAssistantScreen())).dimensions(x+half+4,y+144,half,20).build());
     }
     private void edit(com.example.craftassistant.storage.StorageEdit.Mode mode){

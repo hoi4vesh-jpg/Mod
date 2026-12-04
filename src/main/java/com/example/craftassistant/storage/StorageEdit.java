@@ -40,7 +40,9 @@ public final class StorageEdit {
                 if(first==null){first=pos;player.sendMessage(Text.literal("[Склад] Первый угол выбран."),true);}
                 else {boolean ok=cfg.addZone(scope,first,pos,category);first=null;player.sendMessage(Text.literal(ok?"Зона сохранена":"Зона слишком велика"),true);}
             } else if(StorageAssistant.container(c,pos)){
-                if(mode==Mode.REMOVE)cfg.remove(scope,pos);else cfg.bind(scope,pos,mode==Mode.DIRTY?null:category,mode==Mode.DIRTY);
+                BlockPos other=StorageAssistant.otherChestHalf(c,pos);
+                if(mode==Mode.REMOVE){cfg.remove(scope,pos);if(other!=null)cfg.remove(scope,other);}
+                else {cfg.bind(scope,pos,mode==Mode.DIRTY?null:category,mode==Mode.DIRTY);if(other!=null)cfg.bind(scope,other,mode==Mode.DIRTY?null:category,mode==Mode.DIRTY);}
                 player.sendMessage(Text.literal("[Склад] "+label()+": "+pos.toShortString()),true);
             }
             return ActionResult.FAIL; // editing does not open or modify the container

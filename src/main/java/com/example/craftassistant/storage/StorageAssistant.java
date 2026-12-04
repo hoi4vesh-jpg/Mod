@@ -97,7 +97,7 @@ public final class StorageAssistant {
         try {
             var dir=net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir();
             java.nio.file.Files.createDirectories(dir);
-            com.example.craftassistant.automation.DiagnosticTrace.append(dir.resolve("craft-assistant-storage.log"),
+            com.example.craftassistant.diagnostics.DiagnosticTrace.append(dir.resolve("craft-assistant-storage.log"),
                 java.time.LocalDateTime.now()+" "+message+"\n",2L*1024*1024);
         } catch(Exception error){org.slf4j.LoggerFactory.getLogger("Craft Assistant").warn("Storage diagnostic write failed",error);}
     }
@@ -117,8 +117,24 @@ public final class StorageAssistant {
         for(int i=0;i<36;i++){var s=c.player.getInventory().getStack(i);
             if(s.isEmpty() || (ItemStack.canCombine(s,wanted)&&s.getCount()<s.getMaxCount()))return true;}return false;
     }
+    public static BlockPos otherChestHalf(MinecraftClient c,BlockPos pos){
+        var state=c.world.getBlockState(pos);
+        if(state.getBlock() instanceof ChestBlock && state.get(ChestBlock.CHEST_TYPE)!=net.minecraft.block.enums.ChestType.SINGLE)
+            return pos.offset(ChestBlock.getFacing(state));
+        return null;
+    }
+    private boolean compatibleChest(MinecraftClient c,BlockPos pos){
+        BlockPos other=otherChestHalf(c,pos);
+        if(other==null)return true;
+        if(!c.world.isChunkLoaded(other)||!container(c,other))return false;
+        // A double chest with conflicting explicit categories must not be used.
+        var left=config.destination(scope,pos);var right=config.destination(scope,other);
+        return (left==null||right==null||left==right)
+            && !(config.dirty(scope,pos)&&right!=null)
+            && !(config.dirty(scope,other)&&left!=null);
+    }
     private boolean reach(MinecraftClient c,BlockPos pos) {
-        return c.player.squaredDistanceTo(Vec3d.ofCenter(pos))<=20.25 && container(c,pos)
+        return c.player.squaredDistanceTo(Vec3d.ofCenter(pos))<=20.25 && container(c,pos) && compatibleChest(c,pos)
             && WarehouseWalk.visible(c,c.player.getEyePos(),pos)!=null;
     }
     private List<BlockPos> nearby(MinecraftClient c,StorageRules.Category cat) {
@@ -185,7 +201,9 @@ public final class StorageAssistant {
         if(pickaxe) return h instanceof GenericContainerScreenHandler g && c.currentScreen instanceof GenericContainerScreen screen
             && store.matchesPickaxeStorage(screen.getTitle().getString(),g.getRows());
         if(!reach(c,position))return false;
-        if(fallbackDeposit){if(!config.fallback()||!config.unassigned(scope,position))return false;}
+        if(fallbackDeposit){if(!config.fallback()||!config.unassigned(scope,position))return false;
+            BlockPos other=otherChestHalf(c,position);
+            if(other!=null&&!config.unassigned(scope,other))return false;}
         else if(deposit && config.destination(scope,position)!=category)return false;
         if(auditing){if(config.destination(scope,position)!=category)return false;}
         else if(!deposit && !config.dirty(scope,position))return false;
@@ -283,7 +301,7 @@ public final class StorageAssistant {
             pause(c,"Нет свободного доступного назначения или ровного маршрута. Подойди к зоне или освободи сундук.");return;
         }
         if(auditNext(c,true))return;
-        if(source==Source.INVENTORY){active=false;say(c,"Сортировка инвентаря завершена.");return;}
+        if(source==Source.INVENTORY){active=false;say(c,"Доступные контейнеры обработаны. Переносов предметов: "+movedCount+".");return;}
         if(source==Source.PICKAXE){
             if(pickaxeDone){active=false;say(c,"Доступные ресурсы кирки отсортированы.");return;}
             openPickaxe(c);return;
@@ -298,7 +316,7 @@ public final class StorageAssistant {
     }
     private void close(MinecraftClient c) {
         if(owned!=null && c.player.currentScreenHandler==owned && owned.getCursorStack().isEmpty())c.player.closeHandledScreen();
-        if(auditing){if(!sourceMoved && position!=null)audited.add(position);}
+        if(auditing){if(!sourceMoved && position!=null){audited.add(position);BlockPos other=otherChestHalf(c,position);if(other!=null)audited.add(other);}}
         else if(!deposit){if(pickaxe)pickaxeDone=!sourceMoved;else if(!sourceMoved && position!=null)exhausted.add(position);}
         log("CLOSE pos="+position+" deposit="+deposit+" audit="+auditing+" moved="+sourceMoved);
         owned=null;stage=Stage.CLOSE;delay=4;

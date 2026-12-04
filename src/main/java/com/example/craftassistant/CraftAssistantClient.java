@@ -72,7 +72,7 @@ public final class CraftAssistantClient implements ClientModInitializer {
                 return;
             }
             while (openBinding.wasPressed()) {
-                if (client.player != null) client.setScreen(new CraftAssistantScreen());
+                if (client.player != null) { com.example.craftassistant.storage.StorageEdit.stop(); client.setScreen(new CraftAssistantScreen()); }
             }
             while (stopBinding.wasPressed()) {
                 AUTOMATION.stop(client);
