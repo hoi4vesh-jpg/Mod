@@ -162,12 +162,13 @@ public final class CraftAutomation {
 
     public boolean isActive() { return active; }
     public boolean isWaitingForResources() {
-        return active && (stage == Stage.WAITING_FOR_RESOURCES || stage == Stage.WAITING_FOR_RESCAN);
+        return active && (stage == Stage.WAITING_FOR_RESOURCES || stage == Stage.WAITING_FOR_RESCAN || stage == Stage.WAITING_FOR_INVENTORY_SPACE);
     }
 
     public void resourceSourceChanged(MinecraftClient client) {
         if (!active) return;
         if (!isWaitingForResources()) { stop(client); return; }
+        if (stage == Stage.WAITING_FOR_INVENTORY_SPACE) return;
         pickaxeFailures = 0;
         chestSweepsWithoutProgress = 0;
         containerPassInProgress = false;
@@ -392,6 +393,20 @@ public final class CraftAutomation {
             return;
         }
 
+        // The player may close the crafting GUI to unload into a chest.
+        // Keep the pause and do not touch the user's unloading menu or cursor.
+        if (stage == Stage.WAITING_FOR_OUTPUT_SPACE
+                && !(client.currentScreen instanceof CraftingScreen
+                    && client.player.currentScreenHandler instanceof CraftingScreenHandler)) {
+            outputPauseInitialized = false;
+            stage = Stage.WAITING_FOR_INVENTORY_SPACE;
+            status = "Разгрузи инвентарь. После закрытия меню подожду 2 секунды.";
+        }
+        if (stage == Stage.WAITING_FOR_INVENTORY_SPACE) {
+            tickInventorySpace(client);
+            return;
+        }
+
         // Do not reclaim the cursor while a planned click sequence still has
         // pending destinations. The cursor is temporarily used to move stacks.
         if (actions.isEmpty() && client.player.currentScreenHandler != null
@@ -458,10 +473,6 @@ public final class CraftAutomation {
             return;
         }
 
-        if (stage == Stage.WAITING_FOR_INVENTORY_SPACE) {
-            tickInventorySpace(client);
-            return;
-        }
         if (stage == Stage.WAITING_FOR_RESCAN) {
             // Do not close the settings UI while the player is changing source.
             if (client.currentScreen instanceof com.example.craftassistant.ui.CraftAssistantScreen) return;
@@ -705,6 +716,8 @@ public final class CraftAutomation {
                     recipeBookDisabledForStep = false;
                     if (isVerifiedResourceHandler(client) && client.player.currentScreenHandler.getCursorStack().isEmpty())
                         client.player.closeHandledScreen();
+                    if (client.currentScreen instanceof com.example.craftassistant.ui.CraftAssistantScreen)
+                        client.setScreen(null);
                     stage = Stage.WAITING_FOR_TABLE;
                     status = "Инвентарь занят: перехожу к доступному этапу «" + next.label() + "».";
                     notify(client.player, status);
@@ -721,7 +734,11 @@ public final class CraftAutomation {
             setMissing(collectingIntermediateOutputs
                     ? mergeMissingResources(intermediates, missingForCurrentStep(client.player))
                     : missingForCurrentStep(client.player));
-            if (canCollectAnyMissing(client.player) && occupied < 36) return false;
+            if (canCollectAnyMissing(client.player) && occupied < 36) {
+                refillingIntermediate = false;
+                drainingIntermediate = null;
+                return false;
+            }
             drainingIntermediate = null;
             refillingIntermediate = false;
             containerPassInProgress = false;
@@ -740,7 +757,8 @@ public final class CraftAutomation {
     }
 
     private void tickInventorySpace(MinecraftClient client) {
-        boolean menuReady = client.currentScreen == null || client.currentScreen instanceof CraftingScreen;
+        boolean menuReady = (client.currentScreen == null || client.currentScreen instanceof CraftingScreen)
+                && client.player.currentScreenHandler.getCursorStack().isEmpty();
         if (!inventoryResumeGate.ready(inventorySnapshot(client.player), menuReady)) return;
         if (handleCapacityPressure(client)) return;
         if (!rebuildPlanFromInventory(client)) return;
@@ -808,6 +826,18 @@ public final class CraftAutomation {
         long dy = (long) current.getY() - lastChestSearchCenter.getY();
         long dz = (long) current.getZ() - lastChestSearchCenter.getZ();
         return dx * dx + dy * dy + dz * dz >= 4;
+    }
+
+    private void enterOutputPause(MinecraftClient client, CraftingScreenHandler handler) {
+        RecipeDefinition recipe = plan.get(stepIndex).recipe();
+        long count = countInPlayerInventory(handler, recipe.output(), client.player);
+        String snapshot = inventorySnapshot(client.player);
+        outputPauseProduced = Math.max(0, count - inventoryCountBefore);
+        outputPauseInitialized = true;
+        outputResumeGate.reset(snapshot);
+        inventoryResumeGate.reset(snapshot);
+        stage = Stage.WAITING_FOR_OUTPUT_SPACE;
+        status = "Инвентарь заполнен — жду место и 2 секунды без изменений.";
     }
 
     private void tickWaitingForOutputSpace(MinecraftClient client, CraftingScreenHandler handler) {
@@ -2076,6 +2106,10 @@ public final class CraftAutomation {
             stableTicks = 0;
             timeout = SERVER_RESPONSE_TIMEOUT_TICKS;
             resultWaitRetries = 0;
+            if (inventoryFreeFor(client.player, result) < result.getCount()) {
+                enterOutputPause(client, handler);
+                return;
+            }
             click(client, handler, currentResultSlot, 0, SlotActionType.QUICK_MOVE);
             stage = Stage.WAIT_BATCH_DONE;
             status = "Крафчу партию " + currentBatchCrafts + " через Shift+ЛКМ · " + currentBurstDescription();
@@ -2141,7 +2175,7 @@ public final class CraftAutomation {
                     finishProducedBatch(client, handler, now - inventoryCountBefore, recipe);
                     return;
                 }
-                if (hasInventorySpace(client.player, remainingOutput)) {
+                if (inventoryFreeFor(client.player, remainingOutput) >= remainingOutput.getCount()) {
                     click(client, handler, currentResultSlot, 0, SlotActionType.QUICK_MOVE);
                     stableTicks = 0;
                     lastObservedOutputCount = now;
@@ -2150,7 +2184,7 @@ public final class CraftAutomation {
                     timeout = SERVER_RESPONSE_TIMEOUT_TICKS;
                     status = "Забираю следующую часть результата.";
                 } else {
-                    stage = Stage.WAITING_FOR_OUTPUT_SPACE;
+                    enterOutputPause(client, handler);
                     status = "Инвентарь заполнен — освободи место, результат ждёт в верстаке.";
                 }
                 return;
@@ -2167,7 +2201,11 @@ public final class CraftAutomation {
                 return;
             }
 
-            if (++resultWaitRetries <= 3 && hasInventorySpace(client.player, remainingOutput)) {
+            if (inventoryFreeFor(client.player, remainingOutput) < remainingOutput.getCount()) {
+                enterOutputPause(client, handler);
+                return;
+            }
+            if (++resultWaitRetries <= 3) {
                 lastCollectionAttemptCount = now;
                 click(client, handler, currentResultSlot, 0, SlotActionType.QUICK_MOVE);
                 timeout = SERVER_RESPONSE_TIMEOUT_TICKS;
@@ -2192,7 +2230,7 @@ public final class CraftAutomation {
                 timeout = SERVER_RESPONSE_TIMEOUT_TICKS;
                 stage = Stage.WAIT_FALLBACK_STORE;
             } else {
-                stage = Stage.WAITING_FOR_OUTPUT_SPACE;
+                enterOutputPause(client, handler);
             }
             return;
         }
@@ -2218,7 +2256,7 @@ public final class CraftAutomation {
             return;
         }
         if (--timeout <= 0) {
-            stage = Stage.WAITING_FOR_OUTPUT_SPACE;
+            enterOutputPause(client, handler);
             status = "Освободи место в инвентаре — результат ждёт перемещения.";
         }
     }

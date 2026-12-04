@@ -674,6 +674,20 @@ checks.update({
         and "CA-PICKAXE-TRANSFER-WAIT" in automation
     ),
 })
+checks.update({
+    "closing a full output grid preserves unloading pause before cursor handling": (
+        "inventoryResumeGate.reset(snapshot);" in automation
+        and "enterOutputPause(client, handler);" in automation
+        and automation.index("if (stage == Stage.WAITING_FOR_OUTPUT_SPACE\n") <
+            automation.index("// Do not reclaim the cursor")
+        and automation.index("tickInventorySpace(client);") <
+            automation.index("// Do not reclaim the cursor")
+    ),
+    "result collection requires room for the whole output": (
+        "inventoryFreeFor(client.player, result) < result.getCount()" in automation
+        and "inventoryFreeFor(client.player, remainingOutput) >= remainingOutput.getCount()" in automation
+    ),
+})
 failed = [name for name, ok in checks.items() if not ok]
 for name, ok in checks.items():
     print(f"[{'PASS' if ok else 'FAIL'}] {name}")

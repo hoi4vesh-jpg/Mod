@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-alpha.25 — 2026-12-04
+- Preserve the unloading cooldown when the crafting screen is closed to open a storage menu; do not touch the player's cursor while waiting.
+- Check room for the entire result before first or repeated result collection. Preserve resource mode changes during a capacity pause.
+- Includes all alpha.24 capacity planning and pickaxe transfer improvements.
+
 ## 0.1.0-alpha.24 — 2026-12-04
 - Under inventory pressure select a directly craftable downstream stage from the actual dependency plan instead of repeatedly requesting missing raw materials. When no useful stage or resource capacity remains, pause without cancelling the task.
 - Resume a capacity-paused task only after inventory contents are stable for 40 ticks following unloading, and a relevant menu is closed. Output-space waits use the same stability period and preserve confirmed batch accounting.
