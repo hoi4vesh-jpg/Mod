@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.43 — 2026-12-04
+- Recover from transient airborne conditions and movement while a route is being computed; bound waiting for a stable starting point.
+- Stop walking once a real access point becomes visible; verify the entire route against current collision geometry during execution.
+- Distinguish loaded container searches from exploration of unloaded chunks and cool down unsuccessful destinations during sorting.
+- Route diagnostics include search outcome, start and target count. Live server validation required.
+
 ## 0.1.0-alpha.42 — 2026-12-04
 - Survey considers every pending reachable chest before navigation, and searches for alternative access to all pending containers, not just the first eight. Both halves of double chests can be approached and opened while retaining canonical inventory identity.
 - Incremental bounded A* on client ticks with explicit success/exhaustion diagnostics, unclamped target distance, and re-planning around failed movement edges. No full-route computation blocking one game tick.

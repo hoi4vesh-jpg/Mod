@@ -804,6 +804,10 @@ checks.update({
  "survey all pending targets and both chest halves": "walkTo(c,candidates)" in sorter and "chestHit(c,pos)" in sorter and "surveyRetry" in sorter and "pendingPoints.stream().limit(8)" not in sorter,
  "navigation incremental search and recovery": "search.advance(96,4_000_000)" in read("src/main/java/com/example/craftassistant/storage/WarehouseWalk.java") and (ROOT/"src/test/java/com/example/craftassistant/storage/IncrementalRouteTest.java").is_file(),
 })
+checks.update({
+ "warehouse route search handles unloaded chunks separately": "if(!approaches.isEmpty())" in sorter and "walk.beginToward(c,target)" in sorter and "routeRetry" in sorter,
+ "warehouse route search handles moving origin and support wait": "searchOrigin" in read("src/main/java/com/example/craftassistant/storage/WarehouseWalk.java") and "awaitingGround" in read("src/main/java/com/example/craftassistant/storage/WarehouseWalk.java"),
+})
 failed = [name for name, ok in checks.items() if not ok]
 for name, ok in checks.items():
     print(f"[{'PASS' if ok else 'FAIL'}] {name}")

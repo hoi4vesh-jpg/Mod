@@ -36,3 +36,6 @@ The planner ranks deposits by estimated usable stacks and travel distance, retai
 
 ## alpha.42
 Inventory survey tests every visible pending container and plans against all remaining approach points, including both halves of compatible double chests. A* runs incrementally on client ticks, with node/time budgets, and retries failed edges without clearing the survey. Unreachable or unopened chests are not treated as surveyed. New log markers ROUTE_SEARCH, ROUTE_BLOCKED, SURVEY_RETRY identify failures. Live validation is required; no destructive pathing.
+
+## alpha.43
+Route recovery waits briefly for a stable position, restarts planning when the player moves, and ends walking when an actual access point is visible. Unloaded targets are approached via exploration instead of raycasting absent blocks. Unsuccessful sorting targets have a temporary cooldown. ROUTE_PLAN records search outcome, nodes and path length. Multiplayer movement requires testing.

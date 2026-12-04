@@ -14,8 +14,12 @@ public final class WarehouseWalk {
  private Route3D.Search search;
  private boolean frontierSearch;
  private List<BlockPos> goals=List.of();
- private int replans;
- public boolean planning(){return search!=null;}
+ private int replans,settleTicks;
+ private Route3D.Point searchOrigin;
+ private boolean awaitingGround;
+ private String lastPlan="";
+ public String lastPlan(){return lastPlan;}
+ public boolean planning(){return search!=null||awaitingGround;}
  public int expanded(){return search==null?0:search.expanded();}
  public boolean canStart(MinecraftClient c){return ready(c);}
  private int index,budget,stalled;
@@ -136,7 +140,7 @@ public final class WarehouseWalk {
  }
  private void startSearch(MinecraftClient c){
   resetSearch(c);release(c);route=List.of();
-  var start=origin(c);
+  var start=origin(c);searchOrigin=start;settleTicks=0;awaitingGround=false;
   search=new Route3D.Search(start,p->edges(c,p),p->{
    if(p.equals(start))return false;
    if(frontierSearch)return dist(p,goals.get(0))<2;
@@ -147,26 +151,37 @@ public final class WarehouseWalk {
  private Result recover(MinecraftClient c,String why){
   failure=why;
   if(index>0&&index<route.size())blockedEdges.put(new FailedEdge(route.get(index-1),route.get(index)),System.currentTimeMillis()+30000);
-  if(++replans<=4&&ready(c)){startSearch(c);return Result.WALKING;}
+  if(++replans<=4){release(c);route=List.of();if(ready(c))startSearch(c);else{search=null;awaitingGround=true;settleTicks=0;}return Result.WALKING;}
   return blocked(c,why);
  }
  private boolean prepare(){if(route.size()<2){route=List.of();return false;}index=1;budget=route.size()*40+40;stalled=0;lastDistance=Double.MAX_VALUE;return true;}
  private boolean manualInput(MinecraftClient c){return c.options.backKey.isPressed()||c.options.leftKey.isPressed()||c.options.rightKey.isPressed()||(!ownsJump&&c.options.jumpKey.isPressed())||c.options.sneakKey.isPressed()||(!ownsSprint&&c.options.sprintKey.isPressed());}
  public Result tick(MinecraftClient c){
   if(c.player==null||c.world==null)return blocked(c,"нет мира");
+  if(awaitingGround){
+   if(c.currentScreen!=null||manualInput(c)||c.options.forwardKey.isPressed())return blocked(c,"вмешательство игрока или меню");
+   if(ready(c)){startSearch(c);return Result.WALKING;}
+   if(++settleTicks>40)return blocked(c,"нет устойчивой опоры для перестроения");
+   return Result.WALKING;
+  }
   if(search!=null){
-   if(c.currentScreen!=null||manualInput(c))return blocked(c,"вмешательство игрока или меню");
-   if(!ready(c))return Result.WALKING;
+   if(c.currentScreen!=null||manualInput(c)||c.options.forwardKey.isPressed())return blocked(c,"вмешательство игрока или меню");
+   if(!ready(c)){if(++settleTicks>40)return blocked(c,"нет устойчивой опоры для поиска");return Result.WALKING;}
+   settleTicks=0;
+   var here=origin(c);
+   if(Math.abs(here.x()-searchOrigin.x())+Math.abs(here.z()-searchOrigin.z())>0||Math.abs(here.y()-searchOrigin.y())>4){if(++replans>4)return blocked(c,"позиция меняется во время расчёта");startSearch(c);return Result.WALKING;}
    var result=search.advance(96,4_000_000);
    if(result==Route3D.State.SEARCHING)return Result.WALKING;
    int examined=search.expanded();route=search.result();search=null;
+   lastPlan="result="+result+" nodes="+examined+" targets="+goals.size()+" steps="+route.size()+" start="+searchOrigin;
    if(result!=Route3D.State.FOUND&&!frontierSearch){route=List.of();}
    if(!prepare())return blocked(c,"поиск "+result+" узлов="+examined+" целей="+goals.size());
    return Result.WALKING;
   }
   if(route.isEmpty())return blocked(c,"нет маршрута");
   if(c.currentScreen!=null||manualInput(c))return blocked(c,"вмешательство игрока или меню");
-  if(--budget<0)return blocked(c,"истёк лимит маршрута");
+  if(--budget<0)return recover(c,"истёк лимит маршрута");
+  if(!frontierSearch&&c.player.isOnGround()&&goals.stream().anyMatch(t->visible(c,c.player.getEyePos(),t)!=null)){stop(c);return Result.ARRIVED;}
   var next=route.get(index);var prev=route.get(index-1);
   if(!safe(c,next)||!transition(c,prev,next))return recover(c,"препятствие у "+pos(next).toShortString());
   double dx=next.x()+.5-c.player.getX(),dz=next.z()+.5-c.player.getZ(),distance=Math.hypot(dx,dz);
@@ -212,5 +227,5 @@ public final class WarehouseWalk {
   c.options.forwardKey.setPressed(true);ownsForward=true;return Result.WALKING;
  }
  private void release(MinecraftClient c){if(ownsForward)c.options.forwardKey.setPressed(false);if(ownsJump)c.options.jumpKey.setPressed(false);if(ownsSprint){c.options.sprintKey.setPressed(false);if(c.player!=null)c.player.setSprinting(false);}ownsForward=ownsJump=ownsSprint=false;}
- public void stop(MinecraftClient c){release(c);route=List.of();search=null;}
+ public void stop(MinecraftClient c){release(c);route=List.of();search=null;awaitingGround=false;}
 }
