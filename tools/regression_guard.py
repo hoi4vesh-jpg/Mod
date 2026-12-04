@@ -720,7 +720,7 @@ checks.update({
     "warehouse navigation is optional and bounded to flat loaded terrain": (
         "config.walk()" in sorter and "case WALK" in sorter
         and (ROOT/"src/test/java/com/example/craftassistant/storage/FlatRouteTest.java").is_file()
-        and "radius>64" in read("src/main/java/com/example/craftassistant/storage/FlatRoute.java")
+        and "Route3D.find" in read("src/main/java/com/example/craftassistant/storage/WarehouseWalk.java")
         and "isSideSolidFullSquare" in read("src/main/java/com/example/craftassistant/storage/WarehouseWalk.java")
     ),
     "warehouse uses normal visible block interactions and releases walking key": (
@@ -778,6 +778,10 @@ checks.update({
         and "failedPairs" in sorter and "saveSnapshot(c)" in sorter
         and (ROOT/"src/test/java/com/example/craftassistant/storage/ConsolidationPolicyTest.java").is_file()
     ),
+})
+checks.update({
+ "warehouse resume and packet cache": "InventorySync.after(owned,openSerial)" in sorter and "SURVEY_CACHE" in sorter and "suspended=true" in sorter,
+ "warehouse 3D route tests": (ROOT/"src/test/java/com/example/craftassistant/storage/Route3DTest.java").is_file(),
 })
 failed = [name for name, ok in checks.items() if not ok]
 for name, ok in checks.items():

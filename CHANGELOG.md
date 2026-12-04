@@ -131,3 +131,5 @@
 - Empty shulker boxes handled via their native handler.
 - Batched local saved-recipe placement, up to 64 crafts subject to inventory and slot limits; vanilla clickRecipe preferred when compatible.
 - Baseline commit: 6515cce5aca91f81977648ad1b07be7744147049.
+
+Warehouse navigation stage: bounded weighted 3D A*, safe one-block ascents and descents, jump and straight-line sprint; custom flat buttons. No block modification.
