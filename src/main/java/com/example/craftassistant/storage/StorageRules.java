@@ -34,6 +34,7 @@ public final class StorageRules {
         Map.entry("netherite_ingot","netherite_block"));
     public static String compressed(String id) { return COMPRESS.get(id); }
     public static Category classify(String path) {
+        if (path.startsWith("raw_") && path.endsWith("_block")) return Category.METALS;
         if (path.startsWith("raw_") || path.endsWith("_ore") || path.equals("ancient_debris")) return Category.SMELT;
         if (path.equals("redstone") || path.equals("redstone_block")) return Category.REDSTONE;
         if (path.equals("coal") || path.equals("charcoal") || path.equals("coal_block")

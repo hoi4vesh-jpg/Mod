@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.28 — 2026-12-04
+- Add opt-in warehouse walking on flat, loaded, clear corridors using normal movement keys and a bounded route search. Stop on obstruction, menu, manual movement input or timeout; no jumping, mining, teleporting or traversing ledges. Walk to reachable dirty and destination containers, including containers in assigned zones. Use visible block-hit targets.
+- Retain manual approach fallback when no safe flat route exists.
+- Correct raw-metal blocks routing (they cannot be smelted directly), preserve all earlier alpha.26/27 changes.
+- Real-world navigation and transfer integration require testing in the user's warehouse.
+
 ## 0.1.0-alpha.27 — 2026-12-04
 - Experimental Storage Assistant: inventory, verified pickaxe storage, and explicitly registered dirty containers; category-based destination containers and bounded rectangular destination zones; saved per server/dimension.
 - Sort plain stackable vanilla items by registry ID/tags, protect named/NBT/nonstackable items, and optionally compress known reversible vanilla mineral recipes with the existing quick-craft engine. Raw metals/ores use the smelting-input category.

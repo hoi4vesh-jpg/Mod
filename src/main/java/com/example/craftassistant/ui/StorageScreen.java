@@ -47,7 +47,9 @@ public final class StorageScreen extends Screen {
             },Text.literal("Удалить все зоны этого мира?"),Text.literal("Отдельные сундуки останутся.")));
         }).dimensions(x+half+4,y+72,half,20).build());
         addDrawableChild(ButtonWidget.builder(Text.literal("Сжатие: "+(cfg.compress()?"вкл":"выкл")),b->{cfg.toggleCompress();b.setMessage(Text.literal("Сжатие: "+(cfg.compress()?"вкл":"выкл")));})
-            .dimensions(x,y+96,w,20).build());
+            .dimensions(x,y+96,half,20).build());
+        addDrawableChild(ButtonWidget.builder(Text.literal("Ходьба: "+(cfg.walk()?"вкл":"выкл")),b->{cfg.toggleWalk();b.setMessage(Text.literal("Ходьба: "+(cfg.walk()?"вкл":"выкл")));})
+            .dimensions(x+half+4,y+96,half,20).build());
         int third=(w-8)/3;
         addDrawableChild(ButtonWidget.builder(Text.literal("Инвентарь"),b->start(StorageAssistant.Source.INVENTORY)).dimensions(x,y+120,third,20).build());
         addDrawableChild(ButtonWidget.builder(Text.literal("Кирка"),b->start(StorageAssistant.Source.PICKAXE)).dimensions(x+third+4,y+120,third,20).build());

@@ -29,9 +29,10 @@ import java.util.*;
 
 public final class StorageAssistant {
     public enum Source { INVENTORY, PICKAXE, DIRTY }
-    private enum Stage { CHOOSE, OPEN, TRANSFER, WAIT, CLOSE, COMPRESS, PAUSE }
+    private enum Stage { CHOOSE, OPEN, TRANSFER, WAIT, CLOSE, COMPRESS, PAUSE, WALK }
     private final StorageConfig config=new StorageConfig();
     private final RecipeStore store;
+    private final WarehouseWalk walk=new WarehouseWalk();
     private final CraftAutomation compressor;
     private final Set<BlockPos> exhausted=new HashSet<>();
     private final Set<BlockPos> blockedDestinations=new HashSet<>();
@@ -76,6 +77,7 @@ public final class StorageAssistant {
         c.setScreen(null);
     }
     public void stop(MinecraftClient c) {
+        walk.stop(c);
         if(compressor.isActive()) compressor.stop(c);
         if(c.player!=null && owned!=null && c.player.currentScreenHandler==owned && owned.getCursorStack().isEmpty())
             c.player.closeHandledScreen();
@@ -85,6 +87,7 @@ public final class StorageAssistant {
         status=text;if(c.player!=null)c.player.sendMessage(Text.literal("[Storage Assistant] "+text),false);
     }
     private void pause(MinecraftClient c,String text) {
+        walk.stop(c);
         if(owned!=null && c.player.currentScreenHandler==owned && owned.getCursorStack().isEmpty()) c.player.closeHandledScreen();
         owned=null;stage=Stage.PAUSE;delay=40;say(c,text);
     }
@@ -99,7 +102,8 @@ public final class StorageAssistant {
             if(s.isEmpty() || (ItemStack.canCombine(s,wanted)&&s.getCount()<s.getMaxCount()))return true;}return false;
     }
     private boolean reach(MinecraftClient c,BlockPos pos) {
-        return c.player.squaredDistanceTo(Vec3d.ofCenter(pos))<=20.25 && container(c,pos);
+        return c.player.squaredDistanceTo(Vec3d.ofCenter(pos))<=20.25 && container(c,pos)
+            && WarehouseWalk.visible(c,c.player.getEyePos(),pos)!=null;
     }
     private List<BlockPos> nearby(MinecraftClient c,StorageRules.Category cat) {
         Set<BlockPos> out=new HashSet<>();
@@ -114,11 +118,32 @@ public final class StorageAssistant {
         return out.stream().filter(p->!blockedDestinations.contains(p)&&config.destination(scope,p)==cat)
             .sorted(Comparator.comparingDouble(p->c.player.squaredDistanceTo(Vec3d.ofCenter(p)))).toList();
     }
+    private boolean walkTo(MinecraftClient c,List<BlockPos> points){
+        if(!config.walk())return false;
+        if(!walk.begin(c,points))return false;
+        stage=Stage.WALK;status="Иду по свободному проходу к назначенным контейнерам.";return true;
+    }
+    private List<BlockPos> warehouseTargets(MinecraftClient c,StorageRules.Category cat){
+        Set<BlockPos> points=new HashSet<>();
+        for(var p:config.points(scope)) if(!p.dirty()&&p.category()==cat)points.add(p.pos());
+        BlockPos center=c.player.getBlockPos();
+        for(var zone:config.zones(scope)) {
+            if(zone.category()!=cat)continue;
+            for(int x=Math.max(zone.minX(),center.getX()-32);x<=Math.min(zone.maxX(),center.getX()+32);x++)
+                for(int y=zone.minY();y<=zone.maxY();y++)for(int z=Math.max(zone.minZ(),center.getZ()-32);z<=Math.min(zone.maxZ(),center.getZ()+32);z++){
+                    BlockPos pos=new BlockPos(x,y,z);
+                    if(c.world.isChunkLoaded(pos)&&container(c,pos))points.add(pos);
+                }
+        }
+        return points.stream().filter(p->!blockedDestinations.contains(p)&&config.destination(scope,p)==cat
+            && c.world.isChunkLoaded(p)&&container(c,p)&&Math.abs(p.getY()-center.getY())<=4).toList();
+    }
     private boolean openBlock(MinecraftClient c,BlockPos pos,boolean output,StorageRules.Category cat) {
         if(c.currentScreen!=null || c.player.currentScreenHandler!=c.player.playerScreenHandler || !reach(c,pos))return false;
         position=pos;deposit=output;category=cat;pickaxe=false;owned=null;slotIndex=0;sourceMoved=false;
-        c.interactionManager.interactBlock(c.player,Hand.MAIN_HAND,new BlockHitResult(
-            Vec3d.ofCenter(pos).add(0,0.5,0),Direction.UP,pos,false));
+        BlockHitResult hit=WarehouseWalk.visible(c,c.player.getEyePos(),pos);
+        if(hit==null)return false;
+        c.interactionManager.interactBlock(c.player,Hand.MAIN_HAND,hit);
         stage=Stage.OPEN;delay=60;return true;
     }
     private void openPickaxe(MinecraftClient c) {
@@ -172,14 +197,22 @@ public final class StorageAssistant {
         if(c.currentScreen!=null || c.player.currentScreenHandler!=c.player.playerScreenHandler)return;
         if(compress(c))return;
         boolean waitingDestination=false;
+        Set<StorageRules.Category> unavailableCategories=new HashSet<>();
         for(int i=0;i<36;i++){
             ItemStack stack=c.player.getInventory().getStack(i);
             if(!eligible(stack))continue;
             var cat=category(stack);var targets=nearby(c,cat);
             if(!targets.isEmpty()){openBlock(c,targets.get(0),true,cat);return;}
-            waitingDestination=true;
+            waitingDestination=true;unavailableCategories.add(cat);
         }
-        if(waitingDestination){pause(c,"Нет доступного места назначения. Подойди к назначенной зоне или освободи сундук.");return;}
+        if(waitingDestination){
+            if(config.walk()) {
+                List<BlockPos> targets=new ArrayList<>();
+                for(var cat:unavailableCategories) targets.addAll(warehouseTargets(c,cat));
+                if(walkTo(c,targets))return;
+            }
+            pause(c,"Нет свободного доступного назначения или ровного маршрута. Подойди к зоне или освободи сундук.");return;
+        }
         if(source==Source.INVENTORY){active=false;say(c,"Сортировка инвентаря завершена.");return;}
         if(source==Source.PICKAXE){
             if(pickaxeDone){active=false;say(c,"Доступные ресурсы кирки отсортированы.");return;}
@@ -187,7 +220,10 @@ public final class StorageAssistant {
         }
         var pendingPoints=config.points(scope).stream().filter(p->p.dirty()&&!exhausted.contains(p.pos())).toList();
         for(var p:pendingPoints)if(reach(c,p.pos())){openBlock(c,p.pos(),false,null);return;}
-        if(!pendingPoints.isEmpty()){pause(c,"Подойди к следующему входному сундуку.");return;}
+        if(!pendingPoints.isEmpty()){
+            if(walkTo(c,pendingPoints.stream().map(StorageConfig.Point::pos).filter(p->c.world.isChunkLoaded(p)&&container(c,p)).toList()))return;
+            pause(c,"Подойди к следующему входному сундуку: ровного маршрута нет.");return;
+        }
         active=false;say(c,"Входные сундуки обработаны.");
     }
     private void close(MinecraftClient c) {
@@ -217,6 +253,11 @@ public final class StorageAssistant {
         if(c.player==null||c.world==null||c.interactionManager==null||!scope.equals(StorageConfig.scope(c))){stop(c);return;}
         switch(stage){
             case CHOOSE -> {if(delay>0){delay--;return;}choose(c);}
+            case WALK -> {
+                var result=walk.tick(c);
+                if(result==WarehouseWalk.Result.ARRIVED){stage=Stage.CHOOSE;delay=3;}
+                else if(result==WarehouseWalk.Result.BLOCKED)pause(c,"Автоходьба остановлена: маршрут изменился или игрок вмешался.");
+            }
             case PAUSE -> {if(--delay<=0){blockedDestinations.clear();stage=Stage.CHOOSE;delay=0;}}
             case COMPRESS -> {
                 if(compressor.isActive()){compressor.tick(c);return;}

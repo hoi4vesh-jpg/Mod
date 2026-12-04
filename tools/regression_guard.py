@@ -716,6 +716,18 @@ checks.update({
         "if (SORTER.active()) SORTER.tick(client);" in client and "SORTER.active()" in screen
     ),
 })
+checks.update({
+    "warehouse navigation is optional and bounded to flat loaded terrain": (
+        "config.walk()" in sorter and "case WALK" in sorter
+        and (ROOT/"src/test/java/com/example/craftassistant/storage/FlatRouteTest.java").is_file()
+        and "radius>32" in read("src/main/java/com/example/craftassistant/storage/FlatRoute.java")
+        and "isSideSolidFullSquare" in read("src/main/java/com/example/craftassistant/storage/WarehouseWalk.java")
+    ),
+    "warehouse uses normal visible block interactions and releases walking key": (
+        "WarehouseWalk.visible" in sorter and "walk.stop(c)" in sorter
+        and "forwardKey.setPressed(false)" in read("src/main/java/com/example/craftassistant/storage/WarehouseWalk.java")
+    ),
+})
 failed = [name for name, ok in checks.items() if not ok]
 for name, ok in checks.items():
     print(f"[{'PASS' if ok else 'FAIL'}] {name}")

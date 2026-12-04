@@ -20,12 +20,13 @@ public final class StorageConfig {
             return p.getX()>=minX && p.getX()<=maxX && p.getY()>=minY && p.getY()<=maxY && p.getZ()>=minZ && p.getZ()<=maxZ;
         }
     }
-    private record Data(List<Point> points,List<Zone> zones,boolean compress) {}
+    private record Data(List<Point> points,List<Zone> zones,boolean compress,boolean walk) {}
     private final Gson gson=new GsonBuilder().setPrettyPrinting().create();
     private final Path path=FabricLoader.getInstance().getConfigDir().resolve("craft-assistant-storage.json");
     private final List<Point> points=new ArrayList<>();
     private final List<Zone> zones=new ArrayList<>();
     private boolean compress=true;
+    private boolean walk=false;
     public void load() {
         try {
             if(!Files.isRegularFile(path)) return;
@@ -33,7 +34,7 @@ public final class StorageConfig {
             if(data!=null) {
                 if(data.points()!=null) points.addAll(data.points());
                 if(data.zones()!=null) zones.addAll(data.zones());
-                compress=data.compress();
+                compress=data.compress();walk=data.walk();
             }
         } catch(Exception error) { org.slf4j.LoggerFactory.getLogger("Craft Assistant").warn("Storage config load failed",error); }
     }
@@ -41,7 +42,7 @@ public final class StorageConfig {
         try {
             Files.createDirectories(path.getParent());
             Path tmp=path.resolveSibling(path.getFileName()+".tmp");
-            Files.writeString(tmp,gson.toJson(new Data(points,zones,compress)));
+            Files.writeString(tmp,gson.toJson(new Data(points,zones,compress,walk)));
             Files.move(tmp,path,java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         } catch(Exception error) { org.slf4j.LoggerFactory.getLogger("Craft Assistant").warn("Storage config save failed",error); }
     }
@@ -53,6 +54,8 @@ public final class StorageConfig {
     public List<Zone> zones(String scope) { return zones.stream().filter(z->z.scope().equals(scope)).toList(); }
     public boolean compress() { return compress; }
     public void toggleCompress() { compress=!compress;save(); }
+    public boolean walk() { return walk; }
+    public void toggleWalk() { walk=!walk;save(); }
     public void bind(String scope,BlockPos pos,StorageRules.Category category,boolean dirty) {
         if(scope.isEmpty()) return;
         points.removeIf(p->p.scope().equals(scope)&&p.pos().equals(pos));
