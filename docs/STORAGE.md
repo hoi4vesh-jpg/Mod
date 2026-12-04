@@ -33,3 +33,6 @@ F7 → Границы зон → Правка в мире: arrows expand faces r
 
 ## alpha.41
 The planner ranks deposits by estimated usable stacks and travel distance, retains failed route edges for 15 seconds, and uses smoother turning with straight-line look-ahead. If compression enters an output-space pause, storage releases the crafting task and resumes distribution instead of waiting indefinitely. Movement still needs multiplayer validation. Long jumps, water movement and block modification are not enabled.
+
+## alpha.42
+Inventory survey tests every visible pending container and plans against all remaining approach points, including both halves of compatible double chests. A* runs incrementally on client ticks, with node/time budgets, and retries failed edges without clearing the survey. Unreachable or unopened chests are not treated as surveyed. New log markers ROUTE_SEARCH, ROUTE_BLOCKED, SURVEY_RETRY identify failures. Live validation is required; no destructive pathing.

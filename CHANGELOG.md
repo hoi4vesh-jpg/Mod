@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0-alpha.42 — 2026-12-04
+- Survey considers every pending reachable chest before navigation, and searches for alternative access to all pending containers, not just the first eight. Both halves of double chests can be approached and opened while retaining canonical inventory identity.
+- Incremental bounded A* on client ticks with explicit success/exhaustion diagnostics, unclamped target distance, and re-planning around failed movement edges. No full-route computation blocking one game tick.
+- Collision support uses block geometry instead of entity occupancy; permit safe ice/slime surfaces with slower movement, conservative drops, and better jump approach. No block breaking or placement.
+- Retry transient airborne/input conditions without losing survey progress; do not apply layouts until all containers are observed.
+- Test incremental search, detours and distant reachable goals.
+
 ## 0.1.0-alpha.41 — 2026-12-04
 - Rank storage visits by useful stack capacity and estimated travel cost, not first reachable chest; retain rejected item/container pairs until capacity changes.
 - Bounded route recovery avoids recently failed edges, accepts safely passed waypoints, and uses look-ahead on straight ground. Improve ladder steering and reject hazardous gap landings.

@@ -77,9 +77,13 @@ public final class StorageAssistant {
     public void resume(MinecraftClient c){
         if(!hasJob()||!scope.equals(StorageConfig.scope(c))||com.example.craftassistant.CraftAssistantClient.AUTOMATION.isActive()||com.example.craftassistant.CraftAssistantClient.QUICK_AUTOMATION.isActive())return;
         if(active&&stage!=Stage.PAUSE){c.setScreen(null);return;}
-        suspended=false;active=true;noProgress=0;rejectedItems.clear();deferredAudits.clear();stage=Stage.CHOOSE;delay=2;previousPause="";c.setScreen(null);say(c,"Продолжаю сохранённую задачу.");
+        suspended=false;active=true;noProgress=0;surveyRetry.clear();surveyWaitUntil=0;rejectedItems.clear();deferredAudits.clear();stage=Stage.CHOOSE;delay=2;previousPause="";c.setScreen(null);say(c,"Продолжаю сохранённую задачу.");
     }
     private boolean surveying, surveyDone;
+    private boolean surveyRoute;
+    private final Map<BlockPos,Long> surveyRetry=new HashMap<>();
+    private List<BlockPos> walkingTargets=List.of();
+    private long surveyWaitUntil;
     private int noProgress, sessionFailures;
     private int surveySettle;
     private final Set<String> failedCompression=new HashSet<>();
@@ -132,7 +136,7 @@ public final class StorageAssistant {
         if(cacheWorld!=c.world){memory.clear();cacheWorld=c.world;}
         exhausted.clear();audited.clear();deferredAudits.clear();blockedDestinations.clear();failedCompression.clear();badTables.clear();tableCache=List.of();tableScanOrigin=null;tableTarget=null;compressionRecipe=null;
         movedCount=0;previousPause="";auditing=false;fallbackDeposit=false;
-        rejectedItems.clear();observations.clear();autoTargets.clear();machineOutputs.clear();protectedMachines.clear();machineInputs.clear();snapshots.clear();temporaryUsed.clear();temporaryBuffers.clear();temporaryDeposit=false;consolidationRanks.clear();failedPairs.clear();consolidation=null;carryingConsolidation=false;observedHalves.clear();scannedChunks.clear();surveying=false;surveyDone=false;noProgress=0;
+        rejectedItems.clear();observations.clear();autoTargets.clear();machineOutputs.clear();protectedMachines.clear();machineInputs.clear();snapshots.clear();temporaryUsed.clear();temporaryBuffers.clear();temporaryDeposit=false;consolidationRanks.clear();failedPairs.clear();consolidation=null;carryingConsolidation=false;observedHalves.clear();scannedChunks.clear();surveying=false;surveyDone=false;surveyRoute=false;surveyRetry.clear();walkingTargets=List.of();surveyWaitUntil=0;noProgress=0;
         pickaxeDone=false;active=true;stage=Stage.CHOOSE;delay=4;
         say(c,"Сортировка запущена: "+selected+".");
         c.setScreen(null);
@@ -160,6 +164,7 @@ public final class StorageAssistant {
     }
     private void pause(MinecraftClient c,String text) {
         walk.stop(c);
+        if(surveying&&position!=null){surveyRetry.put(position,System.currentTimeMillis()+10000);log("SURVEY_RETRY pos="+position+" reason="+text);}
         surveying=false;
         if(stage==Stage.TABLE){compressionRecipe=null;failedCompression.add(compressionId);tableTarget=null;}
         if(position!=null&&owned!=null){var key=canonical(c,position);memory.remove(key);snapshots.remove(key);if(!surveyDone)observations.remove(key);}
@@ -201,9 +206,14 @@ public final class StorageAssistant {
             && !(config.dirty(scope,pos)&&right!=null)
             && !(config.dirty(scope,other)&&left!=null);
     }
+    private BlockHitResult chestHit(MinecraftClient c,BlockPos pos){
+        var hit=WarehouseWalk.visible(c,c.player.getEyePos(),pos);
+        if(hit!=null)return hit;
+        var other=otherChestHalf(c,pos);
+        return other==null?null:WarehouseWalk.visible(c,c.player.getEyePos(),other);
+    }
     private boolean reach(MinecraftClient c,BlockPos pos) {
-        return container(c,pos) && compatibleChest(c,pos)
-            && WarehouseWalk.visible(c,c.player.getEyePos(),pos)!=null;
+        return container(c,pos) && compatibleChest(c,pos) && chestHit(c,pos)!=null;
     }
     private List<BlockPos> nearby(MinecraftClient c,StorageRules.Category cat) {
         Set<BlockPos> out=new HashSet<>();
@@ -221,11 +231,14 @@ public final class StorageAssistant {
     private boolean walkTo(MinecraftClient c,List<BlockPos> points){
         if(!navigationEnabled())return false;
         if(points.isEmpty())return false;
-        if(!walk.begin(c,points)){
+        var approaches=new LinkedHashSet<BlockPos>(points);
+        for(var p:points)if(c.world.isChunkLoaded(p)&&container(c,p)){var other=otherChestHalf(c,p);if(other!=null&&compatibleChest(c,p))approaches.add(other);}
+        if(!walk.begin(c,new ArrayList<>(approaches))){
             var target=points.stream().filter(p->!c.world.isChunkLoaded(p)).min(Comparator.comparingDouble(p->c.player.squaredDistanceTo(Vec3d.ofCenter(p)))).orElse(null);
             if(target==null||!walk.beginToward(c,target))return false;
         }
-        stage=Stage.WALK;status="Иду по свободному проходу к назначенным контейнерам.";return true;
+        walkingTargets=List.copyOf(points);surveyRoute=source==Source.AUTO&&!surveyDone;
+        stage=Stage.WALK;status="Строю маршрут к контейнерам.";log("ROUTE_SEARCH targets="+points.size()+" player="+c.player.getBlockPos());return true;
     }
     private List<BlockPos> warehouseTargets(MinecraftClient c,StorageRules.Category cat){
         Set<BlockPos> points=new HashSet<>();
@@ -243,7 +256,7 @@ public final class StorageAssistant {
         if(c.currentScreen!=null || c.player.currentScreenHandler!=c.player.playerScreenHandler || !reach(c,pos))return false;
         position=pos;deposit=output;category=cat;pickaxe=false;owned=null;slotIndex=0;sourceMoved=false;
         auditing=audit;fallbackDeposit=reserve;auditIncomplete=false;exchangeDeposit=false;temporaryDeposit=false;sessionFailures=0;
-        BlockHitResult hit=WarehouseWalk.visible(c,c.player.getEyePos(),pos);
+        BlockHitResult hit=chestHit(c,pos);
         if(hit==null)return false;
         openSerial=InventorySync.serial();
         c.interactionManager.interactBlock(c.player,Hand.MAIN_HAND,hit);
@@ -312,7 +325,7 @@ public final class StorageAssistant {
         if(tableTarget!=null){ordered.remove(tableTarget);ordered.add(0,tableTarget);}
         for(var pos:ordered.stream().limit(8).toList()){
             if(navigationEnabled()&&walk.begin(c,List.of(pos))){
-                tableTarget=pos;stage=Stage.WALK;status="Иду к верстаку "+pos.toShortString();
+                tableTarget=pos;surveyRoute=false;stage=Stage.WALK;status="Иду к верстаку "+pos.toShortString();
                 log("TABLE_ROUTE pos="+pos);return true;
             }
         }
@@ -612,13 +625,22 @@ public final class StorageAssistant {
         }
         var pendingPoints=autoTargets.stream().filter(p->!observations.containsKey(p)).sorted(sweepOrder()).toList();
         if(!pendingPoints.isEmpty()){
-            BlockPos next=pendingPoints.get(0);
-            if(reach(c,next)&&openBlock(c,next,false,null)){surveying=true;return;}
-            if(walkTo(c,List.of(next)))return;
-            // If one target is obstructed, continue locally without abandoning it.
-            for(var p:pendingPoints.stream().limit(8).toList())if(reach(c,p)&&openBlock(c,p,false,null)){surveying=true;return;}
-            if(walkTo(c,pendingPoints.stream().limit(8).toList()))return;
-            pause(c,"Инвентаризация: недоступно "+pendingPoints.size()+" контейнеров. Подойди ближе.");return;
+            long now=System.currentTimeMillis();
+            var candidates=pendingPoints.stream().filter(p->surveyRetry.getOrDefault(p,0L)<=now).toList();
+            // Always inspect all currently accessible containers before computing a new path.
+            for(var p:candidates)if(reach(c,p)&&openBlock(c,p,false,null)){surveying=true;return;}
+            if(!walk.canStart(c)){status="Инвентаризация: жду опоры и свободного управления";delay=3;return;}
+            if(candidates.isEmpty()){
+                status="Инвентаризация: повтор недоступных контейнеров";delay=10;
+                if(surveyWaitUntil==0)surveyWaitUntil=now+30000;
+                if(now>=surveyWaitUntil){surveyWaitUntil=0;pause(c,"Инвентаризация: осталось "+pendingPoints.size()+" контейнеров, нет безопасного прохода.");}
+                return;
+            }
+            // One search for every remaining access point; never stop at the first eight.
+            if(walkTo(c,candidates)){surveyWaitUntil=0;return;}
+            log("SURVEY_NO_ROUTE targets="+candidates.size()+" player="+c.player.getBlockPos()+" reason="+walk.failure());
+            for(var p:candidates)surveyRetry.put(p,now+5000);
+            pause(c,"Инвентаризация: нет маршрута к "+pendingPoints.size()+" контейнерам.");return;
         }
         if(discovered.missingChunks()>0){
             if(navigationEnabled()&&discovered.frontier()!=null&&walk.beginToward(c,discovered.frontier())){stage=Stage.WALK;status="Исследую следующий участок автозоны";return;}
@@ -659,7 +681,7 @@ public final class StorageAssistant {
     private void observe(MinecraftClient c){
         if(owned==null||owned!=c.player.currentScreenHandler||!validOpen(c,owned)||!owned.getCursorStack().isEmpty()){pause(c,"Интерфейс инвентаризации изменился.");return;}
         var items=new ArrayList<ItemStack>();for(int i=0;i<slots(owned);i++)items.add(owned.getSlot(i).getStack().copy());
-        recordObservation(c,position,items);noProgress=0;close(c);
+        recordObservation(c,position,items);noProgress=0;surveyRetry.remove(position);surveyWaitUntil=0;close(c);
     }
     private void recordObservation(MinecraftClient c,BlockPos pos,List<ItemStack> items){
         var counts=new EnumMap<StorageRules.Category,Integer>(StorageRules.Category.class);
@@ -820,11 +842,19 @@ public final class StorageAssistant {
             case CHOOSE -> {if(delay>0){delay--;return;}choose(c);}
             case WALK -> {
                 var result=walk.tick(c);
-                if(result==WarehouseWalk.Result.ARRIVED){stage=Stage.CHOOSE;delay=1;}
+                if(walk.planning())status="Строю маршрут • узлов: "+walk.expanded();
+                if(result==WarehouseWalk.Result.ARRIVED){surveyRoute=false;stage=Stage.CHOOSE;delay=1;}
                 else if(result==WarehouseWalk.Result.BLOCKED){
                     log("ROUTE_BLOCKED "+walk.failure());
                     if(compressionRecipe!=null&&tableTarget!=null){badTables.add(tableTarget);tableTarget=null;stage=Stage.CHOOSE;delay=2;}
-                    else pause(c,"Автоходьба: "+walk.failure());
+                    else if(surveyRoute){
+                        surveyRoute=false;
+                        if(walk.failure().contains("вмешательство")){stage=Stage.CHOOSE;delay=4;}
+                        else {
+                            for(var p:walkingTargets)surveyRetry.put(p,System.currentTimeMillis()+10000);
+                            pause(c,"Инвентаризация: поиск пути не удался, повторю. "+walk.failure());
+                        }
+                    }else pause(c,"Автоходьба: "+walk.failure());
                 }
             }
             case PAUSE -> {if(--delay<=0){stage=Stage.CHOOSE;delay=0;}}

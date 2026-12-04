@@ -720,7 +720,7 @@ checks.update({
     "warehouse navigation is optional and bounded to loaded terrain": (
         "config.walk()" in sorter and "case WALK" in sorter
         and (ROOT/"src/test/java/com/example/craftassistant/storage/FlatRouteTest.java").is_file()
-        and "Route3D.find" in read("src/main/java/com/example/craftassistant/storage/WarehouseWalk.java")
+        and "Route3D.Search" in read("src/main/java/com/example/craftassistant/storage/WarehouseWalk.java")
         and "isSpaceEmpty" in read("src/main/java/com/example/craftassistant/storage/WarehouseWalk.java")
     ),
     "warehouse uses normal visible block interactions and releases walking key": (
@@ -799,6 +799,10 @@ checks.update({
 checks.update({
  "warehouse route recovery and batch priority have tests": "VisitPriority.score" in sorter and "blockedEdges" in read("src/main/java/com/example/craftassistant/storage/WarehouseWalk.java") and (ROOT/"src/test/java/com/example/craftassistant/storage/MotionSteeringTest.java").is_file(),
  "warehouse compression yields for output capacity": "compressor.waitingForSpace()" in sorter,
+})
+checks.update({
+ "survey all pending targets and both chest halves": "walkTo(c,candidates)" in sorter and "chestHit(c,pos)" in sorter and "surveyRetry" in sorter and "pendingPoints.stream().limit(8)" not in sorter,
+ "navigation incremental search and recovery": "search.advance(96,4_000_000)" in read("src/main/java/com/example/craftassistant/storage/WarehouseWalk.java") and (ROOT/"src/test/java/com/example/craftassistant/storage/IncrementalRouteTest.java").is_file(),
 })
 failed = [name for name, ok in checks.items() if not ok]
 for name, ok in checks.items():
