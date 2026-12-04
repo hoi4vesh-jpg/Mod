@@ -26,7 +26,19 @@ public final class StorageEdit {
     public static void toggleVisible(){visible=!visible;}
     public static void resizeInWorld(MinecraftClient c,StorageConfig.Zone zone){stop();resizing=zone;scope=StorageConfig.scope(c);c.setScreen(null);}
     private static boolean[] pressed=new boolean[6];
+    private static java.util.Set<BlockPos> iconPositions=java.util.Set.of();
+    private static long nextIcons;
+    private static Object iconWorld;
     public static void tick(MinecraftClient c){
+        if(iconWorld!=c.world){iconWorld=c.world;iconPositions=java.util.Set.of();nextIcons=0;}
+        if(c.player!=null&&c.world!=null&&(visible||active())&&System.currentTimeMillis()>=nextIcons){
+            nextIcons=System.currentTimeMillis()+1000;
+            var config=CraftAssistantClient.SORTER.config();var worldScope=StorageConfig.scope(c);
+            var positions=new java.util.HashSet<BlockPos>();
+            for(var point:config.points(worldScope))positions.add(point.pos());
+            positions.addAll(ZoneDiscovery.find(c,config.zones(worldScope)).containers());
+            iconPositions=java.util.Set.copyOf(positions);
+        }
         if(resizing==null||c.player==null||!scope.equals(StorageConfig.scope(c))||c.currentScreen!=null)return;
         int[] keys={262,263,265,264,266,267};
         var forward=c.player.getHorizontalFacing();
@@ -147,13 +159,17 @@ public final class StorageEdit {
             if(edit&&first!=null)draw(matrices,vertices,new Box(first).expand(0.025),editColor());
             if(edit||visible){
                 var seen=new java.util.HashSet<BlockPos>();
-                for(var point:cfg.points(renderScope)){
-                    var pos=point.pos();if(c.player.squaredDistanceTo(net.minecraft.util.math.Vec3d.ofCenter(pos))>1024||!c.world.isChunkLoaded(pos)||!StorageAssistant.container(c,pos)||!seen.add(pos))continue;
+                for(var pos:iconPositions){
+                    if(c.player.squaredDistanceTo(net.minecraft.util.math.Vec3d.ofCenter(pos))>1024||!c.world.isChunkLoaded(pos)||!StorageAssistant.container(c,pos)||!seen.add(pos))continue;
                     var other=StorageAssistant.otherChestHalf(c,pos);
                     if(other!=null)seen.add(other);
                     var center=net.minecraft.util.math.Vec3d.ofCenter(pos);
                     if(other!=null)center=center.lerp(net.minecraft.util.math.Vec3d.ofCenter(other),.5);
-                    var item=point.dirty()?new net.minecraft.item.ItemStack(net.minecraft.item.Items.HOPPER):point.category()==null?new net.minecraft.item.ItemStack(net.minecraft.item.Items.BARRIER):com.example.craftassistant.ui.StorageScreen.icon(point.category());
+                    var cat=cfg.destination(renderScope,pos);boolean excluded=cfg.excluded(renderScope,pos)||(other!=null&&cfg.excluded(renderScope,other));
+                    boolean dirty=cfg.dirty(renderScope,pos)||(other!=null&&cfg.dirty(renderScope,other));
+                    if(cat==null&&other!=null)cat=cfg.destination(renderScope,other);
+                    if(cat==null&&!excluded&&!dirty)continue;
+                    var item=excluded?new net.minecraft.item.ItemStack(net.minecraft.item.Items.BARRIER):dirty?new net.minecraft.item.ItemStack(net.minecraft.item.Items.HOPPER):com.example.craftassistant.ui.StorageScreen.icon(cat);
                     matrices.push();
                     var toward=camera.subtract(center).normalize().multiply(.57);
                     matrices.translate(center.x+toward.x,center.y+toward.y,center.z+toward.z);

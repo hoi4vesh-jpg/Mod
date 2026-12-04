@@ -6,6 +6,7 @@
 - Close an unexpected crafting interface only with an empty cursor and retry another verified table. Prefer previously successful tables and search all available tables together.
 - Explicit protected chest edit mode; both halves protected, including against reserve and buffer transfers. Display category item icons as camera-facing world overlays when zones are visible.
 - Log actual initial item counts, estimate compacted slot demand across the whole stock, and group candidate visits by canonical chest. Improve route goal evaluation and reduce unnecessary repeated walks.
+- Report estimated category slot shortages and remaining misplaced items; avoid assigning a weak category to a strongly occupied chest; cache overlay icons for zone-only chests and use safe flat route shortcuts.
 - Live multiplayer testing required.
 
 ## 0.1.0-alpha.43 — 2026-12-04

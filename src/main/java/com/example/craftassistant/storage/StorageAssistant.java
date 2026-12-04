@@ -243,7 +243,7 @@ public final class StorageAssistant {
     private boolean walkTo(MinecraftClient c,List<BlockPos> points){
         if(!navigationEnabled()||points.isEmpty())return false;
         long now=System.currentTimeMillis();
-        var candidates=points.stream().filter(p->routeRetry.getOrDefault(p,0L)<=now).toList();
+        var candidates=points.stream().distinct().filter(p->routeRetry.getOrDefault(p,0L)<=now).toList();
         if(candidates.isEmpty())return false;
         var loaded=candidates.stream().filter(p->c.world.isChunkLoaded(p)&&container(c,p)&&compatibleChest(c,p)).toList();
         var approaches=new LinkedHashSet<BlockPos>(loaded);
@@ -371,10 +371,7 @@ public final class StorageAssistant {
                 if(RecipeStore.matches(other,stack)&&!ItemStack.canCombine(other,stack)){unsafe=true;break;}}
             if(unsafe)continue;
             ItemStack output=new ItemStack(Registries.ITEM.get(new Identifier("minecraft",out)));
-            if(!eligible(output)){
-                String next=StorageRules.compressed(out);
-                if(next==null||!eligible(new ItemStack(Registries.ITEM.get(new Identifier("minecraft",next)))))continue;
-            }
+            if(!eligible(output))continue;
             // Keep at least a complete first output batch in free/merge capacity.
             if(inventoryCapacity(c,output)<Math.min(64,count(c,stack)/9))continue;
             List<RecipeDefinition.Ingredient> ingredients=new ArrayList<>();
@@ -524,7 +521,17 @@ public final class StorageAssistant {
     private void finish(MinecraftClient c,String text){
         if(!temporaryBuffers.isEmpty()){suspended=true;active=false;say(c,"Пауза: временные буферы ещё не освобождены: "+temporaryBuffers+". F7 — продолжить.");return;}
         long unvisited=config.points(scope).stream().filter(p->allowedArea(p.pos())&&!p.dirty()&&!machineInputs.contains(p.pos())&&!audited.contains(p.pos())).count();
-        active=false;say(c,text+" Переносов предметов: "+movedCount+
+        var remaining=new java.util.EnumMap<StorageRules.Category,Long>(StorageRules.Category.class);
+        if(source==Source.AUTO){
+            for(var entry:snapshots.entrySet()){
+                if(!allowedArea(entry.getKey())||machineInputs.contains(entry.getKey()))continue;
+                var assigned=config.destination(scope,entry.getKey());
+                for(var st:entry.getValue()){var cat=routingCategory(st);if(cat!=null&&cat!=assigned)remaining.merge(cat,(long)st.getCount(),Long::sum);}
+            }
+            for(int i=0;i<36;i++){var st=c.player.getInventory().getStack(i);var cat=routingCategory(st);if(cat!=null&&!protectedPlayerSlot(c,i,st))remaining.merge(cat,(long)st.getCount(),Long::sum);}
+        }
+        if(!remaining.isEmpty())log("SORT_REMAINING items="+remaining);
+        active=false;say(c,text+" Переносов предметов: "+movedCount+(remaining.isEmpty()?"":"; не распределено: "+remaining)+
             (config.audit()&&unvisited>0?"; непроверенных отмеченных сундуков: "+unvisited:"")+
             (!deferredAudits.isEmpty()?"; отложенные проверки: "+deferredAudits.size():"")+".");
     }
@@ -676,10 +683,13 @@ public final class StorageAssistant {
         }
         for(int i=0;i<36;i++){var stack=c.player.getInventory().getStack(i);if(!protectedPlayerSlot(c,i,stack))addDemand(demandStacks,stack);}
         var totals=new TreeMap<String,Long>();for(var entry:snapshots.entrySet())if(!machineInputs.contains(entry.getKey())&&!protectedMachines.contains(entry.getKey()))for(var stack:entry.getValue())if(routingCategory(stack)!=null)totals.merge(Registries.ITEM.getId(stack.getItem()).toString(),(long)stack.getCount(),Long::sum);
+        for(int i=0;i<36;i++){var stack=c.player.getInventory().getStack(i);if(routingCategory(stack)!=null&&!protectedPlayerSlot(c,i,stack))totals.merge(Registries.ITEM.getId(stack.getItem()).toString(),(long)stack.getCount(),Long::sum);}
         log("SURVEY_ITEM_TOTALS "+totals);
         var demand=StockDemand.slots(demandStacks);
         var layout=AutoLayout.plan(new ArrayList<>(observations.values()),demand);
         log("LAYOUT_DEMAND slots="+demand);
+        var deficit=AutoLayout.shortages(new ArrayList<>(observations.values()),demand,layout);
+        if(!deficit.isEmpty())log("LAYOUT_SHORTAGE slots="+deficit);
         var assignments=new HashMap<BlockPos,StorageRules.Category>();var inputs=new HashSet<BlockPos>();var observed=new HashSet<BlockPos>();
         for(var entry:observations.entrySet()){
             BlockPos pos=entry.getKey(),other=observedHalves.get(pos);
@@ -693,7 +703,7 @@ public final class StorageAssistant {
         config.applyAssignments(scope,assignments,inputs,observed);
         rankConsolidationTargets();
         surveyDone=true;surveying=false;noProgress=0;
-        say(c,"Инвентаризация: "+observations.size()+" контейнеров; назначений "+assignments.size()+"; источников "+inputs.size()+". Начинаю сортировку.");
+        say(c,"Инвентаризация: "+observations.size()+" контейнеров; назначений "+layout.size()+"; источников "+inputs.size()+". Начинаю сортировку."+(deficit.isEmpty()?"":" Не хватает слотов: "+deficit));
     }
     private void addDemand(List<StockDemand.Stack> demand,ItemStack stack){
         var cat=routingCategory(stack);if(cat==null)return;

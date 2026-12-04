@@ -23,7 +23,7 @@ public final class AutoLayout {
         available.sort(Comparator.<Chest>comparingInt(c->c.stock().values().stream().mapToInt(Integer::intValue).max().orElse(0)).reversed().thenComparing(Chest::id));
         for(var cat:demand.keySet().stream().sorted(Comparator.<StorageRules.Category>comparingInt(demand::get).reversed()).toList()){
             if(capacity.getOrDefault(cat,0)>0)continue;
-            var best=available.stream().max(Comparator.<Chest>comparingInt(c->c.stock().getOrDefault(cat,0)).thenComparing(Chest::id)).orElse(null);
+            var best=available.stream().max(Comparator.<Chest>comparingDouble(c->retention(c,cat)).thenComparing(Chest::id)).orElse(null);
             if(best==null)break;
             result.put(best.id(),cat);capacity.merge(cat,best.slots(),Integer::sum);available.remove(best);
         }
@@ -32,11 +32,23 @@ public final class AutoLayout {
                 .max(Comparator.<StorageRules.Category>comparingInt(k->demand.get(k)-capacity.getOrDefault(k,0))).orElse(null);
             if(cat==null)break;
             var anchors=chests.stream().filter(c->result.get(c.id())==cat).toList();
-            var best=available.stream().min(Comparator.<Chest>comparingInt(c->-c.stock().getOrDefault(cat,0))
+            var best=available.stream().min(Comparator.<Chest>comparingDouble(c->-retention(c,cat))
                 .thenComparingLong(c->anchors.stream().mapToLong(a->distance(c,a)).min().orElse(0)).thenComparing(Chest::id)).orElseThrow();
             result.put(best.id(),cat);capacity.merge(cat,best.slots(),Integer::sum);available.remove(best);
         }
         return Map.copyOf(result);
+    }
+    public static Map<StorageRules.Category,Integer> shortages(List<Chest> chests,Map<StorageRules.Category,Integer> demand,Map<String,StorageRules.Category> layout){
+        var capacity=new EnumMap<StorageRules.Category,Integer>(StorageRules.Category.class);
+        for(var chest:chests){var cat=layout.get(chest.id());if(cat!=null&&!chest.source())capacity.merge(cat,chest.slots(),Integer::sum);}
+        var missing=new EnumMap<StorageRules.Category,Integer>(StorageRules.Category.class);
+        demand.forEach((cat,n)->{int rest=n-capacity.getOrDefault(cat,0);if(rest>0)missing.put(cat,rest);});
+        return Map.copyOf(missing);
+    }
+    private static double retention(Chest c,StorageRules.Category cat){
+        int own=c.stock().getOrDefault(cat,0);
+        int competing=c.stock().entrySet().stream().filter(e->e.getKey()!=cat).mapToInt(Map.Entry::getValue).max().orElse(0);
+        return own-.6*competing;
     }
     private static long distance(Chest a,Chest b){return Math.abs(a.x()-(long)b.x())+Math.abs(a.y()-(long)b.y())+Math.abs(a.z()-(long)b.z());}
 }

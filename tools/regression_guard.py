@@ -740,7 +740,7 @@ checks.update({
 })
 checks.update({
     "warehouse audit removes only wrong categories and never reads reserve containers": (
-        "if(auditing && category(stack)==category && !deposit)continue;" in sorter
+        "if(auditing && routingCategory(stack)==category && !deposit)continue;" in sorter
         and "config.unassigned(scope,position)" in sorter
         and "if(fallbackDeposit && config.hasDestination" in sorter
     ),
@@ -812,6 +812,9 @@ checks.update({
  "warehouse protected chests checked before interaction and handler": "config.excluded(scope,other)" in sorter and "!allowedArea(pos)" in sorter and "void protect(" in storage_config,
  "warehouse recovers unexpected table menu": "TABLE_WRONG_MENU" in sorter and "tableRouteTargets" in sorter,
  "warehouse item counts and icons": "SURVEY_ITEM_TOTALS" in sorter and "ModelTransformationMode.GUI" in read("src/main/java/com/example/craftassistant/storage/StorageEdit.java"),
+})
+checks.update({
+ "warehouse reports actual capacity shortage and uses safe shortcuts": "AutoLayout.shortages" in sorter and "SORT_REMAINING" in sorter and "flatShortcut" in read("src/main/java/com/example/craftassistant/storage/WarehouseWalk.java"),
 })
 failed = [name for name, ok in checks.items() if not ok]
 for name, ok in checks.items():

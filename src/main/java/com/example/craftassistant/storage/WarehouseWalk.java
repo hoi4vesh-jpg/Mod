@@ -73,6 +73,18 @@ public final class WarehouseWalk {
  private boolean climbable(MinecraftClient c,Route3D.Point p){
   return c.world.getBlockState(pos(p)).isIn(net.minecraft.registry.tag.BlockTags.CLIMBABLE);
  }
+ private boolean flatShortcut(MinecraftClient c,Route3D.Point to){
+  double ax=c.player.getX(),az=c.player.getZ(),y=c.player.getY(),bx=to.x()+.5,bz=to.z()+.5;
+  if(Math.abs(y-height(to))>.06)return false;
+  double distance=Math.hypot(bx-ax,bz-az);if(distance>3.1)return false;
+  int samples=Math.max(1,(int)Math.ceil(distance*8));
+  for(int i=0;i<=samples;i++){
+   double f=i/(double)samples,x=ax+(bx-ax)*f,z=az+(bz-az)*f;
+   if(!clear(c,x,y,z)||hazardous(c,BlockPos.ofFloored(x,y-.05,z)))return false;
+   if(!c.world.getBlockCollisions(c.player,new net.minecraft.util.math.Box(x-.20,y-.07,z-.20,x+.20,y-.001,z+.20)).iterator().hasNext())return false;
+  }
+  return true;
+ }
  private boolean slippery(MinecraftClient c,Route3D.Point p){
   var b=c.world.getBlockState(BlockPos.ofFloored(p.x()+.5,height(p)-.08,p.z()+.5)).getBlock();
   return b==Blocks.ICE||b==Blocks.PACKED_ICE||b==Blocks.BLUE_ICE||b==Blocks.FROSTED_ICE||b==Blocks.SLIME_BLOCK;
@@ -182,6 +194,13 @@ public final class WarehouseWalk {
   if(c.currentScreen!=null||manualInput(c))return blocked(c,"вмешательство игрока или меню");
   if(--budget<0)return recover(c,"истёк лимит маршрута");
   if(!frontierSearch&&c.player.isOnGround()&&goals.stream().anyMatch(t->visible(c,c.player.getEyePos(),t)!=null)){stop(c);return Result.ARRIVED;}
+  if(c.player.isOnGround()&&index+1<route.size()){
+   int y=route.get(index-1).y();
+   for(int k=index+1;k<Math.min(route.size(),index+3);k++){
+    if(route.get(k-1).y()!=y||route.get(k).y()!=y||slippery(c,route.get(k)))break;
+    if(flatShortcut(c,route.get(k))){index=k;stalled=0;lastDistance=Double.MAX_VALUE;}else break;
+   }
+  }
   var next=route.get(index);var prev=route.get(index-1);
   if(!safe(c,next)||!transition(c,prev,next))return recover(c,"препятствие у "+pos(next).toShortString());
   double dx=next.x()+.5-c.player.getX(),dz=next.z()+.5-c.player.getZ(),distance=Math.hypot(dx,dz);
