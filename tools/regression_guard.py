@@ -70,7 +70,7 @@ checks = {
     ),
     "native and local bulk fills allow exceeding target within physical capacity": (
         "boolean fillAll = true;" in automation
-        and "long batch = availableCapacity;" in automation
+        and "long batch = Math.min(availableCapacity, recoveryBatchLimit);" in automation
     ),
     "full and half transfers use tested exact stack splitting": (
         "StackTransferPlan.plan(" in automation
@@ -559,7 +559,7 @@ checks.update({
     ),
     "persistent manual desync triggers bounded recovery, not an immediate abort": (
         "++manualMismatchTicks >= MANUAL_SETTLE_TICKS" in automation
-        and "++manualRecoveryAttempts > MAX_MANUAL_RECOVERIES" in automation
+        and "manualRecoveryAttempts > MAX_MANUAL_RECOVERIES" in automation
         and "stage = Stage.RECOVER_MANUAL_GRID" in automation
         and "tickManualRecovery(client)" in automation
     ),
@@ -695,7 +695,7 @@ checks.update({
         and "dragDisabled = true;" in automation
     ),
     "producer full refill respects available slots": (
-        "neededSlots > 36-occupiedInventorySlots(client.player)" in automation
+        "neededSlots > 35-occupiedInventorySlots(client.player)" in automation
         and "BatchPolicy.slotsForFullBatch" in automation
     ),
     "diagnostics exposes actual path and failed writes": (

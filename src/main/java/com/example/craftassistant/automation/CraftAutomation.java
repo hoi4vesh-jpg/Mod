@@ -813,7 +813,7 @@ public final class CraftAutomation {
             }
             neededSlots += BatchPolicy.slotsForFullBatch(0,deficit,template.getMaxCount());
         }
-        if (neededSlots > 36-occupiedInventorySlots(client.player)) {
+        if (neededSlots > 35-occupiedInventorySlots(client.player)) {
             drainingIntermediate = null;
             return false;
         }
