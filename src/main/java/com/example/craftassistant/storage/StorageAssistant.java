@@ -289,7 +289,7 @@ public final class StorageAssistant {
         return allowWalk && walkTo(c,new ArrayList<>(candidates));
     }
     private void finish(MinecraftClient c,String text){
-        long unvisited=config.points(scope).stream().filter(p->allowedArea(p)&&!p.dirty()&&!machineInputs.contains(p.pos())&&!audited.contains(p.pos())).count();
+        long unvisited=config.points(scope).stream().filter(p->allowedArea(p.pos())&&!p.dirty()&&!machineInputs.contains(p.pos())&&!audited.contains(p.pos())).count();
         active=false;say(c,text+" Переносов предметов: "+movedCount+
             (config.audit()&&unvisited>0?"; непроверенных отмеченных сундуков: "+unvisited:"")+
             (!deferredAudits.isEmpty()?"; отложенные проверки: "+deferredAudits.size():"")+".");

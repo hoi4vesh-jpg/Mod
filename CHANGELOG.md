@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.0-alpha.34 — 2026-12-04
+- Keep auto assignment within selected regions; retain manual roles and refresh generated bindings on later scans. Track cumulative chunk coverage and use safe flat route segments toward unexplored regions. Protect ambiguous machine connections. Fix compilation of scoped completion reporting.
+
 ## 0.1.0-alpha.33 — 2026-12-04
 - Check real slot capacity before deposit, skip impossible transfers, block failed item/container pairs for the current pass, and stop bounded no-progress loops. Log skipped capacity separately from server timeouts.
 - Category changes take effect immediately in persistent editing mode. Add dirty zones, unrestricted selection dimensions and alchemy category; discover containers through loaded chunk block entities instead of scanning cuboid volume.
