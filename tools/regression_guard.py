@@ -642,7 +642,7 @@ checks.update({
         "scheduleIntermediateRefill(client)" in automation and "refillingIntermediate=true;" in automation
         and "occupiedInventorySlots(player)" in automation and "maximumRefill=fullProducerRefillBudget" in automation
     ),
-    "native book is used only for unlocked exact vanilla recipes": (
+    "native book is used only for unlocked exact recipes": (
         "RecipeBookBridge.canUseNativeBook(client, serverRecipe.get(), recipe)" in automation
         and "client.player.getRecipeBook().contains(recipe)" in bridge
         and "recipe.isIgnoredInRecipeBook()" in bridge
@@ -690,9 +690,9 @@ checks.update({
 })
 checks.update({
     "equal grid drag has exact predicted distribution and vanilla fallback": (
-        "EqualDrag.exact(remainingInSource, destinations)" in automation
-        and "ScreenHandler.packQuickCraftData(2,0)" in automation
-        and "dragDisabled = true;" in automation
+        "EqualDrag.mode(remainingInSource, destinations)" in automation
+        and "ScreenHandler.packQuickCraftData(2,action.button())" in automation
+        and "dragDisabledRecipes.add(RecipeStore.signature" in automation
     ),
     "producer full refill respects available slots": (
         "BatchPolicy.fullRefillCrafts(inputs,free,producerGridLimit(recipe))" in automation

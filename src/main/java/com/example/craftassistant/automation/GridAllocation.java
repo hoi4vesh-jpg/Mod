@@ -35,7 +35,7 @@ public final class GridAllocation {
         java.util.Arrays.fill(demand,need);
         var moves = new ArrayList<Move>();
         // Whole-slot transfers are optimal at full batch size.
-        if (need >= 32) return null;
+        if (need == first.limit()) return null;
         for (int i=0;i<relevant.size();i++) {
             int share = left[i]/n;
             if (share == 0 || share > demand[0]) continue;

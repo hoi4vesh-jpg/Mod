@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.30 — 2026-12-04
+- Allow unlocked, exact-output server recipe IDs regardless of namespace; cache limited native fills per recipe.
+- Retain drag support across unrelated recipe corrections; left drag for exact equal shares and right drag for single-item shares, with a paced settle boundary and per-recipe failure fallback.
+- Expose local saved recipes directly from the crafting table in a searchable item-icon book; click fills the grid and Shift-click crafts the maximum.
+- Real multiplayer confirmation still required.
+
 ## 0.1.0-alpha.29 — 2026-12-04
 - Calculate the number of complete grid-sized producer batches that physically fit in the remaining inventory. For compressive recipes allow eight free slots to hold 512 cobblestone for 64 furnaces; do not require a ninth empty slot when the inputs themselves release space. Prefer another full refill before a small residual batch, and drain partial stock if the source cannot supply more.
 - Retain the intermediate stage through a productive full refill; remember depleted refills for this task so a partial source does not cause repeated opening loops.

@@ -139,7 +139,8 @@ public final class CraftAutomation {
     private boolean quickInventoryOnly;
     private RecipeDefinition drainingIntermediate;
     private boolean refillingIntermediate;
-    private boolean dragDisabled;
+    private final java.util.Set<String> dragDisabledRecipes = new java.util.HashSet<>();
+    private ClickAction lastManualAction;
     private int recoveryBatchLimit = MAX_BATCH_CRAFTS;
     private final java.util.Set<String> exhaustedRefills = new java.util.HashSet<>();
     private int clearAttempts;
@@ -459,12 +460,13 @@ public final class CraftAutomation {
                     recoverManualGrid(client, "CA-GRID-CLICK: небезопасная операция раскладки.");
                     return;
                 }
+                if (manualHandler != null) lastManualAction=action;
                 if (action.type() == SlotActionType.QUICK_CRAFT) {
                     ScreenHandler live = client.player.currentScreenHandler;
-                    click(client,live,-999,ScreenHandler.packQuickCraftData(0,0),SlotActionType.QUICK_CRAFT);
+                    click(client,live,-999,ScreenHandler.packQuickCraftData(0,action.button()),SlotActionType.QUICK_CRAFT);
                     for (int slot : action.dragSlots())
-                        click(client,live,slot,ScreenHandler.packQuickCraftData(1,0),SlotActionType.QUICK_CRAFT);
-                    click(client,live,-999,ScreenHandler.packQuickCraftData(2,0),SlotActionType.QUICK_CRAFT);
+                        click(client,live,slot,ScreenHandler.packQuickCraftData(1,action.button()),SlotActionType.QUICK_CRAFT);
+                    click(client,live,-999,ScreenHandler.packQuickCraftData(2,action.button()),SlotActionType.QUICK_CRAFT);
                 } else click(client, client.player.currentScreenHandler, action.slot(), action.button(), action.type());
                 if (manualHandler != null && !verifyManualClickState(client.player.currentScreenHandler)) {
                     // Allow an asynchronous correction to settle before deciding whether to recover.
@@ -472,6 +474,11 @@ public final class CraftAutomation {
                     return;
                 }
                 processed++;
+                if (action.type() == SlotActionType.QUICK_CRAFT) {
+                    actionCooldownTicks=Math.max(4,currentActionDelayTicks());
+                    if(actions.isEmpty())fastLocalGridFillActions=false;
+                    return;
+                }
             }
             if (fastLocalGridFillActions) {
                 actionCooldownTicks = Math.max(manualRecoveryAttempts == 0 ? 1 : MANUAL_SETTLE_TICKS, currentActionDelayTicks());
@@ -1790,9 +1797,10 @@ public final class CraftAutomation {
                 destinations.add(new StackTransferPlan.Target(portion.targetSlot(), present, limit, portion.count()));
                 plannedGridCounts.put(portion.targetSlot(), present + portion.count());
             }
-            if (!dragDisabled && EqualDrag.exact(remainingInSource, destinations)) {
+            int dragMode = EqualDrag.mode(remainingInSource, destinations);
+            if (!dragDisabledRecipes.contains(RecipeStore.signature(recipe)) && dragMode >= 0) {
                 actions.addLast(new ClickAction(sourceSlot,0,SlotActionType.PICKUP,true));
-                actions.addLast(new ClickAction(-999,0,SlotActionType.QUICK_CRAFT,false,
+                actions.addLast(new ClickAction(-999,dragMode,SlotActionType.QUICK_CRAFT,false,
                         destinations.stream().map(StackTransferPlan.Target::slot).toList()));
                 if (totalToMove < remainingInSource)
                     actions.addLast(new ClickAction(sourceSlot,0,SlotActionType.PICKUP,true));
@@ -1843,7 +1851,8 @@ public final class CraftAutomation {
 
     private void recoverManualGrid(MinecraftClient client, String reason) {
         writeDiagnostic(client, "CA-GRID-RECOVERY", reason);
-        dragDisabled = true;
+        if(lastManualAction!=null && lastManualAction.type()==SlotActionType.QUICK_CRAFT && stepIndex<plan.size())
+            dragDisabledRecipes.add(RecipeStore.signature(plan.get(stepIndex).recipe()));
         if (++manualRecoveryAttempts >= 3) recoveryBatchLimit = Math.max(1,(int)Math.min(recoveryBatchLimit,currentBatchCrafts/2));
         if (manualRecoveryAttempts > MAX_MANUAL_RECOVERIES) {
             fail(client, reason + " Повторная безопасная раскладка не удалась.");
@@ -1918,7 +1927,7 @@ public final class CraftAutomation {
             ItemStack cursor = expectedManualCursor.copy();
             int n=action.dragSlots().size();
             if(n<2 || cursor.getCount()<n) return false;
-            int share=cursor.getCount()/n;
+            int share=action.button()==1 ? 1 : cursor.getCount()/n;
             for(int id:action.dragSlots()) {
                 ItemStack slot=expectedManualSlots.get(id);
                 Slot live=manualHandler.getSlot(id);
@@ -1958,6 +1967,7 @@ public final class CraftAutomation {
 
     private void clearManualClickState() {
         manualHandler = null;
+        lastManualAction=null;
         expectedManualSlots.clear();
         expectedManualCursor = ItemStack.EMPTY;
         gridStableTicks = 0;
@@ -2010,6 +2020,7 @@ public final class CraftAutomation {
 
         if (++recipeBookWaitTicks < RECIPE_BOOK_FILL_TIMEOUT_TICKS) return;
 
+        limitedNativeRecipes.add(RecipeStore.signature(recipe));
         writeDiagnostic(client, "CA-RECIPEBOOK-FILL",
                 "Сервер не заполнил сетку по recipe-book ID "
                         + (pendingRecipeBookRecipe == null ? "unknown" : pendingRecipeBookRecipe.getId()));
@@ -2785,7 +2796,8 @@ public final class CraftAutomation {
         quickInventoryOnly = false;
         drainingIntermediate = null;
         refillingIntermediate = false;
-        dragDisabled = false;
+        dragDisabledRecipes.clear();
+        lastManualAction=null;
         recoveryBatchLimit = MAX_BATCH_CRAFTS;
         exhaustedRefills.clear();
         outputPauseInitialized = false;

@@ -147,6 +147,9 @@ public final class CraftAssistantClient implements ClientModInitializer {
                     Text.literal("Craft Assistant [G]"), button -> client.setScreen(new CraftAssistantScreen()))
                     .dimensions(buttonX, 32, 138, 20).build());
 
+            Screens.getButtons(screen).add(ButtonWidget.builder(
+                    Text.literal("Книга CA"), button -> client.setScreen(new com.example.craftassistant.ui.LocalRecipeBookScreen((CraftingScreen)screen)))
+                    .dimensions(buttonX, 56, 138, 20).build());
         });
     }
 

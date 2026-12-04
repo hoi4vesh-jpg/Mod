@@ -13,9 +13,9 @@ public final class BatchPolicy {
         return usesPickaxe && !targetReached && canStoreOutput && occupied < 35;
     }
 
-    /** Hidden/custom server recipes are deliberately placed using the saved grid. */
+    /** Only unlocked, visible recipes with verified output may use native fill. */
     public static boolean nativeBookAllowed(String namespace, boolean unlocked, boolean ignored, boolean exactOutput) {
-        return "minecraft".equals(namespace) && unlocked && !ignored && exactOutput;
+        return namespace != null && !namespace.isBlank() && unlocked && !ignored && exactOutput;
     }
 
     public static int slotsForFullBatch(long held, long required, int stackLimit) {
