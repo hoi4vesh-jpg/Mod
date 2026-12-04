@@ -2623,7 +2623,7 @@ public final class CraftAutomation {
                     BlockPos pos = center.add(dx, dy, dz);
                     if (!(client.world.getBlockState(pos).getBlock() instanceof CraftingTableBlock)) continue;
                     double distance = client.player.squaredDistanceTo(Vec3d.ofCenter(pos));
-                    if (distance <= 25.0 && distance < nearestDistance) {
+                    if (distance <= 25.0 && distance < nearestDistance && com.example.craftassistant.storage.WarehouseWalk.visible(client,client.player.getEyePos(),pos)!=null) {
                         nearest = pos.toImmutable();
                         nearestDistance = distance;
                     }
@@ -2631,9 +2631,8 @@ public final class CraftAutomation {
             }
         }
         if (nearest == null) return false;
-        BlockHitResult hit = new BlockHitResult(
-                new Vec3d(nearest.getX() + 0.5, nearest.getY() + 1.0, nearest.getZ() + 0.5),
-                Direction.UP, nearest, false);
+        BlockHitResult hit = com.example.craftassistant.storage.WarehouseWalk.visible(client,client.player.getEyePos(),nearest);
+        if(hit==null)return false;
         client.interactionManager.interactBlock(client.player, Hand.MAIN_HAND, hit);
         return true;
     }

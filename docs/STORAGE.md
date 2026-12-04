@@ -21,3 +21,6 @@ After ordinary category repair and dirty chest processing, automatic mode attemp
 
 ## alpha.37
 F7 → Продолжить restores a suspended job; same-source restart resumes it. Settings → Сброс памяти clears the current-world in-memory 20-minute cache when idle. Server full-inventory packet drives survey timing; no assumed empty chest. Left-click removes in edit mode; exclusions override inherited categories, right-click restores. Границы зон adjusts six coordinates (1/5/16/64 block step). Navigation uses bounded weighted 3D search and ordinary movement keys; full stair/slab, ladder and gap traversal is not yet implemented. Cache is advisory and not persistent across client restart.
+
+## alpha.38
+Automatic zone mode enables walking, uses half-block-height collision probes and a four-block serpentine survey sweep. HUD and outlines display observed/remaining containers, then assigned colors. Capacity demand aggregates counts per stack identity with actual stack limits. Consolidation carries multiple stacks per trip up to estimated destination capacity, and an audit may refill its chest before closing. Compression requires initial output space and a visible table, with a broader vertical search. The route and transfers require live validation. Ladders, water, long jumps and arbitrary temporary use of category chests remain unsupported.

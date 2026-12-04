@@ -8,11 +8,14 @@ public final class AutoLayout {
     private AutoLayout(){}
     public record Chest(String id,int x,int y,int z,int slots,Map<StorageRules.Category,Integer> stock,StorageRules.Category fixed,boolean source){}
     public static Map<String,StorageRules.Category> plan(List<Chest> chests){
-        var result=new LinkedHashMap<String,StorageRules.Category>();
         var demand=new EnumMap<StorageRules.Category,Integer>(StorageRules.Category.class);
+        for(var c:chests)c.stock().forEach((cat,n)->demand.merge(cat,n,Integer::sum));
+        return plan(chests,demand);
+    }
+    public static Map<String,StorageRules.Category> plan(List<Chest> chests,Map<StorageRules.Category,Integer> demand){
+        var result=new LinkedHashMap<String,StorageRules.Category>();
         var capacity=new EnumMap<StorageRules.Category,Integer>(StorageRules.Category.class);
         for(var c:chests){
-            c.stock().forEach((cat,n)->demand.merge(cat,n,Integer::sum));
             if(c.fixed()!=null&&!c.source()){result.put(c.id(),c.fixed());capacity.merge(c.fixed(),c.slots(),Integer::sum);}
         }
         var available=new ArrayList<>(chests.stream().filter(c->!c.source()&&c.fixed()==null).toList());

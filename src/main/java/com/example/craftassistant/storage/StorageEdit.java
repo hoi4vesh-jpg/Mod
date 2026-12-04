@@ -62,28 +62,44 @@ public final class StorageEdit {
         });
         HudRenderCallback.EVENT.register((ctx,tickDelta)->{
             var c=MinecraftClient.getInstance();
-            if(!active()||!scope.equals(StorageConfig.scope(c)))return;
+            if(!active()){
+                var sorter=CraftAssistantClient.SORTER;
+                if(sorter.showProgress(c)){
+                    int x=8,y=8;ctx.fill(x-3,y-3,x+214,y+35,0xCC17202C);
+                    ctx.drawTextWithShadow(c.textRenderer,"СКЛАД • "+sorter.surveyedCount()+"/"+sorter.discoveredCount(),x,y,0xFFE2F2FF);
+                    ctx.drawTextWithShadow(c.textRenderer,sorter.layoutReady()?"Цвета: назначенные категории":"Жёлтый: ожидает | зелёный: проверен",x,y+12,0xFFB4DBCC);
+                    ctx.drawTextWithShadow(c.textRenderer,sorter.suspended()?"Пауза • F7 — продолжить":sorter.layoutReady()?"Распределение • F7":"Инвентаризация • F7",x,y+24,0xFF62C7FA);
+                }
+                return;
+            }
+            if(!scope.equals(StorageConfig.scope(c)))return;
             int color=editColor();
             ctx.drawTextWithShadow(c.textRenderer,"СКЛАД • "+label(),8,8,0xFF000000|color);
             ctx.drawTextWithShadow(c.textRenderer,zoneMode()&&first!=null?"ПКМ — второй угол":"ПКМ — добавить | ЛКМ — удалить | F7 — меню",8,20,0xFFFFFFFF);
         });
         WorldRenderEvents.AFTER_ENTITIES.register(context->{
             var c=MinecraftClient.getInstance();
-            if(!active()||c.player==null||!scope.equals(StorageConfig.scope(c))||context.consumers()==null)return;
+            if(c.player==null||context.consumers()==null)return;
+            var sorter=CraftAssistantClient.SORTER;boolean progress=sorter.showProgress(c);
+            if(!progress&&(!active()||!scope.equals(StorageConfig.scope(c))))return;
+            String renderScope=StorageConfig.scope(c);
             var cfg=CraftAssistantClient.SORTER.config();
             var matrices=context.matrixStack();var camera=context.camera().getPos();
             matrices.push();matrices.translate(-camera.x,-camera.y,-camera.z);
             var vertices=context.consumers().getBuffer(RenderLayer.getLines());
-            for(var point:cfg.points(scope)){
+            if(progress)for(var entry:sorter.surveyColors().entrySet()){
+                if(c.player.squaredDistanceTo(net.minecraft.util.math.Vec3d.ofCenter(entry.getKey()))<=4096)draw(matrices,vertices,new Box(entry.getKey()).expand(.025),entry.getValue());
+            }
+            if(active())for(var point:cfg.points(renderScope)){
                 if(c.player.squaredDistanceTo(net.minecraft.util.math.Vec3d.ofCenter(point.pos()))>4096)continue;
                 int color=point.dirty()?0xFFAA44:point.category()==null?0x777777:point.category().color();
                 draw(matrices,vertices,new Box(point.pos()).expand(0.01),color);
             }
-            for(var zone:cfg.zones(scope)){
+            for(var zone:cfg.zones(renderScope)){
                 var box=new Box(zone.minX(),zone.minY(),zone.minZ(),zone.maxX()+1,zone.maxY()+1,zone.maxZ()+1);
                 if(box.expand(128).contains(c.player.getPos()))draw(matrices,vertices,box,zone.dirty()?0xFFAA44:zone.automatic()?0x62C7FA:zone.category().color());
             }
-            if(first!=null)draw(matrices,vertices,new Box(first).expand(0.025),editColor());
+            if(active()&&first!=null)draw(matrices,vertices,new Box(first).expand(0.025),editColor());
             matrices.pop();
         });
     }

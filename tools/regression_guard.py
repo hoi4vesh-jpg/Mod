@@ -721,7 +721,7 @@ checks.update({
         "config.walk()" in sorter and "case WALK" in sorter
         and (ROOT/"src/test/java/com/example/craftassistant/storage/FlatRouteTest.java").is_file()
         and "Route3D.find" in read("src/main/java/com/example/craftassistant/storage/WarehouseWalk.java")
-        and "isSideSolidFullSquare" in read("src/main/java/com/example/craftassistant/storage/WarehouseWalk.java")
+        and "isSpaceEmpty" in read("src/main/java/com/example/craftassistant/storage/WarehouseWalk.java")
     ),
     "warehouse uses normal visible block interactions and releases walking key": (
         "WarehouseWalk.visible" in sorter and "walk.stop(c)" in sorter
@@ -735,12 +735,12 @@ checks.update({
         and "if (!refillingIntermediate && canCraftOneCurrentStep(client.player))" in automation
     ),
     "warehouse compression does not wait indefinitely for unavailable table": (
-        "if(!hasVisibleTable(c))" in sorter and "walkTo(c,nearbyTables(c,32))" in sorter
+        "if(!hasVisibleTable(c))" in sorter and "walkTo(c,nearbyTables(c,32))" in sorter and "inventoryCapacity(c,output)" in sorter
     ),
 })
 checks.update({
     "warehouse audit removes only wrong categories and never reads reserve containers": (
-        "if(auditing && category(stack)==category)continue;" in sorter
+        "if(auditing && category(stack)==category && !deposit)continue;" in sorter
         and "config.unassigned(scope,position)" in sorter
         and "if(fallbackDeposit && config.hasDestination" in sorter
     ),
@@ -782,6 +782,11 @@ checks.update({
 checks.update({
  "warehouse resume and packet cache": "InventorySync.after(owned,openSerial)" in sorter and "SURVEY_CACHE" in sorter and "suspended=true" in sorter,
  "warehouse 3D route tests": (ROOT/"src/test/java/com/example/craftassistant/storage/Route3DTest.java").is_file(),
+})
+checks.update({
+ "warehouse count based capacity and serpentine order": "StockDemand.slots" in sorter and "sorted(sweepOrder())" in sorter,
+ "warehouse batch consolidation and exchange": "consolidationRemaining" in sorter and "exchangeDeposit=true" in sorter,
+ "warehouse half height navigation and survey overlay": "height(Route3D.Point" in read("src/main/java/com/example/craftassistant/storage/WarehouseWalk.java") and "surveyColors()" in sorter,
 })
 failed = [name for name, ok in checks.items() if not ok]
 for name, ok in checks.items():

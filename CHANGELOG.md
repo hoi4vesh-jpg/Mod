@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0-alpha.38 — 2026-12-04
+- Half-block-height collision-aware warehouse routes, with step transitions, diagonals and bounded jump/descend movement. Auto mode enables navigation independently of the manual walk toggle.
+- Deterministic serpentine survey order; live progress HUD and chest outlines for pending, surveyed and assigned containers.
+- Plan demand using total counts per stack identity, stack limits and usable slots rather than number of observed partial stacks.
+- Prefer inventory deposits in batches, exchange wrong and correct categories in one chest session, consolidate multiple stacks per trip up to known destination capacity.
+- Search crafting tables on multiple levels, use real visible block hits, and reserve output capacity before compression.
+- Experimental; live multiplayer validation required.
+
 ## 0.1.0-alpha.37 — 2026-12-04
 - Bounded weighted 3D route planner: one-block steps, jump, limited straight-line sprint; custom flat warehouse controls.
 - Keep explicit exclusions inside zones and protect pending jobs from competing crafting tasks. Correct regression guard for new dispatcher.
