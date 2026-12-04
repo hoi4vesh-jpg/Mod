@@ -640,7 +640,7 @@ checks.update({
 checks.update({
     "producer stays active across pickaxe raw-material refills": (
         "scheduleIntermediateRefill(client)" in automation and "refillingIntermediate = true;" in automation
-        and "occupiedInventorySlots(client.player)" in automation and "maximumRefill = 64L * 36" in automation
+        and "occupiedInventorySlots(client.player)" in automation and "maximumRefill=fullProducerRefillBudget" in automation
     ),
     "native book is used only for unlocked exact vanilla recipes": (
         "RecipeBookBridge.canUseNativeBook(client, serverRecipe.get(), recipe)" in automation
@@ -695,8 +695,8 @@ checks.update({
         and "dragDisabled = true;" in automation
     ),
     "producer full refill respects available slots": (
-        "neededSlots > 35-occupiedInventorySlots(client.player)" in automation
-        and "BatchPolicy.slotsForFullBatch" in automation
+        "BatchPolicy.fullRefillCrafts(inputs,free,producerGridLimit(recipe))" in automation
+        and "36-occupiedInventorySlots(player)-(compressive?0:1)" in automation
     ),
     "diagnostics exposes actual path and failed writes": (
         "openDiagnostics(client)" in client and "Diagnostic write failed" in automation
@@ -726,6 +726,16 @@ checks.update({
     "warehouse uses normal visible block interactions and releases walking key": (
         "WarehouseWalk.visible" in sorter and "walk.stop(c)" in sorter
         and "forwardKey.setPressed(false)" in read("src/main/java/com/example/craftassistant/storage/WarehouseWalk.java")
+    ),
+})
+checks.update({
+    "whole producer budget can top up residual stock and avoid depleted refill loops": (
+        "direct>=gridLimit" in automation and "maximumRefill<=direct" in automation
+        and "exhaustedRefills.contains" in automation and "fullProducerRefillBudget" in automation
+        and "if (!refillingIntermediate && canCraftOneCurrentStep(client.player))" in automation
+    ),
+    "warehouse compression does not wait indefinitely for unavailable table": (
+        "if(!hasVisibleTable(c))" in sorter and "walkTo(c,nearbyTables(c,32))" in sorter
     ),
 })
 failed = [name for name, ok in checks.items() if not ok]

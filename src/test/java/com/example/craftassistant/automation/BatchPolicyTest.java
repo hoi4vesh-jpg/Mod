@@ -36,6 +36,17 @@ class BatchPolicyTest {
         assertEquals(6,BatchPolicy.slotsForFullBatch(128,512,64));
         assertEquals(0,BatchPolicy.slotsForFullBatch(512,512,64));
     }
+    @Test void wholeProducerLoadsRespectActualSlots() {
+        var cobble=java.util.List.of(new BatchPolicy.RefillInput(0,0,8,64));
+        assertEquals(0,BatchPolicy.fullRefillCrafts(cobble,7,64));
+        assertEquals(64,BatchPolicy.fullRefillCrafts(cobble,8,64));
+        assertEquals(256,BatchPolicy.fullRefillCrafts(cobble,35,64));
+        assertEquals(64,BatchPolicy.fullRefillCrafts(java.util.List.of(new BatchPolicy.RefillInput(128,0,8,64)),6,64));
+        assertEquals(64,BatchPolicy.fullRefillCrafts(java.util.List.of(
+            new BatchPolicy.RefillInput(32,32,1,64),new BatchPolicy.RefillInput(0,0,1,64)),1,64));
+        assertEquals(0,BatchPolicy.fullRefillCrafts(java.util.List.of(
+            new BatchPolicy.RefillInput(0,0,1,64),new BatchPolicy.RefillInput(0,0,1,64)),1,64));
+    }
     @Test void rejectsEmptyAndImpossibleNativeBatches() {
         assertFalse(BatchPolicy.validNativeBatch(0));
         assertFalse(BatchPolicy.validNativeBatch(-1));

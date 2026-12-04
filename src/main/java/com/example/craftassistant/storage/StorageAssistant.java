@@ -170,6 +170,18 @@ public final class StorageAssistant {
         var block=c.world.getBlockState(position).getBlock();
         return block instanceof ShulkerBoxBlock ? h instanceof ShulkerBoxScreenHandler : h instanceof GenericContainerScreenHandler;
     }
+    private List<BlockPos> nearbyTables(MinecraftClient c,int radius){
+        var points=new ArrayList<BlockPos>();BlockPos center=c.player.getBlockPos();
+        for(int x=-radius;x<=radius;x++)for(int z=-radius;z<=radius;z++)for(int y=-2;y<=2;y++){
+            BlockPos pos=center.add(x,y,z);
+            if(c.world.isChunkLoaded(pos)&&c.world.getBlockState(pos).getBlock() instanceof net.minecraft.block.CraftingTableBlock)
+                points.add(pos.toImmutable());
+        }
+        return points;
+    }
+    private boolean hasVisibleTable(MinecraftClient c){
+        return nearbyTables(c,5).stream().anyMatch(p->WarehouseWalk.visible(c,c.player.getEyePos(),p)!=null);
+    }
     private boolean compress(MinecraftClient c) {
         if(!config.compress())return false;
         for(int i=0;i<36;i++) {
@@ -182,6 +194,11 @@ public final class StorageAssistant {
             for(int j=0;j<36;j++){ItemStack other=c.player.getInventory().getStack(j);
                 if(RecipeStore.matches(other,stack)&&!ItemStack.canCombine(other,stack)){unsafe=true;break;}}
             if(unsafe)continue;
+            // Compression should not strand a warehouse task at a distant table.
+            if(!hasVisibleTable(c)){
+                if(config.walk()&&walkTo(c,nearbyTables(c,32)))return true;
+                return false;
+            }
             ItemStack output=new ItemStack(Registries.ITEM.get(new Identifier("minecraft",out)));
             if(!eligible(output))continue;
             List<RecipeDefinition.Ingredient> ingredients=new ArrayList<>();

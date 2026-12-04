@@ -487,8 +487,7 @@ public final class CraftAutomation {
             if (client.currentScreen instanceof com.example.craftassistant.ui.CraftAssistantScreen) return;
             if (--timeout <= 0) {
                 if (!refillingIntermediate && !rebuildPlanFromInventory(client)) return;
-                if (canCraftOneCurrentStep(client.player)) {
-                    refillingIntermediate = false;
+                if (!refillingIntermediate && canCraftOneCurrentStep(client.player)) {
                     stage = Stage.WAITING_FOR_TABLE;
                     status = "Ресурсы уже есть в инвентаре. Продолжаю крафт.";
                 } else beginChestSearch(client);
@@ -790,53 +789,64 @@ public final class CraftAutomation {
         return occupied;
     }
 
+    private int producerGridLimit(RecipeDefinition recipe) {
+        int limit=MAX_BATCH_CRAFTS;
+        for(var ingredient:recipe.ingredients())
+            limit=Math.min(limit,ingredient.stack().getMaxCount()/Math.max(1,ingredient.stack().getCount()));
+        return limit;
+    }
+
+    private long fullProducerRefillBudget(PlayerEntity player,RecipeDefinition recipe,Map<String,Long> stock) {
+        var inputs=new ArrayList<BatchPolicy.RefillInput>();
+        long totalInput=0;
+        for(var entry:requirementsPerCraft(recipe).entrySet()){
+            ItemStack template=stackForRequirement(recipe,entry.getKey());
+            long mergeSpace=0;
+            for(int i=0;i<36;i++){
+                ItemStack held=player.getInventory().getStack(i);
+                if(!held.isEmpty()&&ItemStack.canCombine(held,template))
+                    mergeSpace+=Math.max(0,held.getMaxCount()-held.getCount());
+            }
+            inputs.add(new BatchPolicy.RefillInput(stock.getOrDefault(entry.getKey(),0L),mergeSpace,
+                entry.getValue(),template.getMaxCount()));
+            totalInput+=entry.getValue();
+        }
+        // Compressive recipes release their input slots when the grid is filled.
+        // For other recipes reserve an empty slot for the result.
+        boolean compressive=totalInput>recipe.output().getCount();
+        int free=36-occupiedInventorySlots(player)-(compressive?0:1);
+        return BatchPolicy.fullRefillCrafts(inputs,free,producerGridLimit(recipe));
+    }
+
     private boolean scheduleIntermediateRefill(MinecraftClient client) {
         if (quickInventoryOnly || placeOnly || drainingIntermediate == null || selectedTargetRecipe == null) return false;
         if (RecipeStore.matches(drainingIntermediate.output(), selectedTargetRecipe.output())) return false;
         Map<String, Long> stock = inventoryCounts(client.player);
         long direct = CraftPlanner.directCrafts(drainingIntermediate, stock);
-        if (direct > 0) return false;
-        if (exhaustedRefills.contains(RecipeStore.signature(drainingIntermediate))) {
-            drainingIntermediate = null;
+        int gridLimit=producerGridLimit(drainingIntermediate);
+        if(direct>=gridLimit&&gridLimit>0)return false;
+        boolean targetReached=stock.getOrDefault(RecipeStore.matchKey(selectedTargetRecipe.output()),0L)>=requestedAmount;
+        if(targetReached||!store.getResourceSource().usesPickaxe()
+                ||exhaustedRefills.contains(RecipeStore.signature(drainingIntermediate))){
+            if(direct==0||targetReached)drainingIntermediate=null;
             return false;
         }
-        // Determine the number of empty slots a full grid needs, counting
-        // only physically compatible partial stacks as spare capacity.
-        int neededSlots = 0;
-        for (var entry : requirementsPerCraft(drainingIntermediate).entrySet()) {
-            ItemStack template = stackForRequirement(drainingIntermediate,entry.getKey());
-            long deficit = Math.max(0,entry.getValue()*64L-stock.getOrDefault(entry.getKey(),0L));
-            for(int i=0;i<36;i++) {
-                ItemStack held=client.player.getInventory().getStack(i);
-                if (!held.isEmpty() && ItemStack.canCombine(held,template))
-                    deficit=Math.max(0,deficit-(held.getMaxCount()-held.getCount()));
-            }
-            neededSlots += BatchPolicy.slotsForFullBatch(0,deficit,template.getMaxCount());
-        }
-        if (neededSlots > 35-occupiedInventorySlots(client.player)) {
-            drainingIntermediate = null;
+        long maximumRefill=fullProducerRefillBudget(client.player,drainingIntermediate,stock);
+        if(maximumRefill<=direct||maximumRefill<gridLimit){
+            if(direct==0)drainingIntermediate=null;
             return false;
         }
-        boolean targetReached = stock.getOrDefault(RecipeStore.matchKey(selectedTargetRecipe.output()), 0L) >= requestedAmount;
-        if (!BatchPolicy.canRefillIntermediate(occupiedInventorySlots(client.player),
-                hasInventorySpace(client.player, drainingIntermediate.output()), targetReached,
-                store.getResourceSource().usesPickaxe())) {
-            drainingIntermediate = null;
-            return false;
-        }
-        // Collect raw inputs for the producer, not its own output nor future tiers.
-        long maximumRefill = 64L * 36;
-        plan = List.of(new CraftPlanner.PlanStep(drainingIntermediate, maximumRefill));
-        stepIndex = 0;
-        remainingInStep = maximumRefill;
-        refillingIntermediate = true;
-        collectingIntermediateOutputs = false;
+        plan=List.of(new CraftPlanner.PlanStep(drainingIntermediate,maximumRefill));
+        stepIndex=0;
+        remainingInStep=maximumRefill;
+        refillingIntermediate=true;
+        collectingIntermediateOutputs=false;
         setMissing(missingForCurrentStep(client.player));
-        timeout = POST_CRAFT_RESCAN_DELAY_TICKS;
-        stage = Stage.WAITING_FOR_RESCAN;
-        containerPassCompleted = false;
-        status = "Пополняю сырьё из кирки для накопления промежуточного предмета.";
-        notify(client.player, status);
+        timeout=POST_CRAFT_RESCAN_DELAY_TICKS;
+        stage=Stage.WAITING_FOR_RESCAN;
+        containerPassCompleted=false;
+        status="Пополняю сырьё для "+maximumRefill+" крафтов промежуточного предмета.";
+        notify(client.player,status);
         return true;
     }
 
@@ -1231,6 +1241,9 @@ public final class CraftAutomation {
         if (refillingIntermediate) {
             refillingIntermediate = false;
             if (canCraftOneCurrentStep(client.player)) {
+                if(drainingIntermediate!=null &&
+                    CraftPlanner.directCrafts(drainingIntermediate,inventoryCounts(client.player))<remainingInStep)
+                    exhaustedRefills.add(RecipeStore.signature(drainingIntermediate));
                 containerPassInProgress = false;
                 containerPassCompleted = true;
                 stage = Stage.WAITING_FOR_TABLE;
@@ -1404,9 +1417,7 @@ public final class CraftAutomation {
             if (!stack.isEmpty() && slot.inventory != client.player.getInventory()) {
                 MissingRequirement requirement = findMissing(stack);
                 if (requirement != null && requirement.remaining > 0) {
-                    if (!hasInventorySpace(client.player, stack)
-                            || (refillingIntermediate && occupiedInventorySlots(client.player) >= 35
-                                && !hasPartialInventoryMerge(client.player, stack))) {
+                    if (!hasInventorySpace(client.player, stack)) {
                         chestSlot++;
                         continue;
                     }

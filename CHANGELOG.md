@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.29 — 2026-12-04
+- Calculate the number of complete grid-sized producer batches that physically fit in the remaining inventory. For compressive recipes allow eight free slots to hold 512 cobblestone for 64 furnaces; do not require a ninth empty slot when the inputs themselves release space. Prefer another full refill before a small residual batch, and drain partial stock if the source cannot supply more.
+- Retain the intermediate stage through a productive full refill; remember depleted refills for this task so a partial source does not cause repeated opening loops.
+- Warehouse compression starts only with a nearby visible crafting table, or walks to a loaded table along a flat route when walking is enabled. Otherwise deposit raw resources rather than stall indefinitely.
+- Includes earlier warehouse and grid changes. Multiplayer validation required.
+
 ## 0.1.0-alpha.28 — 2026-12-04
 - Add opt-in warehouse walking on flat, loaded, clear corridors using normal movement keys and a bounded route search. Stop on obstruction, menu, manual movement input or timeout; no jumping, mining, teleporting or traversing ledges. Walk to reachable dirty and destination containers, including containers in assigned zones. Use visible block-hit targets.
 - Retain manual approach fallback when no safe flat route exists.

@@ -24,6 +24,21 @@ public final class BatchPolicy {
         return (int)Math.min(Integer.MAX_VALUE, (deficit + stackLimit - 1) / stackLimit);
     }
 
+    public record RefillInput(long held, long mergeSpace, long perCraft, int stackLimit) {}
+
+    /** Maximum whole grid-sized batches which fit, sharing free slots across inputs. */
+    public static long fullRefillCrafts(java.util.List<RefillInput> inputs,int freeSlots,int gridLimit) {
+        if(inputs.isEmpty()||freeSlots<0||gridLimit<1||gridLimit>64)return 0;
+        if(inputs.stream().anyMatch(i->i.held()<0||i.mergeSpace()<0||i.perCraft()<1||i.stackLimit()<1))return 0;
+        long lo=0,hi=36L*64/gridLimit;
+        while(lo<hi){
+            long mid=(lo+hi+1)/2,crafts=mid*gridLimit,slots=0;
+            for(var i:inputs)slots+=slotsForFullBatch(i.held()+i.mergeSpace(),i.perCraft()*crafts,i.stackLimit());
+            if(slots<=freeSlots)lo=mid;else hi=mid-1;
+        }
+        return lo*gridLimit;
+    }
+
     public static boolean validNativeBatch(long crafts) {
         return crafts >= 1 && crafts <= 64;
     }
