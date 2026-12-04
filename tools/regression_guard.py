@@ -796,6 +796,10 @@ checks.update({
  "warehouse table opens before compression": "TABLE_READY" in sorter and "compressionLimit" in sorter and "TABLE_TIMEOUT" in sorter,
  "warehouse route preview and pause interception": "routePreview()" in sorter and (ROOT/"src/main/java/com/example/craftassistant/mixin/PauseScreenMixin.java").is_file(),
 })
+checks.update({
+ "warehouse route recovery and batch priority have tests": "VisitPriority.score" in sorter and "blockedEdges" in read("src/main/java/com/example/craftassistant/storage/WarehouseWalk.java") and (ROOT/"src/test/java/com/example/craftassistant/storage/MotionSteeringTest.java").is_file(),
+ "warehouse compression yields for output capacity": "compressor.waitingForSpace()" in sorter,
+})
 failed = [name for name, ok in checks.items() if not ok]
 for name, ok in checks.items():
     print(f"[{'PASS' if ok else 'FAIL'}] {name}")

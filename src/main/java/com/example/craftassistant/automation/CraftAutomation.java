@@ -182,6 +182,7 @@ public final class CraftAutomation {
         if (client.player != null) notify(client.player, status);
     }
     public String status() { return status; }
+    public boolean waitingForSpace(){return stage==Stage.WAITING_FOR_OUTPUT_SPACE||stage==Stage.WAITING_FOR_INVENTORY_SPACE;}
     public String lastError() { return lastError; }
 
     public void arm(MinecraftClient client, RecipeDefinition targetRecipe, int amount) {

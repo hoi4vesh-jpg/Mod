@@ -222,8 +222,8 @@ public final class StorageAssistant {
         if(!navigationEnabled())return false;
         if(points.isEmpty())return false;
         if(!walk.begin(c,points)){
-            var target=points.stream().min(Comparator.comparingDouble(p->c.player.squaredDistanceTo(Vec3d.ofCenter(p)))).orElseThrow();
-            if(!walk.beginToward(c,target))return false;
+            var target=points.stream().filter(p->!c.world.isChunkLoaded(p)).min(Comparator.comparingDouble(p->c.player.squaredDistanceTo(Vec3d.ofCenter(p)))).orElse(null);
+            if(target==null||!walk.beginToward(c,target))return false;
         }
         stage=Stage.WALK;status="Иду по свободному проходу к назначенным контейнерам.";return true;
     }
@@ -258,7 +258,7 @@ public final class StorageAssistant {
         if(!sneak)c.player.networkHandler.sendPacket(new ClientCommandC2SPacket(c.player,ClientCommandC2SPacket.Mode.PRESS_SHIFT_KEY));
         try { c.interactionManager.interactItem(c.player,Hand.MAIN_HAND); }
         finally { if(!sneak)c.player.networkHandler.sendPacket(new ClientCommandC2SPacket(c.player,ClientCommandC2SPacket.Mode.RELEASE_SHIFT_KEY)); }
-        pickaxe=true;deposit=false;position=null;owned=null;slotIndex=0;sourceMoved=false;auditing=false;fallbackDeposit=false;stage=Stage.OPEN;delay=60;
+        pickaxe=true;deposit=false;position=null;owned=null;slotIndex=0;sourceMoved=false;auditing=false;fallbackDeposit=false;temporaryDeposit=false;sessionFailures=0;stage=Stage.OPEN;delay=60;
     }
     private int slots(ScreenHandler h) {
         if(h instanceof GenericContainerScreenHandler g)return g.getRows()*9;
@@ -383,20 +383,22 @@ public final class StorageAssistant {
         return BatchPacking.fit(items.stream().map(this::packing).toList(),stored.stream().map(this::packing).toList());
     }
     private record DepositTarget(BlockPos pos,StorageRules.Category cat,long amount){}
+    private double visitScore(MinecraftClient c,DepositTarget target){
+        var held=inventoryBatch(c,target.cat(),target.pos());long count=held.stream().mapToLong(ItemStack::getCount).sum();double stacks=held.stream().mapToDouble(st->st.getCount()/(double)st.getMaxCount()).sum();
+        double fraction=count==0?0:Math.min(1,target.amount()/(double)count);
+        double distance=Math.max(0,Math.sqrt(c.player.squaredDistanceTo(Vec3d.ofCenter(target.pos())))-4);
+        return VisitPriority.score(target.amount(),stacks*fraction,distance);
+    }
     private boolean depositBatch(MinecraftClient c){
         var targets=new ArrayList<DepositTarget>();
         for(var cat:StorageRules.Category.values())for(var pos:warehouseTargets(c,cat)){
             long amount=estimateDeposit(c,pos,cat);
             if(amount>0)targets.add(new DepositTarget(pos,cat,amount));
         }
-        // Prefer useful local visits, then walk to the best distant batch.
-        targets.sort(Comparator.<DepositTarget>comparingLong(DepositTarget::amount).reversed()
-            .thenComparingDouble(a->c.player.squaredDistanceTo(Vec3d.ofCenter(a.pos()))));
-        for(var target:targets)if(reach(c,target.pos())&&openBlock(c,target.pos(),true,target.cat()))return true;
-        if(!targets.isEmpty()){
-            var preferred=targets.get(0);
-            if(walkTo(c,List.of(preferred.pos())))return true;
-            return walkTo(c,targets.stream().limit(12).map(DepositTarget::pos).toList());
+        targets.sort(Comparator.<DepositTarget>comparingDouble(a->visitScore(c,a)).reversed());
+        for(var target:targets.stream().limit(12).toList()){
+            if(reach(c,target.pos())){if(openBlock(c,target.pos(),true,target.cat()))return true;}
+            else if(walkTo(c,List.of(target.pos())))return true;
         }
         return false;
     }
@@ -459,6 +461,12 @@ public final class StorageAssistant {
         }
         return !candidates.isEmpty()&&walkTo(c,List.of(candidates.get(0).pos()));
     }
+    private double auditValue(MinecraftClient c,BlockPos pos){
+        var stored=snapshots.get(snapshotKey(pos));if(stored==null)stored=memory.get(snapshotKey(pos));if(stored==null)return .05;
+        var cat=config.destination(scope,pos);
+        double stacks=stored.stream().filter(st->eligible(st)&&category(st)!=cat&&space(c,st)).mapToDouble(st->st.getCount()/(double)st.getMaxCount()).sum();
+        return stacks/(1+Math.max(0,Math.sqrt(c.player.squaredDistanceTo(Vec3d.ofCenter(pos)))-4)*.14);
+    }
     private boolean auditNext(MinecraftClient c,boolean allowWalk){
         if(!config.audit()&&source!=Source.AUTO)return false;
         Set<BlockPos> candidates=new HashSet<>();
@@ -473,7 +481,7 @@ public final class StorageAssistant {
             }
         }
         Comparator<BlockPos> order=source==Source.AUTO?Comparator.<BlockPos>comparingInt(p->temporaryAt(p)?1:0).thenComparing(sweepOrder()):Comparator.comparingDouble(p->c.player.squaredDistanceTo(Vec3d.ofCenter(p)));
-        var ordered=candidates.stream().sorted(order).toList();
+        var ordered=candidates.stream().sorted(Comparator.<BlockPos>comparingInt(p->temporaryAt(p)?1:0).thenComparing(Comparator.comparingDouble((BlockPos p)->auditValue(c,p)).reversed()).thenComparing(order)).toList();
         for(BlockPos pos:ordered)if(reach(c,pos)&&openBlock(c,pos,false,config.destination(scope,pos),true,false))return true;
         return allowWalk && walkTo(c,ordered);
     }
@@ -775,7 +783,7 @@ public final class StorageAssistant {
             if(!eligible(stack)|| (deposit && category(stack)!=category))continue;
             if(consolidation!=null&&(!RecipeStore.fingerprint(stack).equals(consolidation.key())||!deposit&&stack.getCount()>consolidationRemaining))continue;
             if(auditing && category(stack)==category && !deposit)continue;
-            if(auditing&&!deposit&&source==Source.AUTO&&!hasRoomElsewhere(stack)){auditIncomplete=true;continue;}
+            if(auditing&&!deposit&&source==Source.AUTO&&!hasRoomElsewhere(stack)&&inventoryBatch(c,category,position).isEmpty()){auditIncomplete=true;continue;}
             if(!deposit && !space(c,stack)){if(auditing)auditIncomplete=true;continue;}
             if(fallbackDeposit && config.hasDestination(scope,category(stack)))continue;
             if(temporaryDeposit&&deposit){
@@ -806,7 +814,7 @@ public final class StorageAssistant {
         if(suspended&&(!scope.equals(StorageConfig.scope(c))||c.player==null)){stop(c);return;}
         if(!active)return;
         if(c.player==null||c.world==null||c.interactionManager==null||!scope.equals(StorageConfig.scope(c))){stop(c);return;}
-        if(c.currentScreen instanceof net.minecraft.client.gui.screen.GameMenuScreen){if(stage==Stage.WALK){walk.stop(c);stage=Stage.CHOOSE;delay=2;}c.setScreen(null);return;}
+        if(c.currentScreen instanceof net.minecraft.client.gui.screen.GameMenuScreen){c.setScreen(null);return;}
         if(c.currentScreen instanceof com.example.craftassistant.ui.StorageScreen || c.currentScreen instanceof com.example.craftassistant.ui.ZoneResizeScreen){if(stage==Stage.WALK){walk.stop(c);stage=Stage.CHOOSE;delay=2;}return;}
         switch(stage){
             case CHOOSE -> {if(delay>0){delay--;return;}choose(c);}
@@ -834,7 +842,7 @@ public final class StorageAssistant {
                     compressor.tick(c);
                     String state=compressor.status();
                     if(!state.equals(lastCompressionStatus)){compressionIdle=0;lastCompressionStatus=state;}
-                    if(++compressionIdle>200 && !(c.currentScreen instanceof net.minecraft.client.gui.screen.ingame.CraftingScreen)){
+                    if(compressor.waitingForSpace()||++compressionIdle>200 && !(c.currentScreen instanceof net.minecraft.client.gui.screen.ingame.CraftingScreen)){
                         log("COMPRESS_STALLED "+state);compressor.stop(c);failedCompression.add(compressionId);
                     }else return;
                 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.41 — 2026-12-04
+- Rank storage visits by useful stack capacity and estimated travel cost, not first reachable chest; retain rejected item/container pairs until capacity changes.
+- Bounded route recovery avoids recently failed edges, accepts safely passed waypoints, and uses look-ahead on straight ground. Improve ladder steering and reject hazardous gap landings.
+- Abort warehouse compression on inventory-space pause, return to deposits and preserve the ordinary crafting recovery checks.
+- Add pure motion and batch-priority tests. Live testing is still needed.
+
 ## 0.1.0-alpha.40 — 2026-12-04
 - Explicit crafting-table navigation/open/confirmation phase; bounded compression output, stall recovery and per-table retries.
 - Block multiplayer pause screen while automation is active. Preserve emergency stop.

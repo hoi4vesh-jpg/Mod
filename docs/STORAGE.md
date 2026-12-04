@@ -30,3 +30,6 @@ Auto mode ranks deposit batches by estimated shared-slot capacity and skips clea
 
 ## alpha.40
 F7 → Границы зон → Правка в мире: arrows expand faces relative to view direction, PageUp/PageDown change height, Shift shrinks, Ctrl steps five blocks. Changes are saved immediately in world editing; F7 or Num1 exits. The main F7 menu toggles visibility independently of route preview. Compression explicitly waits for a verified crafting screen and limits output to reserved capacity. Routes use collision surfaces at 1/16 block precision, experimental ladder and one-block gap movement, and bounded turning. Water/long gaps and unusual server movement still require testing.
+
+## alpha.41
+The planner ranks deposits by estimated usable stacks and travel distance, retains failed route edges for 15 seconds, and uses smoother turning with straight-line look-ahead. If compression enters an output-space pause, storage releases the crafting task and resumes distribution instead of waiting indefinitely. Movement still needs multiplayer validation. Long jumps, water movement and block modification are not enabled.

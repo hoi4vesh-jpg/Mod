@@ -15,9 +15,13 @@ public final class WarehouseWalk {
  private double lastDistance=Double.MAX_VALUE;
  private boolean ownsForward,ownsJump,ownsSprint;
  private String failure="";
+ private record FailedEdge(Route3D.Point from,Route3D.Point to){}
+ private final Map<FailedEdge,Long> blockedEdges=new HashMap<>();
+ private Object routeWorld;
  public String failure(){return failure;}
  public List<Vec3d> preview(){var out=new ArrayList<Vec3d>();for(int i=Math.max(0,index-1);i<route.size();i++){var p=route.get(i);out.add(new Vec3d(p.x()+.5,height(p)+.08,p.z()+.5));}return out;}
- private Result blocked(MinecraftClient c,String why){failure=why;stop(c);return Result.BLOCKED;}
+ private Result blocked(MinecraftClient c,String why){failure=why;if(index>0&&index<route.size()&&!why.contains("вмешательство"))blockedEdges.put(new FailedEdge(route.get(index-1),route.get(index)),System.currentTimeMillis()+15000);stop(c);return Result.BLOCKED;}
+ private void resetSearch(MinecraftClient c){if(routeWorld!=c.world){routeWorld=c.world;blockedEdges.clear();}blockedEdges.entrySet().removeIf(e->e.getValue()<System.currentTimeMillis());safeCache.clear();surfaces.clear();}
     public static BlockHitResult visible(MinecraftClient c,Vec3d eye,BlockPos target){
         if(!c.world.isChunkLoaded(target))return null;
         Vec3d center=Vec3d.ofCenter(target);
@@ -66,6 +70,7 @@ public final class WarehouseWalk {
    double x=from.x()+.5+dx*f,z=from.z()+.5+dz*f;
    double y=Math.max(height(from),height(to));
    if(gap||rise>.6)y+=Math.sin(Math.PI*f)*.30;
+   if(gap&&f>0&&f<1&&hazardous(c,BlockPos.ofFloored(x,height(from)-.05,z)))return false;
    if(!clear(c,x,y,z))return false;
   }
   return true;
@@ -104,21 +109,21 @@ public final class WarehouseWalk {
    var next=new Route3D.Point(p.x(),p.y()+dy,p.z());
    if(safeCache.computeIfAbsent(next,k->safe(c,k))&&(climbable(c,next)||dy>0))out.add(new Route3D.Edge(next,3.0));
   }
-  return out;
+  out.removeIf(edge->blockedEdges.containsKey(new FailedEdge(p,edge.to())));return out;
  }
  private Route3D.Point origin(MinecraftClient c){return new Route3D.Point(c.player.getBlockX(),(int)Math.round(c.player.getY()*16),c.player.getBlockZ());}
  private double dist(Route3D.Point p,BlockPos target){return Math.sqrt(Math.pow(p.x()-target.getX(),2)+Math.pow(height(p)-target.getY(),2)+Math.pow(p.z()-target.getZ(),2));}
  private boolean ready(MinecraftClient c){return c.currentScreen==null&&(c.player.isOnGround()||c.player.isClimbing())&&!c.player.isSneaking()&&!c.options.forwardKey.isPressed()&&!manualInput(c);}
  public boolean begin(MinecraftClient c,List<BlockPos> targets){
   stop(c);if(targets.isEmpty()||!ready(c))return false;
-  var start=origin(c);safeCache.clear();surfaces.clear();
+  var start=origin(c);resetSearch(c);
   route=Route3D.find(start,p->edges(c,p),p->{var eye=new Vec3d(p.x()+.5,height(p)+1.62,p.z()+.5);return targets.stream().anyMatch(t->visible(c,eye,t)!=null);},
     p->Math.max(0,targets.stream().mapToDouble(t->dist(p,t)).min().orElse(0)-3),6000);
   return prepare();
  }
  public boolean beginToward(MinecraftClient c,BlockPos target){
   stop(c);if(!ready(c))return false;
-  safeCache.clear();surfaces.clear();route=Route3D.find(origin(c),p->edges(c,p),p->dist(p,target)<2,p->dist(p,target),6000);return prepare();
+  resetSearch(c);route=Route3D.find(origin(c),p->edges(c,p),p->dist(p,target)<2,p->dist(p,target),6000);return prepare();
  }
  private boolean prepare(){if(route.size()<2){route=List.of();return false;}index=1;budget=route.size()*40+40;stalled=0;lastDistance=Double.MAX_VALUE;return true;}
  private boolean manualInput(MinecraftClient c){return c.options.backKey.isPressed()||c.options.leftKey.isPressed()||c.options.rightKey.isPressed()||(!ownsJump&&c.options.jumpKey.isPressed())||c.options.sneakKey.isPressed()||(!ownsSprint&&c.options.sprintKey.isPressed());}
@@ -130,7 +135,8 @@ public final class WarehouseWalk {
   if(!safe(c,next)||!transition(c,prev,next))return blocked(c,"препятствие у "+pos(next).toShortString());
   double dx=next.x()+.5-c.player.getX(),dz=next.z()+.5-c.player.getZ(),distance=Math.hypot(dx,dz);
   boolean vertical=next.x()==prev.x()&&next.z()==prev.z();
-  if(distance<.44&&Math.abs(c.player.getY()-height(next))<.24&&(c.player.isOnGround()||vertical&&c.player.isClimbing())){
+  boolean passed=next.y()==prev.y()&&MotionSteering.passed(c.player.getX(),c.player.getZ(),prev.x()+.5,prev.z()+.5,next.x()+.5,next.z()+.5);
+  if((distance<.44||passed)&&Math.abs(c.player.getY()-height(next))<.24&&(c.player.isOnGround()||vertical&&c.player.isClimbing())){
    index++;stalled=0;lastDistance=Double.MAX_VALUE;
    if(index>=route.size()){stop(c);return Result.ARRIVED;}
    var following=route.get(index);
@@ -143,11 +149,18 @@ public final class WarehouseWalk {
    if(ownsForward)c.options.forwardKey.setPressed(false);ownsForward=false;
    if(ownsSprint)c.options.sprintKey.setPressed(false);ownsSprint=false;
    boolean climb=next.y()>prev.y();c.options.jumpKey.setPressed(climb);ownsJump=climb;
+   if(climb){var state=c.world.getBlockState(c.player.getBlockPos());if(state.getBlock() instanceof net.minecraft.block.LadderBlock){var direction=state.get(net.minecraft.block.LadderBlock.FACING).getOpposite();c.player.setYaw(MotionSteering.turn(c.player.getYaw(),direction.asRotation(),16));c.options.forwardKey.setPressed(true);ownsForward=true;}}
    return Result.WALKING;
+  }
+  if(index+1<route.size()&&distance<.8&&next.y()==prev.y()){
+   var following=route.get(index+1);
+   if(following.y()==next.y()&&following.x()-next.x()==next.x()-prev.x()&&following.z()-next.z()==next.z()-prev.z()){
+    dx+=.5*(following.x()-next.x());dz+=.5*(following.z()-next.z());
+   }
   }
   float targetYaw=(float)Math.toDegrees(Math.atan2(-dx,dz));
   float delta=net.minecraft.util.math.MathHelper.wrapDegrees(targetYaw-c.player.getYaw());
-  c.player.setYaw(c.player.getYaw()+net.minecraft.util.math.MathHelper.clamp(delta,-16f,16f));
+  c.player.setYaw(MotionSteering.turn(c.player.getYaw(),targetYaw,16));
   if(Math.abs(delta)>42){release(c);return Result.WALKING;}
   boolean ascend=next.y()>prev.y();
   boolean gap=Math.abs(next.x()-prev.x())+Math.abs(next.z()-prev.z())==2&&(next.x()==prev.x()||next.z()==prev.z());
