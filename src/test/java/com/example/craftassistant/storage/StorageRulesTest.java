@@ -24,13 +24,41 @@ class StorageRulesTest {
     }
     @Test void highVolumeGroupsAndLegacyFallback(){
         assertEquals(StorageRules.Category.FISH,StorageRules.classify("cod"));
-        assertEquals(StorageRules.Category.ALCHEMY,StorageRules.classify("pufferfish"));
+        assertEquals(StorageRules.Category.FISH,StorageRules.classify("pufferfish"));
         assertEquals(StorageRules.Category.EXPLOSIVES,StorageRules.classify("gunpowder"));
         assertEquals(StorageRules.Category.NETHER,StorageRules.classify("netherrack"));
         assertEquals(StorageRules.Category.GLASS,StorageRules.classify("glass"));
         assertEquals(StorageRules.Category.FUEL,StorageRules.classify("coal_block"));
         assertEquals(StorageRules.Category.UTILITY,StorageRules.classify("anvil"));
         assertEquals(StorageRules.Category.MOB,StorageRules.legacy(StorageRules.Category.EXPLOSIVES,"gunpowder"));
+    }
+    @Test void confirmedWarehousePreferences(){
+        for(String id:java.util.List.of("carrot","potato","wheat","beetroot","pumpkin","melon","melon_slice"))
+            assertEquals(StorageRules.Category.HARVEST,StorageRules.classify(id),id);
+        for(String id:java.util.List.of("bone","bone_meal"))
+            assertEquals(StorageRules.Category.FERTILIZERS,StorageRules.classify(id),id);
+        for(String id:java.util.List.of("diamond","emerald","diamond_block","emerald_block"))
+            assertEquals(StorageRules.Category.PRECIOUS,StorageRules.classify(id),id);
+        for(String id:java.util.List.of("skeleton_skull","wither_skeleton_skull","zombie_head","creeper_head","dragon_head","piglin_head","player_head"))
+            assertEquals(StorageRules.Category.TROPHIES,StorageRules.classify(id),id);
+        for(String id:java.util.List.of("name_tag","saddle","iron_horse_armor","music_disc_13","netherite_upgrade_smithing_template","heart_of_the_sea","echo_shard","totem_of_undying","enchanted_golden_apple"))
+            assertEquals(StorageRules.Category.RARE,StorageRules.classify(id),id);
+        for(String id:java.util.List.of("obsidian","crying_obsidian"))
+            assertEquals(StorageRules.Category.OBSIDIAN,StorageRules.classify(id),id);
+        assertEquals(StorageRules.Category.MINERALS,StorageRules.classify("glowstone_dust"));
+        assertEquals(StorageRules.Category.PLANTS,StorageRules.classify("pumpkin_seeds"));
+        assertEquals(StorageRules.Category.PLANTS,StorageRules.classify("wheat_seeds"));
+        assertEquals(StorageRules.Category.PLANTS,StorageRules.classify("oak_sapling"));
+        assertEquals(StorageRules.Category.ALCHEMY,StorageRules.classify("golden_carrot"));
+        assertEquals(StorageRules.Category.FISH,StorageRules.legacy(StorageRules.Category.FISH,"pufferfish"));
+        for(var cat:java.util.List.of(StorageRules.Category.HARVEST,StorageRules.Category.FERTILIZERS,StorageRules.Category.TROPHIES,StorageRules.Category.RARE,StorageRules.Category.OBSIDIAN,StorageRules.Category.PRECIOUS))
+            assertEquals(cat,StorageRules.legacy(cat,"example"));
+    }
+    @Test void onlyExplicitUnstackableCategoriesAllowed(){
+        assertTrue(StorageRules.allowsUnstackable(StorageRules.Category.RARE));
+        assertTrue(StorageRules.allowsUnstackable(StorageRules.Category.TROPHIES));
+        assertFalse(StorageRules.allowsUnstackable(StorageRules.Category.OTHER));
+        assertFalse(StorageRules.allowsUnstackable(StorageRules.Category.UTILITY));
     }
     @Test void onlyKnownReversibleCompression(){
         assertEquals("coal_block",StorageRules.compressed("coal"));

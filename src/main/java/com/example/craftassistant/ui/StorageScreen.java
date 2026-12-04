@@ -120,7 +120,7 @@ public final class StorageScreen extends Screen {
             case SMELT -> net.minecraft.item.Items.FURNACE;
             case METALS -> net.minecraft.item.Items.IRON_INGOT;
             case REDSTONE -> net.minecraft.item.Items.REDSTONE;
-            case MINERALS -> net.minecraft.item.Items.COAL;
+            case MINERALS -> net.minecraft.item.Items.LAPIS_LAZULI;
             case BUILDING -> net.minecraft.item.Items.BRICKS;
             case MOB -> net.minecraft.item.Items.BONE;
             case FOOD -> net.minecraft.item.Items.APPLE;
@@ -136,6 +136,11 @@ public final class StorageScreen extends Screen {
             case GLASS -> net.minecraft.item.Items.GLASS;
             case FUEL -> net.minecraft.item.Items.COAL;
             case UTILITY -> net.minecraft.item.Items.CRAFTING_TABLE;
+            case HARVEST -> net.minecraft.item.Items.WHEAT;
+            case FERTILIZERS -> net.minecraft.item.Items.BONE_MEAL;
+            case TROPHIES -> net.minecraft.item.Items.CREEPER_HEAD;
+            case RARE -> net.minecraft.item.Items.NAME_TAG;
+            case OBSIDIAN -> net.minecraft.item.Items.OBSIDIAN;
         };
         return new net.minecraft.item.ItemStack(item);
     }

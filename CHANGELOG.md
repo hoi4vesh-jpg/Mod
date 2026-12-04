@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.45 — 2026-12-04
+- Apply confirmed warehouse preferences: pufferfish to fish, glowstone dust to minerals, separate harvest, fertilizer, trophy, rare-item and obsidian categories; diamonds and emeralds share the existing precious category with their blocks.
+- Add category icons and colors; permit explicitly classified plain non-stackable rare items (saddles, music discs, horse armor) while retaining the NBT and non-Minecraft item safety check.
+- Preserve existing serialized category IDs and manual chest assignments; do not silently merge newly requested separate categories into legacy destinations. Auto zones recalculate assignments when restarted.
+- Add unit tests for confirmed classification and unstackable-item policy.
+
 ## 0.1.0-alpha.44 — 2026-12-04
 - Add fish, explosives, Nether stone, glass, fuel and utility categories; preserve broad legacy categories for manual storage when no dedicated destination exists.
 - Compress plain iron/gold nuggets into ingots, then ingots into blocks; reserve capacity and reject server-tagged inputs.

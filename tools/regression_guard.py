@@ -816,6 +816,9 @@ checks.update({
 checks.update({
  "warehouse reports actual capacity shortage and uses safe shortcuts": "AutoLayout.shortages" in sorter and "SORT_REMAINING" in sorter and "flatShortcut" in read("src/main/java/com/example/craftassistant/storage/WarehouseWalk.java"),
 })
+checks.update({
+ "warehouse confirmed category preferences and rare-item safety": "confirmedWarehousePreferences" in read("src/test/java/com/example/craftassistant/storage/StorageRulesTest.java") and "StorageRules.allowsUnstackable(result)" in sorter and "stack.hasNbt()" in sorter,
+})
 failed = [name for name, ok in checks.items() if not ok]
 for name, ok in checks.items():
     print(f"[{'PASS' if ok else 'FAIL'}] {name}")

@@ -128,7 +128,7 @@ public final class StorageAssistant {
             return StorageRules.Category.PLANTS;
         if(stack.isIn(ItemTags.LOGS) || stack.isIn(ItemTags.PLANKS)) return StorageRules.Category.WOOD;
         StorageRules.Category result=StorageRules.classify(id.getPath());
-        if(stack.getMaxCount()<2 && result!=StorageRules.Category.TOOLS && result!=StorageRules.Category.WEAPONS && result!=StorageRules.Category.ARMOR && result!=StorageRules.Category.ALCHEMY) return null;
+        if(stack.getMaxCount()<2 && !StorageRules.allowsUnstackable(result)) return null;
         return result==StorageRules.Category.OTHER && stack.getItem().isFood() ? StorageRules.Category.FOOD : result;
     }
     private StorageRules.Category routingCategory(ItemStack stack){
