@@ -115,7 +115,8 @@ public final class CraftAssistantClient implements ClientModInitializer {
                     QUICK_AUTOMATION.stop(client);
                     SORTER.stop(client);
                 com.example.craftassistant.storage.StorageEdit.stop();
-                } else if (key == GLFW.GLFW_KEY_R && currentScreen instanceof CraftingScreen) {
+                } else if (key == GLFW.GLFW_KEY_R && currentScreen instanceof CraftingScreen
+                        && !(currentScreen instanceof com.example.craftassistant.ui.LocalRecipeBookPanel panel && panel.isSearching())) {
                     recordCurrentRecipe(client);
                 }
             });

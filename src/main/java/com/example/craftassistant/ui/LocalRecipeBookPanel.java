@@ -101,8 +101,9 @@ public final class LocalRecipeBookPanel extends CraftingScreen {
         if(client.currentScreen==this&&getRecipeBookWidget().isOpen())client.setScreen(original);
         return used;
     }
+    public boolean isSearching(){return query!=null&&query.isFocused();}
     @Override public boolean keyPressed(int key,int scan,int mods){
-        if(query!=null&&query.isFocused()&&key!=org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE&&query.keyPressed(key,scan,mods))return true;
+        if(isSearching()&&key!=org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE){query.keyPressed(key,scan,mods);return true;}
         return super.keyPressed(key,scan,mods);
     }
     @Override public boolean charTyped(char chr,int mods){

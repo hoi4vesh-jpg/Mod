@@ -12,6 +12,17 @@ public final class MixedDragPlan {
         public int actions(){return (mode<0?0:2+(returnCursor?1:0))+rest.size();}
     }
     public static Plan choose(int held,int limit,List<StackTransferPlan.Target> targets,boolean allowDrag){
+        // Exact drags across four or more distinct cells always beat the
+        // lower bound of one ordinary action per cell plus pickup.
+        if(allowDrag && held>0 && held<=limit && limit<=64 && targets.size()>=4
+                && targets.stream().allMatch(x->x.limit()<=64)){
+            int mode=EqualDrag.mode(held,targets);
+            if(mode>=0){
+                int share=mode==0?held/targets.size():1;
+                return new Plan(mode,targets.stream().map(StackTransferPlan.Target::slot).toList(),
+                    share,held>share*targets.size(),List.of());
+            }
+        }
         var ordinary=StackTransferPlan.plan(held,limit,targets);
         Plan best=new Plan(-1,List.of(),0,false,ordinary);
         if(!allowDrag||targets.size()<2)return best;

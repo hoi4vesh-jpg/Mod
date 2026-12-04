@@ -6,10 +6,24 @@ import static org.junit.jupiter.api.Assertions.*;
 class MixedDragPlanTest {
     @Test void unevenTargetsCanUseDragAndRemainder(){
         var targets=new ArrayList<StackTransferPlan.Target>();
+        for(int i=1;i<=9;i++)targets.add(new StackTransferPlan.Target(i,0,64,i==1?8:7));
+        var plan=MixedDragPlan.choose(64,64,targets,true);
+        assertEquals(0,plan.mode());
+        assertFalse(plan.rest().isEmpty());
+        verify(64,targets,plan);
+    }
+    @Test void ordinaryCanBeatAnUnevenDrag(){
+        var targets=new ArrayList<StackTransferPlan.Target>();
         for(int i=1;i<=8;i++)targets.add(new StackTransferPlan.Target(i,0,64,i==1?9:7));
         var plan=MixedDragPlan.choose(64,64,targets,true);
-        assertTrue(plan.mode()>=0);
+        assertEquals(-1,plan.mode());
         verify(64,targets,plan);
+    }
+    @Test void exactDragDoesNotNeedExpensiveSplitSearch(){
+        var targets=java.util.stream.IntStream.rangeClosed(1,9)
+            .mapToObj(i->new StackTransferPlan.Target(i,0,64,7)).toList();
+        var plan=MixedDragPlan.choose(64,64,targets,true);
+        assertEquals(0,plan.mode());assertTrue(plan.rest().isEmpty());verify(64,targets,plan);
     }
     @Test void fallbackRemainsExactAndNeverUsesDrag(){
         var targets=List.of(new StackTransferPlan.Target(1,0,64,7),new StackTransferPlan.Target(2,0,64,12));

@@ -1,4 +1,4 @@
-# Experimental storage assistant (alpha.31)
+# Experimental storage assistant (alpha.32)
 
 - F7 opens the warehouse screen. Aim at the actual container first. G > Warehouse is also available.
 - Select a category, bind a destination. Register an input chest as dirty, not as a destination. For a category zone, aim at one corner, F7, remember corner 1, close, aim at opposite corner, F7, remember corner 2. A zone is at most 32 x 16 x 32 blocks.
@@ -10,3 +10,5 @@
 
 ## Editing and auditing
 F7 opens the category dropdown. Choose output, dirty, removal or zone editing, then right-click multiple blocks without reopening the menu. Colored outlines and the HUD show active assignments. NumPad 1 exits editing. Audit checks marked destination containers and removes mismatched items with available routing. Optional reserve permits nearby unassigned containers only when there is no configured category; enable only in your own warehouse. Named/NBT items and hotbar equipment are protected. Storage-specific diagnostics: config/craft-assistant-storage.log.
+
+Recipe book: use the «Книга CA» button on the crafting table. It opens a live side panel at wide GUI sizes and a compact popup otherwise. Left-click fills, Shift-click crafts all available. Switch to vanilla book by clicking its usual button.
