@@ -24,7 +24,7 @@ public final class StorageScreen extends Screen {
     @Override protected void init(){
         if(client.crosshairTarget instanceof BlockHitResult hit)aimed=hit.getBlockPos().toImmutable();
         int w=Math.min(346,width-12),x=(width-w)/2,half=(w-6)/2,y=40;
-        int step=Math.max(20,Math.min(26,(height-60)/8)),bh=step-3;
+        int step=Math.max(13,Math.min(26,(height-48)/8)),bh=step-2;
         if(settings){
             var cfg=CraftAssistantClient.SORTER.config();
         addDrawableChild(ButtonWidget.builder(Text.literal("Проверка: "+(cfg.audit()?"вкл":"выкл")),b->{cfg.toggleAudit();b.setMessage(Text.literal("Проверка: "+(cfg.audit()?"вкл":"выкл")));})
@@ -91,9 +91,13 @@ public final class StorageScreen extends Screen {
         int w=Math.min(362,width-4);ctx.fill((width-w)/2,3,(width+w)/2,height-3,0xF017202C);
         ctx.fill((width-w)/2,3,(width+w)/2,5,0xFF62C7FA);
         super.render(ctx,mouseX,mouseY,delta);
-        ctx.drawCenteredTextWithShadow(textRenderer,title,width/2,8,0xFFFFFF);
+        if(!dropdown&&!settings&&width>=330){int xx=(width-Math.min(346,width-12))/2+4;int step=Math.max(13,Math.min(26,(height-48)/8));
+            ctx.drawItem(new net.minecraft.item.ItemStack(net.minecraft.item.Items.CHEST),xx,40+step+Math.max(0,(step-18)/2));
+            ctx.drawItem(new net.minecraft.item.ItemStack(net.minecraft.item.Items.COMPASS),xx,40+step*4+Math.max(0,(step-18)/2));
+        }
+        ctx.drawCenteredTextWithShadow(textRenderer,Text.literal("STORAGE  /  СКЛАД").styled(style->style.withBold(true)),width/2,10,0xE2F2FF);
         var cfg=CraftAssistantClient.SORTER.config();String scope=StorageConfig.scope(client);
-        ctx.drawCenteredTextWithShadow(textRenderer,Text.literal("Сундуки: "+cfg.points(scope).size()+" | Зоны: "+cfg.zones(scope).size()),width/2,22,0xBBBBBB);
+        ctx.drawCenteredTextWithShadow(textRenderer,Text.literal("Сундуки: "+cfg.points(scope).size()+"  •  Зоны: "+cfg.zones(scope).size()),width/2,24,0x9CAFC5);
         if(!dropdown&&!settings&&height>250)ctx.drawCenteredTextWithShadow(textRenderer,Text.literal(message.isEmpty()?CraftAssistantClient.SORTER.status():message),width/2,height-13,0xA7D8EC);
     }
     @Override public boolean shouldPause(){return false;}

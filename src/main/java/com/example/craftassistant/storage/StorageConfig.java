@@ -12,7 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class StorageConfig {
-    public record Point(String scope,int x,int y,int z,StorageRules.Category category,boolean dirty) {
+    public record Point(String scope,int x,int y,int z,StorageRules.Category category,boolean dirty,boolean generated) {
         public BlockPos pos() { return new BlockPos(x,y,z); }
     }
     public record Zone(String scope,int minX,int minY,int minZ,int maxX,int maxY,int maxZ,StorageRules.Category category,boolean dirty,boolean automatic) {
@@ -67,11 +67,25 @@ public final class StorageConfig {
     public void bind(String scope,BlockPos pos,StorageRules.Category category,boolean dirty) {
         if(scope.isEmpty()) return;
         points.removeIf(p->p.scope().equals(scope)&&p.pos().equals(pos));
-        points.add(new Point(scope,pos.getX(),pos.getY(),pos.getZ(),category,dirty));save();
+        points.add(new Point(scope,pos.getX(),pos.getY(),pos.getZ(),category,dirty,false));save();
     }
-    public void applyAssignments(String scope,java.util.Map<BlockPos,StorageRules.Category> assignments,java.util.Set<BlockPos> dirty){
-        for(var e:assignments.entrySet())if(!dirty.contains(e.getKey())&&destination(scope,e.getKey())==null&&!dirty(scope,e.getKey()))points.add(new Point(scope,e.getKey().getX(),e.getKey().getY(),e.getKey().getZ(),e.getValue(),false));
-        for(var pos:dirty)if(destination(scope,pos)==null&&!dirty(scope,pos))points.add(new Point(scope,pos.getX(),pos.getY(),pos.getZ(),null,true));
+    public boolean generated(String scope,BlockPos pos){
+        return points(scope).stream().anyMatch(p->p.generated()&&p.pos().equals(pos));
+    }
+    public StorageRules.Category manualDestination(String scope,BlockPos pos){
+        var manual=points(scope).stream().filter(p->!p.generated()&&p.pos().equals(pos)).findFirst();
+        if(manual.isPresent())return manual.get().dirty()?null:manual.get().category();
+        if(zones(scope).stream().anyMatch(z->z.dirty()&&z.contains(pos)))return null;
+        return zones(scope).stream().filter(z->!z.dirty()&&!z.automatic()&&z.contains(pos)).map(Zone::category).findFirst().orElse(null);
+    }
+    public boolean manualDirty(String scope,BlockPos pos){
+        var manual=points(scope).stream().filter(p->!p.generated()&&p.pos().equals(pos)).findFirst();
+        return manual.map(Point::dirty).orElseGet(()->zones(scope).stream().anyMatch(z->z.dirty()&&z.contains(pos)));
+    }
+    public void applyAssignments(String scope,java.util.Map<BlockPos,StorageRules.Category> assignments,java.util.Set<BlockPos> dirty,java.util.Set<BlockPos> observed){
+        points.removeIf(p->p.scope().equals(scope)&&p.generated()&&observed.contains(p.pos()));
+        for(var e:assignments.entrySet())if(!dirty.contains(e.getKey())&&manualDestination(scope,e.getKey())==null&&!manualDirty(scope,e.getKey()))points.add(new Point(scope,e.getKey().getX(),e.getKey().getY(),e.getKey().getZ(),e.getValue(),false,true));
+        for(var pos:dirty)if(manualDestination(scope,pos)==null&&!manualDirty(scope,pos))points.add(new Point(scope,pos.getX(),pos.getY(),pos.getZ(),null,true,true));
         save();
     }
     public void remove(String scope,BlockPos pos) {

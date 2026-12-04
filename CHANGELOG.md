@@ -5,7 +5,7 @@
 - Category changes take effect immediately in persistent editing mode. Add dirty zones, unrestricted selection dimensions and alchemy category; discover containers through loaded chunk block entities instead of scanning cuboid volume.
 - Refresh storage controls with clear role names, item icons and two compact pages.
 - Navigation stage 1: sample visible container faces, use collision checks instead of air-only checks, extend bounded flat routes and replan on blockage. Still no jumping or stair navigation.
-- Auto warehouse stage 1: select automatic zones, inspect each discovered loaded container without moving items; derive dominant-category assignments, prefer existing stock, retain explicit roles, and recognize direct furnace input/output hopper layouts. Report unloaded chunks; do not claim a complete scan or change assignments if coverage is incomplete.
+- Auto warehouse stage 1: select automatic zones, inspect each discovered loaded container without moving items; derive dominant-category assignments, prefer existing stock, retain explicit roles, and recognize direct furnace input/output hopper layouts. Track cumulative chunk coverage and walk toward unexplored sections on safe flat routes; do not change assignments if coverage is incomplete. Auto assignments stay within the marked region and can be replanned on future runs.
 
 ## 0.1.0-alpha.32 — 2026-12-04
 - Mixed drag and ordinary slot transfer plans; only use a drag when it reduces logical actions, with paced boundaries and exact remaining quantities. Reuse a supported drag in later recipes after unrelated corrections.

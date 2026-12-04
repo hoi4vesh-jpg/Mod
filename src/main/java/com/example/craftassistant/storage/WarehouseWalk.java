@@ -52,8 +52,17 @@ public final class WarehouseWalk {
         route=FlatRoute.find(new FlatRoute.Point(origin.getX(),origin.getZ()),p->safe(c,p),p->{
             Vec3d eye=new Vec3d(p.x()+0.5,y+1.62,p.z()+0.5);
             return targets.stream().anyMatch(target->visible(c,eye,target)!=null);
-        },64);
+        },64,p->targets.stream().mapToDouble(target->Math.hypot(p.x()-target.getX(),p.z()-target.getZ())).min().orElse(0));
         if(route.isEmpty()){route=List.of();return false;}
+        index=0;budget=route.size()*25+40;stalled=0;lastDistance=Double.MAX_VALUE;return true;
+    }
+    public boolean beginToward(MinecraftClient c,BlockPos target){
+        stop(c);
+        if(c.currentScreen!=null||!c.player.isOnGround()||c.player.isSneaking()||c.options.forwardKey.isPressed()||manualInput(c))return false;
+        BlockPos origin=c.player.getBlockPos();y=origin.getY();
+        java.util.function.ToDoubleFunction<FlatRoute.Point> distance=p->Math.hypot(p.x()-target.getX(),p.z()-target.getZ());
+        route=FlatRoute.find(new FlatRoute.Point(origin.getX(),origin.getZ()),p->safe(c,p),p->distance.applyAsDouble(p)<2,64,distance);
+        if(route.size()<2){route=List.of();return false;}
         index=0;budget=route.size()*25+40;stalled=0;lastDistance=Double.MAX_VALUE;return true;
     }
     private boolean manualInput(MinecraftClient c){
