@@ -16,6 +16,12 @@ class StorageRulesTest {
         assertEquals(StorageRules.Category.ARMOR,StorageRules.classify("iron_chestplate"));
         assertEquals(StorageRules.Category.PRECIOUS,StorageRules.classify("diamond_block"));
     }
+    @Test void brewingIngredientsHaveDedicatedCategory(){
+        assertEquals(StorageRules.Category.ALCHEMY,StorageRules.classify("nether_wart"));
+        assertEquals(StorageRules.Category.ALCHEMY,StorageRules.classify("blaze_powder"));
+        assertEquals(StorageRules.Category.ALCHEMY,StorageRules.classify("fermented_spider_eye"));
+        assertEquals(StorageRules.Category.ALCHEMY,StorageRules.classify("glass_bottle"));
+    }
     @Test void onlyKnownReversibleCompression(){
         assertEquals("coal_block",StorageRules.compressed("coal"));
         assertEquals("redstone_block",StorageRules.compressed("redstone"));

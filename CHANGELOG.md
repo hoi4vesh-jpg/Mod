@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.35 — 2026-12-04
+- Add post-audit consolidation using real observed stacks, fixed priority ranks and whole-stack capacity. Move only toward higher-priority same-category containers and reject failed pairs for the pass; verify live slots before each click.
+- Detect bounded direct and chained hopper paths to furnace input/output; protect ambiguous/fuel networks. Preserve explicit categories and protect custom NBT.
+- Add category item icons, active role and clear page sections in warehouse UI.
+- Add planner and navigation regression tests. Complex vertical movement and live multiplayer validation remain open.
+
 ## 0.1.0-alpha.34 — 2026-12-04
 - Keep auto assignment within selected regions; retain manual roles and refresh generated bindings on later scans. Track cumulative chunk coverage and use safe flat route segments toward unexplored regions. Protect ambiguous machine connections. Fix compilation of scoped completion reporting.
 

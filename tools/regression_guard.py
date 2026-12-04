@@ -772,6 +772,13 @@ checks.update({
         and "config.applyAssignments" in sorter
     ),
 })
+checks.update({
+    "auto consolidation follows fixed ranks and live capacity checks": (
+        "ConsolidationPolicy.choose" in sorter and "rankConsolidationTargets()" in sorter
+        and "failedPairs" in sorter and "saveSnapshot(c)" in sorter
+        and (ROOT/"src/test/java/com/example/craftassistant/storage/ConsolidationPolicyTest.java").is_file()
+    ),
+})
 failed = [name for name, ok in checks.items() if not ok]
 for name, ok in checks.items():
     print(f"[{'PASS' if ok else 'FAIL'}] {name}")

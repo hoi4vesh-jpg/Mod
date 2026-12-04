@@ -91,14 +91,44 @@ public final class StorageScreen extends Screen {
         int w=Math.min(362,width-4);ctx.fill((width-w)/2,3,(width+w)/2,height-3,0xF017202C);
         ctx.fill((width-w)/2,3,(width+w)/2,5,0xFF62C7FA);
         super.render(ctx,mouseX,mouseY,delta);
-        if(!dropdown&&!settings&&width>=330){int xx=(width-Math.min(346,width-12))/2+4;int step=Math.max(13,Math.min(26,(height-48)/8));
+        if(!dropdown&&!settings&&width>=330&&height>=200){int xx=(width-Math.min(346,width-12))/2+4;int step=Math.max(13,Math.min(26,(height-48)/8));
             ctx.drawItem(new net.minecraft.item.ItemStack(net.minecraft.item.Items.CHEST),xx,40+step+Math.max(0,(step-18)/2));
             ctx.drawItem(new net.minecraft.item.ItemStack(net.minecraft.item.Items.COMPASS),xx,40+step*4+Math.max(0,(step-18)/2));
         }
+        int panelWidth=Math.min(346,width-12),left=(width-panelWidth)/2,step=Math.max(13,Math.min(26,(height-48)/8));
+        if(dropdown&&step>=17){
+            var cats=StorageRules.Category.values();int per=Math.max(2,((height-65)/24)*2),half=(panelWidth-6)/2;
+            for(int i=pickerPage*per;i<Math.min(cats.length,(pickerPage+1)*per);i++){
+                int n=i-pickerPage*per;var cat=cats[i];int bx=left+(n%2)*(half+6),by=40+n/2*24;
+                ctx.fill(bx+1,by+1,bx+4,by+step-3,0xFF000000|cat.color());
+                if(half>=150)ctx.drawItem(icon(cat),bx+5,by+Math.max(0,(step-18)/2));
+            }
+        }else if(!settings&&height>=200){ctx.drawItem(icon(category),left+4,40+Math.max(0,(step-18)/2));}
         ctx.drawCenteredTextWithShadow(textRenderer,Text.literal("STORAGE  /  СКЛАД").styled(style->style.withBold(true)),width/2,10,0xE2F2FF);
         var cfg=CraftAssistantClient.SORTER.config();String scope=StorageConfig.scope(client);
         ctx.drawCenteredTextWithShadow(textRenderer,Text.literal("Сундуки: "+cfg.points(scope).size()+"  •  Зоны: "+cfg.zones(scope).size()),width/2,24,0x9CAFC5);
         if(!dropdown&&!settings&&height>250)ctx.drawCenteredTextWithShadow(textRenderer,Text.literal(message.isEmpty()?CraftAssistantClient.SORTER.status():message),width/2,height-13,0xA7D8EC);
+    }
+    private net.minecraft.item.ItemStack icon(StorageRules.Category category){
+        var item=switch(category){
+            case PLANTS -> net.minecraft.item.Items.OAK_SAPLING;
+            case STONE -> net.minecraft.item.Items.COBBLESTONE;
+            case WOOD -> net.minecraft.item.Items.OAK_LOG;
+            case SMELT -> net.minecraft.item.Items.FURNACE;
+            case METALS -> net.minecraft.item.Items.IRON_INGOT;
+            case REDSTONE -> net.minecraft.item.Items.REDSTONE;
+            case MINERALS -> net.minecraft.item.Items.COAL;
+            case BUILDING -> net.minecraft.item.Items.BRICKS;
+            case MOB -> net.minecraft.item.Items.BONE;
+            case FOOD -> net.minecraft.item.Items.APPLE;
+            case OTHER -> net.minecraft.item.Items.CHEST;
+            case TOOLS -> net.minecraft.item.Items.IRON_PICKAXE;
+            case WEAPONS -> net.minecraft.item.Items.IRON_SWORD;
+            case ARMOR -> net.minecraft.item.Items.IRON_CHESTPLATE;
+            case PRECIOUS -> net.minecraft.item.Items.DIAMOND_BLOCK;
+            case ALCHEMY -> net.minecraft.item.Items.BREWING_STAND;
+        };
+        return new net.minecraft.item.ItemStack(item);
     }
     @Override public boolean shouldPause(){return false;}
 }

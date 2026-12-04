@@ -48,6 +48,12 @@ public final class StorageAssistant {
     private final Map<BlockPos,BlockPos> observedHalves=new HashMap<>();
     private final Set<Long> scannedChunks=new HashSet<>();
     private final Set<BlockPos> machineInputs=new HashSet<>();
+    private final Map<BlockPos,List<ItemStack>> snapshots=new HashMap<>();
+    private final Map<BlockPos,Integer> consolidationRanks=new HashMap<>();
+    private final Set<String> failedPairs=new HashSet<>();
+    private record Consolidation(BlockPos from,BlockPos to,String key,StorageRules.Category category){}
+    private Consolidation consolidation;
+    private boolean carryingConsolidation;
     private boolean surveying, surveyDone;
     private int noProgress, sessionFailures;
     private int surveySettle;
@@ -89,7 +95,7 @@ public final class StorageAssistant {
         stop(c); source=selected; scope=StorageConfig.scope(c);
         exhausted.clear();audited.clear();deferredAudits.clear();blockedDestinations.clear();failedCompression.clear();
         movedCount=0;previousPause="";auditing=false;fallbackDeposit=false;
-        rejectedItems.clear();observations.clear();autoTargets.clear();machineOutputs.clear();protectedMachines.clear();machineInputs.clear();observedHalves.clear();scannedChunks.clear();surveying=false;surveyDone=false;noProgress=0;
+        rejectedItems.clear();observations.clear();autoTargets.clear();machineOutputs.clear();protectedMachines.clear();machineInputs.clear();snapshots.clear();consolidationRanks.clear();failedPairs.clear();consolidation=null;carryingConsolidation=false;observedHalves.clear();scannedChunks.clear();surveying=false;surveyDone=false;noProgress=0;
         pickaxeDone=false;active=true;stage=Stage.CHOOSE;delay=4;
         say(c,"Сортировка запущена: "+selected+".");
         c.setScreen(null);
@@ -214,6 +220,7 @@ public final class StorageAssistant {
             && store.matchesPickaxeStorage(screen.getTitle().getString(),g.getRows());
         if(!reach(c,position))return false;
         if(surveying)return autoTargets.contains(position)&&slots(h)>0;
+        if(consolidation!=null&&!deposit&&position.equals(consolidation.from()))return allowedArea(position)&&config.destination(scope,position)==consolidation.category()&&slots(h)>0;
         if(fallbackDeposit){if(!config.fallback()||!config.unassigned(scope,position))return false;
             BlockPos other=otherChestHalf(c,position);
             if(other!=null&&!config.unassigned(scope,other))return false;}
@@ -264,7 +271,7 @@ public final class StorageAssistant {
         return false;
     }
     private boolean protectedPlayerSlot(MinecraftClient c,int inventoryIndex,ItemStack stack){
-        if(inventoryIndex==c.player.getInventory().selectedSlot)return true;
+        if(inventoryIndex==c.player.getInventory().selectedSlot&&stack.getMaxCount()<2)return true;
         var cat=category(stack);
         return inventoryIndex<9 && (cat==StorageRules.Category.TOOLS||cat==StorageRules.Category.WEAPONS||cat==StorageRules.Category.ARMOR);
     }
@@ -297,6 +304,7 @@ public final class StorageAssistant {
     private void choose(MinecraftClient c) {
         if(c.currentScreen!=null || c.player.currentScreenHandler!=c.player.playerScreenHandler)return;
         if(source==Source.AUTO&&!surveyDone){surveyNext(c);return;}
+        if(consolidation!=null){continueConsolidation(c);return;}
         if(compress(c))return;
         boolean waitingDestination=false;
         Set<StorageRules.Category> unavailableCategories=new HashSet<>();
@@ -338,7 +346,8 @@ public final class StorageAssistant {
             if(walkTo(c,pendingPoints.stream().filter(p->c.world.isChunkLoaded(p)&&container(c,p)).toList()))return;
             pause(c,"Подойди к следующему входному сундуку: ровного маршрута нет.");return;
         }
-        finish(c,"Входные сундуки обработаны.");
+        if(source==Source.AUTO&&chooseConsolidation(c))return;
+        finish(c,"Грязнульки обработаны.");
     }
     private boolean rejected(BlockPos pos,ItemStack stack){return rejectedItems.getOrDefault(pos,Set.of()).contains(RecipeStore.fingerprint(stack));}
     private void reject(BlockPos pos,ItemStack stack){
@@ -360,20 +369,39 @@ public final class StorageAssistant {
     }
     private boolean inAutoZone(BlockPos p){return config.zones(scope).stream().anyMatch(z->z.automatic()&&z.contains(p));}
     private int furnaceRole(MinecraftClient c,BlockPos p){
-        // 1: top-fed input. 2: output hopper from furnace. 3: side/fuel or ambiguous, protect.
-        var below=c.world.getBlockState(p.down());
-        if(below.getBlock() instanceof net.minecraft.block.HopperBlock){
-            var facing=below.get(net.minecraft.block.HopperBlock.FACING);
-            var target=c.world.getBlockState(p.down().offset(facing));
-            if(target.getBlock() instanceof net.minecraft.block.AbstractFurnaceBlock)return facing==Direction.DOWN?1:3;
+        // Follow hopper output direction from below a chest. Top input is
+        // raw material, side input is fuel, unknown networks are protected.
+        var first=c.world.getBlockState(p.down());
+        int input=0;
+        if(first.getBlock() instanceof net.minecraft.block.HopperBlock){
+            BlockPos hopper=p.down();Set<BlockPos> seen=new HashSet<>();input=3;
+            for(int n=0;n<16&&seen.add(hopper);n++){
+                var state=c.world.getBlockState(hopper);
+                if(!(state.getBlock() instanceof net.minecraft.block.HopperBlock))break;
+                Direction facing=state.get(net.minecraft.block.HopperBlock.FACING);
+                BlockPos target=hopper.offset(facing);var next=c.world.getBlockState(target);
+                if(next.getBlock() instanceof net.minecraft.block.AbstractFurnaceBlock){input=facing==Direction.DOWN?1:3;break;}
+                if(!(next.getBlock() instanceof net.minecraft.block.HopperBlock))break;
+                hopper=target;
+            }
         }
-        for(Direction direction:Direction.values()){
-            BlockPos hopper=p.offset(direction);
-            var state=c.world.getBlockState(hopper);
-            if(state.getBlock() instanceof net.minecraft.block.HopperBlock&&hopper.offset(state.get(net.minecraft.block.HopperBlock.FACING)).equals(p)
-                &&c.world.getBlockState(hopper.up()).getBlock() instanceof net.minecraft.block.AbstractFurnaceBlock)return 2;
+        // Reverse traversal from a receiving chest through incoming hoppers.
+        ArrayDeque<BlockPos> queue=new ArrayDeque<>();Set<BlockPos> visited=new HashSet<>();
+        queue.add(p);visited.add(p);boolean output=false,linked=false;
+        while(!queue.isEmpty()&&visited.size()<64){
+            BlockPos target=queue.removeFirst();
+            for(Direction direction:Direction.values()){
+                BlockPos hopper=target.offset(direction);
+                var state=c.world.getBlockState(hopper);
+                if(!(state.getBlock() instanceof net.minecraft.block.HopperBlock)
+                    ||!hopper.offset(state.get(net.minecraft.block.HopperBlock.FACING)).equals(target))continue;
+                linked=true;
+                if(c.world.getBlockState(hopper.up()).getBlock() instanceof net.minecraft.block.AbstractFurnaceBlock)output=true;
+                if(visited.add(hopper))queue.addLast(hopper);
+            }
         }
-        return 0;
+        if(output)return input==0?2:3;
+        return input!=0?input:linked?3:0;
     }
     private void surveyNext(MinecraftClient c){
         var zones=config.zones(scope).stream().filter(StorageConfig.Zone::automatic).toList();
@@ -408,6 +436,7 @@ public final class StorageAssistant {
             }
         }
         config.applyAssignments(scope,assignments,inputs,observed);
+        rankConsolidationTargets();
         surveyDone=true;surveying=false;noProgress=0;
         say(c,"Инвентаризация: "+observations.size()+" контейнеров; назначений "+assignments.size()+"; выходов печей "+inputs.size()+". Начинаю сортировку.");
     }
@@ -426,16 +455,83 @@ public final class StorageAssistant {
         var fixed=config.manualDestination(scope,position);
         if(fixed==null&&other!=null)fixed=config.manualDestination(scope,other);
         boolean sourceOnly=config.manualDirty(scope,position)||(other!=null&&config.manualDirty(scope,other));
-        if(role==1){machineInputs.add(position);if(other!=null)machineInputs.add(other);if(fixed==null&&!sourceOnly)fixed=StorageRules.Category.SMELT;counts.clear();}
-        if(role==2&&fixed==null){sourceOnly=true;machineOutputs.add(position);}
+        if(role==1){machineInputs.add(position);if(other!=null)machineInputs.add(other);if(fixed==null&&!sourceOnly){fixed=StorageRules.Category.SMELT;counts.clear();}}
+        if(role==2&&fixed==null){sourceOnly=true;machineOutputs.add(position);
+            if(config.compress())for(int k=0;k<boundary;k++){
+                ItemStack raw=owned.getSlot(k).getStack();if(category(raw)==null)continue;
+                String out=StorageRules.compressed(Registries.ITEM.getId(raw.getItem()).getPath());
+                if(out!=null){var outputCategory=StorageRules.classify(out);if(outputCategory!=category(raw))counts.merge(outputCategory,1,Integer::sum);}
+            }
+        }
         if(role==3){sourceOnly=true;fixed=null;counts.clear();protectedMachines.add(position);if(other!=null)protectedMachines.add(other);}
         observations.put(position,new AutoLayout.Chest(position.toShortString(),position.getX(),position.getY(),position.getZ(),usable,counts,fixed,sourceOnly));
         log("SURVEY pos="+position+" slots="+boundary+" stock="+counts+" machineRole="+role);
         noProgress=0;close(c);
     }
+    private void saveSnapshot(MinecraftClient c){
+        if(!inAutoZone(position)||slots(owned)==0)return;
+        var list=new ArrayList<ItemStack>();
+        for(int i=0;i<slots(owned);i++)list.add(owned.getSlot(i).getStack().copy());
+        snapshots.put(canonical(c,position),List.copyOf(list));
+    }
+    private void rankConsolidationTargets(){
+        consolidationRanks.clear();
+        for(var cat:StorageRules.Category.values()){
+            var group=observations.keySet().stream().filter(pos->allowedArea(pos)&&!machineInputs.contains(pos)
+                &&!machineOutputs.contains(pos)&&config.destination(scope,pos)==cat).toList();
+            var ordered=new ArrayList<>(group);
+            ordered.sort(Comparator.<BlockPos>comparingInt(pos->observations.get(pos).stock().getOrDefault(cat,0)).reversed().thenComparingLong(BlockPos::asLong));
+            if(ordered.isEmpty())continue;
+            BlockPos main=ordered.get(0);
+            ordered.sort(Comparator.<BlockPos>comparingInt(pos->pos.equals(main)?0:1)
+                .thenComparingInt(pos->pos.getManhattanDistance(main)).thenComparingLong(BlockPos::asLong));
+            for(int i=0;i<ordered.size();i++)consolidationRanks.put(ordered.get(i),i);
+        }
+    }
+    private String pairKey(Consolidation move){return move.from().asLong()+":"+move.to().asLong()+":"+move.key();}
+    private boolean chooseConsolidation(MinecraftClient c){
+        if(!deferredAudits.isEmpty())return false;
+        for(var cat:StorageRules.Category.values()){
+            var map=new HashMap<String,BlockPos>();var containers=new ArrayList<ConsolidationPolicy.Container>();
+            for(var entry:consolidationRanks.entrySet()){
+                BlockPos pos=entry.getKey();
+                if(config.destination(scope,pos)!=cat||!snapshots.containsKey(pos))continue;
+                String id=pos.toShortString();map.put(id,pos);
+                var items=snapshots.get(pos).stream().map(stack->new ConsolidationPolicy.Stack(RecipeStore.fingerprint(stack),stack.getCount(),stack.isEmpty()?64:stack.getMaxCount(),category(stack)==cat&&space(c,stack))).toList();
+                containers.add(new ConsolidationPolicy.Container(id,entry.getValue(),items));
+            }
+            var move=ConsolidationPolicy.choose(containers,m->{
+                var from=map.get(m.source());var to=map.get(m.target());
+                if(failedPairs.contains(pairKey(new Consolidation(from,to,m.key(),cat))))return false;
+                return !rejectedItems.getOrDefault(to,Set.of()).contains(m.key());
+            }).orElse(null);
+            if(move!=null){
+                consolidation=new Consolidation(map.get(move.source()),map.get(move.target()),move.key(),cat);
+                carryingConsolidation=false;
+                log("CONSOLIDATE from="+consolidation.from()+" to="+consolidation.to()+" count="+move.count()+" key="+move.key());
+                continueConsolidation(c);return true;
+            }
+        }
+        return false;
+    }
+    private void continueConsolidation(MinecraftClient c){
+        BlockPos target=carryingConsolidation?consolidation.to():consolidation.from();
+        if(reach(c,target)&&openBlock(c,target,carryingConsolidation,consolidation.category()))return;
+        if(walkTo(c,List.of(target)))return;
+        // Don't strand an extracted stack. Ordinary routing can deposit it at
+        // another assigned chest if the preferred destination is inaccessible.
+        failedPairs.add(pairKey(consolidation));consolidation=null;carryingConsolidation=false;
+        stage=Stage.CHOOSE;delay=4;
+        log("CONSOLIDATE_UNREACHABLE "+target);
+    }
     private void close(MinecraftClient c) {
+        if(source==Source.AUTO&&position!=null&&owned!=null&&c.player.currentScreenHandler==owned)saveSnapshot(c);
         if(owned!=null && c.player.currentScreenHandler==owned && owned.getCursorStack().isEmpty())c.player.closeHandledScreen();
         if(surveying){surveying=false;}
+        else if(consolidation!=null){
+            if(!deposit&&sourceMoved)carryingConsolidation=true;
+            else {if(!sourceMoved)failedPairs.add(pairKey(consolidation));consolidation=null;carryingConsolidation=false;}
+        }
         else if(auditing && position!=null){
             if(auditIncomplete){deferredAudits.add(position);BlockPos other=otherChestHalf(c,position);if(other!=null)deferredAudits.add(other);}
             else if(!sourceMoved){audited.add(position);BlockPos other=otherChestHalf(c,position);if(other!=null)audited.add(other);}
@@ -455,6 +551,7 @@ public final class StorageAssistant {
             if(deposit && (slot.inventory!=c.player.getInventory() || slot.getIndex()<0 || slot.getIndex()>=36 || protectedPlayerSlot(c,slot.getIndex(),stack)))continue;
             if(!deposit && slot.inventory==c.player.getInventory())continue;
             if(!eligible(stack)|| (deposit && category(stack)!=category))continue;
+            if(consolidation!=null&&!RecipeStore.fingerprint(stack).equals(consolidation.key()))continue;
             if(auditing && category(stack)==category)continue;
             if(!deposit && !space(c,stack)){if(auditing)auditIncomplete=true;continue;}
             if(fallbackDeposit && config.hasDestination(scope,category(stack)))continue;
@@ -508,13 +605,14 @@ public final class StorageAssistant {
                     if(!deposit&&position!=null){rejectedItems.remove(position);var other=otherChestHalf(c,position);if(other!=null)rejectedItems.remove(other);}
                     if(deposit)deferredAudits.clear();
                     log("MOVE pos="+position+" item="+Registries.ITEM.getId(pending.getItem())+" count="+Math.abs(current-before)+" deposit="+deposit+" audit="+auditing);
+                    if(consolidation!=null&&!deposit){close(c);return;}
                     stage=Stage.TRANSFER;delay=1;return;
                 }
                 if(--delay<=0){
                     if(auditing)auditIncomplete=true;
                     log("TRANSFER_TIMEOUT pos="+position+" item="+Registries.ITEM.getId(pending.getItem())+" slot="+pendingSlot+" deposit="+deposit);
                     if(deposit && position!=null)reject(position,pending);
-                    if(++sessionFailures>=2){if(!deposit&&!auditing&&!pickaxe&&position!=null)exhausted.add(position);close(c);return;}
+                    if(++sessionFailures>=2){if(consolidation==null&&!deposit&&!auditing&&!pickaxe&&position!=null)exhausted.add(position);close(c);return;}
                     slotIndex=pendingSlot+1;
                     stage=Stage.TRANSFER;delay=1;
                 }
