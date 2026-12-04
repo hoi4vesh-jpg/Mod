@@ -53,6 +53,18 @@ public final class CraftPlanner {
         return result;
     }
 
+    /** A later stage can compress stock even when earlier inputs are missing.
+     * Only consider recipes from the selected target's dependency plan.
+     */
+    public static Plan readyDownstream(Plan dependencyPlan, Map<String, Long> inventory) {
+        for (int i = dependencyPlan.steps().size() - 1; i >= 0; i--) {
+            RecipeDefinition recipe = dependencyPlan.steps().get(i).recipe();
+            long count = directCrafts(recipe, inventory);
+            if (count > 0) return new Plan(List.of(new PlanStep(recipe, count)), count, List.of());
+        }
+        return null;
+    }
+
     /** Preserve a started producer until its existing inputs are exhausted.
      * Do not start it if the final target is already reached.
      */
@@ -86,7 +98,12 @@ public final class CraftPlanner {
             direct = Math.min(direct, inventory.getOrDefault(entry.getKey(), 0L) / Math.max(1, entry.getValue()));
         }
         if (direct > 0) return new Plan(List.of(new PlanStep(selected, direct)), direct, List.of());
-        return create(recipes, inventory, selected, targetAmount);
+        Plan full = create(recipes, inventory, selected, targetAmount);
+        if (!full.steps().isEmpty() && directCrafts(full.steps().get(0).recipe(), inventory) == 0) {
+            Plan ready = readyDownstream(full, inventory);
+            if (ready != null) return ready;
+        }
+        return full;
     }
 
     /**

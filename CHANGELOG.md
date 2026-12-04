@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.24 — 2026-12-04
+- Under inventory pressure select a directly craftable downstream stage from the actual dependency plan instead of repeatedly requesting missing raw materials. When no useful stage or resource capacity remains, pause without cancelling the task.
+- Resume a capacity-paused task only after inventory contents are stable for 40 ticks following unloading, and a relevant menu is closed. Output-space waits use the same stability period and preserve confirmed batch accounting.
+- Count transfers using the actual 36 inventory slots. Skip rejected partial-capacity pickaxe transfers instead of repeatedly clicking an item that will not fit; log item-specific timeout context for server diagnosis. Keep existing positive-progress fast path.
+- Sorting remains a design proposal, not part of this release. Multiplayer verification required.
+
 ## 0.1.0-alpha.23 — 2026-12-03
 - Keep the intermediate producer active across pickaxe refills, stopping the accumulation phase when 35 of 36 inventory slots are occupied after raw inputs are consumed, the target is satisfied, or another refill cannot provide one craft. Replan from actual inventory before advancing. Reserve room for output and retain pickaxe-first behavior.
 - Native shift-fill restricted to verified, unlocked vanilla recipes; recorded custom recipes use saved 3x3 immediately even if RecipeManager contains an ID.

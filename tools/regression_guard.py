@@ -657,6 +657,23 @@ checks.update({
         and "lastCollectionAttemptCount = now;" in automation
     ),
 })
+checks.update({
+    "capacity pressure uses a ready downstream dependency before another resource sweep": (
+        "CraftPlanner.readyDownstream(full, stock)" in automation
+        and automation.count("if (handleCapacityPressure(client)) return;") >= 3
+        and "directCrafts(recipe, inventory)" in planner
+    ),
+    "full inventory pauses with stable unloading cooldown": (
+        "new InventoryResumeGate(40)" in automation and "stage = Stage.WAITING_FOR_INVENTORY_SPACE" in automation
+        and "inventoryResumeGate.ready(inventorySnapshot(client.player)" in automation
+        and "outputResumeGate.ready(inventorySnapshot(client.player)" in automation
+    ),
+    "pickaxe transfer checks actual player inventory and skips rejected partial fit": (
+        "countInPlayerInventory(client.player, pendingChestStack)" in automation
+        and "pendingChestCapacity < pendingChestStack.getCount()" in automation
+        and "CA-PICKAXE-TRANSFER-WAIT" in automation
+    ),
+})
 failed = [name for name, ok in checks.items() if not ok]
 for name, ok in checks.items():
     print(f"[{'PASS' if ok else 'FAIL'}] {name}")

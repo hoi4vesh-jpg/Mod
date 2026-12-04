@@ -116,6 +116,43 @@ class CraftPlannerTest {
         assertEquals(0, CraftPlanner.directCrafts(target, Map.of()));
     }
 
+    @Test void fourthTierUsesStockOfFirstTierBeforeSearchingForRawMaterials() throws Exception {
+        var one = recipe(new ItemStack(Items.FURNACE), new ItemStack(Items.COBBLESTONE, 8));
+        var twoItem = new ItemStack(Items.FURNACE);
+        twoItem.setCustomName(net.minecraft.text.Text.literal("Печь II"));
+        var threeItem = new ItemStack(Items.FURNACE);
+        threeItem.setCustomName(net.minecraft.text.Text.literal("Печь III"));
+        var fourItem = new ItemStack(Items.FURNACE);
+        fourItem.setCustomName(net.minecraft.text.Text.literal("Печь IV"));
+        var two = recipe(twoItem, new ItemStack(one.output().getItem(), 9));
+        var threeInput = twoItem.copy(); threeInput.setCount(9);
+        var fourInput = threeItem.copy(); fourInput.setCount(9);
+        var three = recipe(threeItem, threeInput);
+        var four = recipe(fourItem, fourInput);
+        var recipes = List.of(one,two,three,four);
+        var stock = Map.of(RecipeStore.matchKey(one.output()), 35L*64);
+        var plan = CraftPlanner.createInventoryFirst(recipes, stock, four, 100);
+        assertSame(two,plan.steps().get(0).recipe());
+        assertEquals(248,plan.steps().get(0).crafts());
+        var next = Map.of(RecipeStore.matchKey(twoItem),248L);
+        assertSame(three,CraftPlanner.createInventoryFirst(recipes,next,four,100).steps().get(0).recipe());
+        var finalStock = Map.of(RecipeStore.matchKey(threeItem),27L);
+        assertSame(four,CraftPlanner.createInventoryFirst(recipes,finalStock,four,100).steps().get(0).recipe());
+    }
+
+    @Test void capacitySelectionUsesOnlyReadyRecipesInTargetPlan() throws Exception {
+        var one = recipe(new ItemStack(Items.FURNACE), new ItemStack(Items.COBBLESTONE, 8));
+        var higher = new ItemStack(Items.FURNACE);
+        higher.setCustomName(net.minecraft.text.Text.literal("Печь II"));
+        var two = recipe(higher,new ItemStack(Items.FURNACE,9));
+        var unrelated = recipe(new ItemStack(Items.STICK),new ItemStack(Items.COBBLESTONE));
+        var stock = Map.of(RecipeStore.matchKey(one.output()),64L,
+                           RecipeStore.matchKey(new ItemStack(Items.COBBLESTONE)),64L);
+        var full = CraftPlanner.create(List.of(one,two,unrelated),stock,two,100);
+        assertSame(two,CraftPlanner.readyDownstream(full,stock).steps().get(0).recipe());
+        assertNull(CraftPlanner.readyDownstream(full,Map.of()));
+    }
+
     @Test void rejectsCyclicRecipes() {
         var a = recipe(new ItemStack(Items.STICK), new ItemStack(Items.OAK_PLANKS));
         var b = recipe(new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.STICK));
