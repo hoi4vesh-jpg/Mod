@@ -20,13 +20,15 @@ public final class StorageConfig {
             return p.getX()>=minX && p.getX()<=maxX && p.getY()>=minY && p.getY()<=maxY && p.getZ()>=minZ && p.getZ()<=maxZ;
         }
     }
-    private record Data(List<Point> points,List<Zone> zones,boolean compress,boolean walk) {}
+    private record Data(List<Point> points,List<Zone> zones,boolean compress,boolean walk,boolean fallback,boolean audit) {}
     private final Gson gson=new GsonBuilder().setPrettyPrinting().create();
     private final Path path=FabricLoader.getInstance().getConfigDir().resolve("craft-assistant-storage.json");
     private final List<Point> points=new ArrayList<>();
     private final List<Zone> zones=new ArrayList<>();
     private boolean compress=true;
     private boolean walk=false;
+    private boolean fallback=false;
+    private boolean audit=true;
     public void load() {
         try {
             if(!Files.isRegularFile(path)) return;
@@ -34,7 +36,9 @@ public final class StorageConfig {
             if(data!=null) {
                 if(data.points()!=null) points.addAll(data.points());
                 if(data.zones()!=null) zones.addAll(data.zones());
-                compress=data.compress();walk=data.walk();
+                compress=data.compress();walk=data.walk();fallback=data.fallback();
+                // Older config has no audit field. Preserve the default on migration.
+                audit=!com.google.gson.JsonParser.parseString(Files.readString(path)).getAsJsonObject().has("audit") || data.audit();
             }
         } catch(Exception error) { org.slf4j.LoggerFactory.getLogger("Craft Assistant").warn("Storage config load failed",error); }
     }
@@ -42,7 +46,7 @@ public final class StorageConfig {
         try {
             Files.createDirectories(path.getParent());
             Path tmp=path.resolveSibling(path.getFileName()+".tmp");
-            Files.writeString(tmp,gson.toJson(new Data(points,zones,compress,walk)));
+            Files.writeString(tmp,gson.toJson(new Data(points,zones,compress,walk,fallback,audit)));
             Files.move(tmp,path,java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         } catch(Exception error) { org.slf4j.LoggerFactory.getLogger("Craft Assistant").warn("Storage config save failed",error); }
     }
@@ -55,6 +59,10 @@ public final class StorageConfig {
     public boolean compress() { return compress; }
     public void toggleCompress() { compress=!compress;save(); }
     public boolean walk() { return walk; }
+    public boolean fallback() { return fallback; }
+    public void toggleFallback(){fallback=!fallback;save();}
+    public boolean audit(){return audit;}
+    public void toggleAudit(){audit=!audit;save();}
     public void toggleWalk() { walk=!walk;save(); }
     public void bind(String scope,BlockPos pos,StorageRules.Category category,boolean dirty) {
         if(scope.isEmpty()) return;
@@ -75,6 +83,11 @@ public final class StorageConfig {
     public boolean hasDestination(String scope,StorageRules.Category category) {
         return points(scope).stream().anyMatch(p->!p.dirty()&&p.category()==category)
             || zones(scope).stream().anyMatch(z->z.category()==category);
+    }
+    public boolean unassigned(String scope,BlockPos pos) {
+        // Do not write to the other half of a marked double chest or a marked zone.
+        if(points(scope).stream().anyMatch(p->p.pos().getManhattanDistance(pos)<=1))return false;
+        return zones(scope).stream().noneMatch(z->z.contains(pos)||z.contains(pos.north())||z.contains(pos.south())||z.contains(pos.east())||z.contains(pos.west()));
     }
     public boolean dirty(String scope,BlockPos pos) {
         // Conservative adjacent exclusion also protects the other half of double chests.

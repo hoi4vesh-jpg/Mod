@@ -45,6 +45,7 @@ public final class CraftAssistantClient implements ClientModInitializer {
     public void onInitializeClient() {
         STORE.load();
         SORTER.config().load();
+        com.example.craftassistant.storage.StorageEdit.register();
 
         openBinding = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.craft_assistant.open", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_G,
@@ -61,6 +62,7 @@ public final class CraftAssistantClient implements ClientModInitializer {
         storageBinding = KeyBindingHelper.registerKeyBinding(new KeyBinding("Storage Assistant",InputUtil.Type.KEYSYM,GLFW.GLFW_KEY_F7,"category.craft_assistant"));
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while(storageBinding.wasPressed()) if(client.player!=null) client.setScreen(new com.example.craftassistant.ui.StorageScreen());
+            if(client.world==null)com.example.craftassistant.storage.StorageEdit.stop();
             while(logsBinding.wasPressed()) openDiagnostics(client);
 
             // Explicit CI-only opt-in: prove the mod initialized and the title screen ticks.
@@ -76,9 +78,10 @@ public final class CraftAssistantClient implements ClientModInitializer {
                 AUTOMATION.stop(client);
                 QUICK_AUTOMATION.stop(client);
                 SORTER.stop(client);
+                com.example.craftassistant.storage.StorageEdit.stop();
             }
             while (quickCraftBinding.wasPressed()) {
-                if (client.player == null) continue;
+                if (client.player == null || com.example.craftassistant.storage.StorageEdit.active()) continue;
                 if (client.currentScreen != null && !(client.currentScreen instanceof CraftingScreen)) {
                     continue;
                 }
@@ -111,6 +114,7 @@ public final class CraftAssistantClient implements ClientModInitializer {
                     AUTOMATION.stop(client);
                     QUICK_AUTOMATION.stop(client);
                     SORTER.stop(client);
+                com.example.craftassistant.storage.StorageEdit.stop();
                 } else if (key == GLFW.GLFW_KEY_R && currentScreen instanceof CraftingScreen) {
                     recordCurrentRecipe(client);
                 }

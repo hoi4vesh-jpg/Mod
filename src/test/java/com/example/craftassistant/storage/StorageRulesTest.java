@@ -11,6 +11,10 @@ class StorageRulesTest {
         assertEquals(StorageRules.Category.SMELT,StorageRules.classify("deepslate_gold_ore"));
         assertEquals(StorageRules.Category.REDSTONE,StorageRules.classify("redstone_block"));
         assertEquals(StorageRules.Category.OTHER,StorageRules.classify("unclassified"));
+        assertEquals(StorageRules.Category.TOOLS,StorageRules.classify("iron_pickaxe"));
+        assertEquals(StorageRules.Category.WEAPONS,StorageRules.classify("diamond_sword"));
+        assertEquals(StorageRules.Category.ARMOR,StorageRules.classify("iron_chestplate"));
+        assertEquals(StorageRules.Category.PRECIOUS,StorageRules.classify("diamond_block"));
     }
     @Test void onlyKnownReversibleCompression(){
         assertEquals("coal_block",StorageRules.compressed("coal"));

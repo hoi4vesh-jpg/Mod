@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0-alpha.31 — 2026-12-04
+- Warehouse category picker, persistent right-click editing mode, color-coded chest/zone outlines, and a HUD showing the active edit mode. F7 opens configuration; NumPad 1 stops editing.
+- Add tools, weapons, armor and precious blocks, preserving existing stored category names. Keep named/enchantmented items and held tools protected.
+- Audit registered output containers and remove misplaced eligible items, re-route them to their category. Optional reserve fallback uses only explicitly enabled nearby unassigned containers and never reads these back as sources. No implicit placement into arbitrary chests by default.
+- Warehouse operations and failures log separately to craft-assistant-storage.log.
+- Client-side experimental features; in-game verification required.
+
 ## 0.1.0-alpha.30 — 2026-12-04
 - Allow unlocked, exact-output server recipe IDs regardless of namespace; cache limited native fills per recipe.
 - Retain drag support across unrelated recipe corrections; left drag for exact equal shares and right drag for single-item shares, with a paced settle boundary and per-recipe failure fallback.

@@ -738,6 +738,18 @@ checks.update({
         "if(!hasVisibleTable(c))" in sorter and "walkTo(c,nearbyTables(c,32))" in sorter
     ),
 })
+checks.update({
+    "warehouse audit removes only wrong categories and never reads reserve containers": (
+        "if(auditing && category(stack)==category)continue;" in sorter
+        and "config.unassigned(scope,position)" in sorter
+        and "if(fallbackDeposit && config.hasDestination" in sorter
+    ),
+    "warehouse editing is client-only and right click suppresses opening": (
+        "UseBlockCallback.EVENT.register" in read("src/main/java/com/example/craftassistant/storage/StorageEdit.java")
+        and "WorldRenderEvents.AFTER_ENTITIES.register" in read("src/main/java/com/example/craftassistant/storage/StorageEdit.java")
+    ),
+    "warehouse transfer diagnostics use a separate file": "craft-assistant-storage.log" in sorter,
+})
 failed = [name for name, ok in checks.items() if not ok]
 for name, ok in checks.items():
     print(f"[{'PASS' if ok else 'FAIL'}] {name}")

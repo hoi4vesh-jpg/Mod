@@ -1,0 +1,78 @@
+package com.example.craftassistant.storage;
+
+import com.example.craftassistant.CraftAssistantClient;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.render.RenderLayer;
+import net.minecraft.client.render.WorldRenderer;
+import net.minecraft.text.Text;
+import net.minecraft.util.ActionResult;
+import net.minecraft.util.Hand;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
+import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
+import net.fabricmc.fabric.api.event.player.UseBlockCallback;
+
+public final class StorageEdit {
+    public enum Mode { OUTPUT, DIRTY, REMOVE, ZONE }
+    private static Mode mode;
+    private static StorageRules.Category category=StorageRules.Category.PLANTS;
+    private static String scope="";
+    private static BlockPos first;
+    public static boolean active(){return mode!=null;}
+    public static void stop(){mode=null;first=null;scope="";}
+    public static void start(MinecraftClient c,Mode selected,StorageRules.Category cat){
+        if(c.player==null||StorageConfig.scope(c).isEmpty())return;
+        if(CraftAssistantClient.AUTOMATION.isActive()||CraftAssistantClient.QUICK_AUTOMATION.isActive()||CraftAssistantClient.SORTER.active())return;
+        mode=selected;category=cat;scope=StorageConfig.scope(c);first=null;c.setScreen(null);
+        c.player.sendMessage(Text.literal("[Склад] ПКМ — назначить, F7 — настройки, NumPad 1 — выход."),false);
+    }
+    private static String label(){
+        return switch(mode){case OUTPUT -> category.label;case DIRTY -> "Входной сундук";case REMOVE -> "Удаление";case ZONE -> "Зона: "+category.label;};
+    }
+    public static void register(){
+        UseBlockCallback.EVENT.register((player,world,hand,hit)->{
+            MinecraftClient c=MinecraftClient.getInstance();
+            if(!world.isClient||player!=c.player||!active()||!scope.equals(StorageConfig.scope(c)))return ActionResult.PASS;
+            if(hand!=Hand.MAIN_HAND)return ActionResult.FAIL;
+            var cfg=CraftAssistantClient.SORTER.config();BlockPos pos=hit.getBlockPos().toImmutable();
+            if(mode==Mode.ZONE){
+                if(first==null){first=pos;player.sendMessage(Text.literal("[Склад] Первый угол выбран."),true);}
+                else {boolean ok=cfg.addZone(scope,first,pos,category);first=null;player.sendMessage(Text.literal(ok?"Зона сохранена":"Зона слишком велика"),true);}
+            } else if(StorageAssistant.container(c,pos)){
+                if(mode==Mode.REMOVE)cfg.remove(scope,pos);else cfg.bind(scope,pos,mode==Mode.DIRTY?null:category,mode==Mode.DIRTY);
+                player.sendMessage(Text.literal("[Склад] "+label()+": "+pos.toShortString()),true);
+            }
+            return ActionResult.FAIL; // editing does not open or modify the container
+        });
+        HudRenderCallback.EVENT.register((ctx,tickDelta)->{
+            var c=MinecraftClient.getInstance();
+            if(!active()||!scope.equals(StorageConfig.scope(c)))return;
+            int color=mode==Mode.DIRTY?0xFFAA44:category.color();
+            ctx.drawTextWithShadow(c.textRenderer,"СКЛАД • "+label(),8,8,0xFF000000|color);
+            ctx.drawTextWithShadow(c.textRenderer,mode==Mode.ZONE&&first!=null?"ПКМ — второй угол":"ПКМ — выбрать | F7 — меню | Num1 — выход",8,20,0xFFFFFFFF);
+        });
+        WorldRenderEvents.AFTER_ENTITIES.register(context->{
+            var c=MinecraftClient.getInstance();
+            if(!active()||c.player==null||!scope.equals(StorageConfig.scope(c))||context.consumers()==null)return;
+            var cfg=CraftAssistantClient.SORTER.config();
+            var matrices=context.matrixStack();var camera=context.camera().getPos();
+            matrices.push();matrices.translate(-camera.x,-camera.y,-camera.z);
+            var vertices=context.consumers().getBuffer(RenderLayer.getLines());
+            for(var point:cfg.points(scope)){
+                if(c.player.squaredDistanceTo(net.minecraft.util.math.Vec3d.ofCenter(point.pos()))>4096)continue;
+                int color=point.dirty()?0xFFAA44:point.category().color();
+                draw(matrices,vertices,new Box(point.pos()).expand(0.01),color);
+            }
+            for(var zone:cfg.zones(scope)){
+                var box=new Box(zone.minX(),zone.minY(),zone.minZ(),zone.maxX()+1,zone.maxY()+1,zone.maxZ()+1);
+                if(c.player.squaredDistanceTo(box.getCenter())<16384)draw(matrices,vertices,box,zone.category().color());
+            }
+            if(first!=null)draw(matrices,vertices,new Box(first).expand(0.025),category.color());
+            matrices.pop();
+        });
+    }
+    private static void draw(net.minecraft.client.util.math.MatrixStack matrices,net.minecraft.client.render.VertexConsumer vertices,Box box,int color){
+        WorldRenderer.drawBox(matrices,vertices,box,((color>>16)&255)/255f,((color>>8)&255)/255f,(color&255)/255f,1f);
+    }
+}
