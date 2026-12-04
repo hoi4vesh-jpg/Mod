@@ -8,7 +8,7 @@ public final class FlatRoute {
     private FlatRoute() {}
     public record Point(int x,int z) {}
     public static List<Point> find(Point start,Predicate<Point> walkable,Predicate<Point> goal,int radius) {
-        if(radius<1||radius>32||!walkable.test(start))return List.of();
+        if(radius<1||radius>64||!walkable.test(start))return List.of();
         ArrayDeque<Point> queue=new ArrayDeque<>();
         Map<Point,Point> parent=new HashMap<>();
         queue.add(start);parent.put(start,null);

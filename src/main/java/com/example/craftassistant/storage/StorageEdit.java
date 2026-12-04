@@ -14,12 +14,16 @@ import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 
 public final class StorageEdit {
-    public enum Mode { OUTPUT, DIRTY, REMOVE, ZONE }
+    public enum Mode { OUTPUT, DIRTY, REMOVE, ZONE, DIRTY_ZONE, AUTO_ZONE }
     private static Mode mode;
     private static StorageRules.Category category=StorageRules.Category.PLANTS;
     private static String scope="";
     private static BlockPos first;
     public static boolean active(){return mode!=null;}
+    public static Mode mode(){return mode;}
+    public static void selectCategory(StorageRules.Category selected){if(category!=selected){category=selected;first=null;}}
+    private static boolean zoneMode(){return mode==Mode.ZONE||mode==Mode.DIRTY_ZONE||mode==Mode.AUTO_ZONE;}
+    private static int editColor(){return mode==Mode.DIRTY||mode==Mode.DIRTY_ZONE?0xFFAA44:mode==Mode.AUTO_ZONE?0x62C7FA:category.color();}
     public static void stop(){mode=null;first=null;scope="";}
     public static void start(MinecraftClient c,Mode selected,StorageRules.Category cat){
         if(c.player==null||StorageConfig.scope(c).isEmpty())return;
@@ -28,7 +32,7 @@ public final class StorageEdit {
         c.player.sendMessage(Text.literal("[Склад] ПКМ — назначить, F7 — настройки, NumPad 1 — выход."),false);
     }
     private static String label(){
-        return switch(mode){case OUTPUT -> category.label;case DIRTY -> "Входной сундук";case REMOVE -> "Удаление";case ZONE -> "Зона: "+category.label;};
+        return switch(mode){case OUTPUT -> "Склад: "+category.label;case DIRTY -> "Грязнулька";case REMOVE -> "Удаление";case ZONE -> "Зона: "+category.label;case DIRTY_ZONE -> "Зона грязнулек";case AUTO_ZONE -> "Автозона";};
     }
     public static void register(){
         UseBlockCallback.EVENT.register((player,world,hand,hit)->{
@@ -36,9 +40,9 @@ public final class StorageEdit {
             if(!world.isClient||player!=c.player||!active()||!scope.equals(StorageConfig.scope(c)))return ActionResult.PASS;
             if(hand!=Hand.MAIN_HAND)return ActionResult.FAIL;
             var cfg=CraftAssistantClient.SORTER.config();BlockPos pos=hit.getBlockPos().toImmutable();
-            if(mode==Mode.ZONE){
+            if(zoneMode()){
                 if(first==null){first=pos;player.sendMessage(Text.literal("[Склад] Первый угол выбран."),true);}
-                else {boolean ok=cfg.addZone(scope,first,pos,category);first=null;player.sendMessage(Text.literal(ok?"Зона сохранена":"Зона слишком велика"),true);}
+                else {boolean ok=cfg.addZone(scope,first,pos,mode==Mode.ZONE?category:null,mode==Mode.DIRTY_ZONE,mode==Mode.AUTO_ZONE);first=null;player.sendMessage(Text.literal(ok?"Зона сохранена":"Не удалось сохранить зону"),true);}
             } else if(StorageAssistant.container(c,pos)){
                 BlockPos other=StorageAssistant.otherChestHalf(c,pos);
                 if(mode==Mode.REMOVE){cfg.remove(scope,pos);if(other!=null)cfg.remove(scope,other);}
@@ -51,9 +55,9 @@ public final class StorageEdit {
         HudRenderCallback.EVENT.register((ctx,tickDelta)->{
             var c=MinecraftClient.getInstance();
             if(!active()||!scope.equals(StorageConfig.scope(c)))return;
-            int color=mode==Mode.DIRTY?0xFFAA44:category.color();
+            int color=editColor();
             ctx.drawTextWithShadow(c.textRenderer,"СКЛАД • "+label(),8,8,0xFF000000|color);
-            ctx.drawTextWithShadow(c.textRenderer,mode==Mode.ZONE&&first!=null?"ПКМ — второй угол":"ПКМ — выбрать | F7 — меню | Num1 — выход",8,20,0xFFFFFFFF);
+            ctx.drawTextWithShadow(c.textRenderer,zoneMode()&&first!=null?"ПКМ — второй угол":"ПКМ — выбрать | F7 — меню | Num1 — выход",8,20,0xFFFFFFFF);
         });
         WorldRenderEvents.AFTER_ENTITIES.register(context->{
             var c=MinecraftClient.getInstance();
@@ -69,9 +73,9 @@ public final class StorageEdit {
             }
             for(var zone:cfg.zones(scope)){
                 var box=new Box(zone.minX(),zone.minY(),zone.minZ(),zone.maxX()+1,zone.maxY()+1,zone.maxZ()+1);
-                if(c.player.squaredDistanceTo(box.getCenter())<16384)draw(matrices,vertices,box,zone.category().color());
+                if(box.expand(128).contains(c.player.getPos()))draw(matrices,vertices,box,zone.dirty()?0xFFAA44:zone.automatic()?0x62C7FA:zone.category().color());
             }
-            if(first!=null)draw(matrices,vertices,new Box(first).expand(0.025),category.color());
+            if(first!=null)draw(matrices,vertices,new Box(first).expand(0.025),editColor());
             matrices.pop();
         });
     }

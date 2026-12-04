@@ -15,7 +15,7 @@ public final class StorageConfig {
     public record Point(String scope,int x,int y,int z,StorageRules.Category category,boolean dirty) {
         public BlockPos pos() { return new BlockPos(x,y,z); }
     }
-    public record Zone(String scope,int minX,int minY,int minZ,int maxX,int maxY,int maxZ,StorageRules.Category category) {
+    public record Zone(String scope,int minX,int minY,int minZ,int maxX,int maxY,int maxZ,StorageRules.Category category,boolean dirty,boolean automatic) {
         public boolean contains(BlockPos p) {
             return p.getX()>=minX && p.getX()<=maxX && p.getY()>=minY && p.getY()<=maxY && p.getZ()>=minZ && p.getZ()<=maxZ;
         }
@@ -69,6 +69,11 @@ public final class StorageConfig {
         points.removeIf(p->p.scope().equals(scope)&&p.pos().equals(pos));
         points.add(new Point(scope,pos.getX(),pos.getY(),pos.getZ(),category,dirty));save();
     }
+    public void applyAssignments(String scope,java.util.Map<BlockPos,StorageRules.Category> assignments,java.util.Set<BlockPos> dirty){
+        for(var e:assignments.entrySet())if(!dirty.contains(e.getKey())&&destination(scope,e.getKey())==null&&!dirty(scope,e.getKey()))points.add(new Point(scope,e.getKey().getX(),e.getKey().getY(),e.getKey().getZ(),e.getValue(),false));
+        for(var pos:dirty)if(destination(scope,pos)==null&&!dirty(scope,pos))points.add(new Point(scope,pos.getX(),pos.getY(),pos.getZ(),null,true));
+        save();
+    }
     public void remove(String scope,BlockPos pos) {
         points.removeIf(p->p.scope().equals(scope)&&p.pos().equals(pos));save();
     }
@@ -78,15 +83,17 @@ public final class StorageConfig {
     }
     public void clearZones(String scope) { zones.removeIf(z->z.scope().equals(scope));save(); }
     public boolean addZone(String scope,BlockPos a,BlockPos b,StorageRules.Category category) {
-        if(scope.isEmpty() || Math.abs(a.getX()-b.getX())>31 || Math.abs(a.getY()-b.getY())>15
-                || Math.abs(a.getZ()-b.getZ())>31) return false;
+        return addZone(scope,a,b,category,false,false);
+    }
+    public boolean addZone(String scope,BlockPos a,BlockPos b,StorageRules.Category category,boolean dirty,boolean automatic){
+        if(scope.isEmpty()||a==null||b==null||(!dirty&&!automatic&&category==null))return false;
         zones.add(new Zone(scope,Math.min(a.getX(),b.getX()),Math.min(a.getY(),b.getY()),Math.min(a.getZ(),b.getZ()),
-            Math.max(a.getX(),b.getX()),Math.max(a.getY(),b.getY()),Math.max(a.getZ(),b.getZ()),category));
+            Math.max(a.getX(),b.getX()),Math.max(a.getY(),b.getY()),Math.max(a.getZ(),b.getZ()),category,dirty,automatic));
         save();return true;
     }
     public boolean hasDestination(String scope,StorageRules.Category category) {
         return points(scope).stream().anyMatch(p->!p.dirty()&&p.category()==category)
-            || zones(scope).stream().anyMatch(z->z.category()==category);
+            || zones(scope).stream().anyMatch(z->!z.dirty()&&!z.automatic()&&z.category()==category);
     }
     public boolean unassigned(String scope,BlockPos pos) {
         // Do not write to the other half of a marked double chest or a marked zone.
@@ -95,12 +102,14 @@ public final class StorageConfig {
     }
     public boolean dirty(String scope,BlockPos pos) {
         // Conservative adjacent exclusion also protects the other half of double chests.
-        return points(scope).stream().anyMatch(p->p.dirty() && p.pos().getManhattanDistance(pos)<=1);
+        var explicit=points(scope).stream().filter(p->p.pos().equals(pos)).findFirst();
+        if(explicit.isPresent())return explicit.get().dirty();
+        return zones(scope).stream().anyMatch(z->z.dirty()&&z.contains(pos));
     }
     public StorageRules.Category destination(String scope,BlockPos pos) {
         if(dirty(scope,pos)) return null;
         for(var p:points(scope)) if(!p.dirty()&&p.pos().equals(pos)) return p.category();
-        for(var z:zones(scope)) if(z.contains(pos)) return z.category();
+        for(var z:zones(scope)) if(!z.dirty()&&!z.automatic()&&z.contains(pos)) return z.category();
         return null;
     }
 }

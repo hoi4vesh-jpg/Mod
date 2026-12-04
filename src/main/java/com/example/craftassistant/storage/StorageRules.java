@@ -9,7 +9,7 @@ public final class StorageRules {
         PLANTS("Растения и семена"), STONE("Камень и шахтные блоки"),
         WOOD("Дерево"), SMELT("На переплавку"), METALS("Металлы"),
         REDSTONE("Редстоун"), MINERALS("Уголь и минералы"), BUILDING("Строительные"),
-        MOB("Добыча с мобов"), FOOD("Еда"), OTHER("Прочее"), TOOLS("Инструменты"), WEAPONS("Оружие"), ARMOR("Броня"), PRECIOUS("Драгоценные блоки");
+        MOB("Добыча с мобов"), FOOD("Еда"), OTHER("Прочее"), TOOLS("Инструменты"), WEAPONS("Оружие"), ARMOR("Броня"), PRECIOUS("Драгоценные блоки"), ALCHEMY("Алхимия");
         public final String label;
         Category(String label) { this.label=label; }
         public int color() { return switch(this) {
@@ -17,7 +17,7 @@ public final class StorageRules {
             case SMELT -> 0xFF9933; case METALS -> 0xD4DBE5; case REDSTONE -> 0xFF4444;
             case MINERALS -> 0x5588DD; case BUILDING -> 0xC19B72; case MOB -> 0xC080D0;
             case FOOD -> 0xD9AA38; case OTHER -> 0xBBBBBB; case TOOLS -> 0x44C4BF;
-            case WEAPONS -> 0xF07896; case ARMOR -> 0x8795F5; case PRECIOUS -> 0x20E0A0; }; }
+            case WEAPONS -> 0xF07896; case ARMOR -> 0x8795F5; case PRECIOUS -> 0x20E0A0; case ALCHEMY -> 0xB279F4; }; }
         public Category next() { return values()[(ordinal()+1)%values().length]; }
     }
     private static final Set<String> STONE=Set.of("stone","cobblestone","granite","diorite","andesite",
@@ -40,6 +40,10 @@ public final class StorageRules {
         Map.entry("netherite_ingot","netherite_block"));
     public static String compressed(String id) { return COMPRESS.get(id); }
     public static Category classify(String path) {
+        if(Set.of("nether_wart","blaze_powder","blaze_rod","ghast_tear","magma_cream","glistering_melon_slice",
+            "golden_carrot","spider_eye","fermented_spider_eye","rabbit_foot","phantom_membrane","pufferfish",
+            "sugar","dragon_breath","glass_bottle","potion","splash_potion","lingering_potion","brewing_stand",
+            "turtle_helmet","glowstone_dust").contains(path))return Category.ALCHEMY;
         if(Set.of("diamond_block","emerald_block","gold_block","netherite_block","lapis_block","amethyst_block").contains(path))return Category.PRECIOUS;
         if(path.endsWith("_sword")||Set.of("bow","crossbow","trident").contains(path))return Category.WEAPONS;
         if(path.endsWith("_pickaxe")||path.endsWith("_axe")||path.endsWith("_shovel")||path.endsWith("_hoe")

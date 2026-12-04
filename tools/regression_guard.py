@@ -720,7 +720,7 @@ checks.update({
     "warehouse navigation is optional and bounded to flat loaded terrain": (
         "config.walk()" in sorter and "case WALK" in sorter
         and (ROOT/"src/test/java/com/example/craftassistant/storage/FlatRouteTest.java").is_file()
-        and "radius>32" in read("src/main/java/com/example/craftassistant/storage/FlatRoute.java")
+        and "radius>64" in read("src/main/java/com/example/craftassistant/storage/FlatRoute.java")
         and "isSideSolidFullSquare" in read("src/main/java/com/example/craftassistant/storage/WarehouseWalk.java")
     ),
     "warehouse uses normal visible block interactions and releases walking key": (
@@ -758,6 +758,18 @@ checks.update({
     "local book is opened next to real crafting screen": "LocalRecipeBookPanel.toggle" in client,
     "incomplete audits deferred until a successful deposit": (
         "deferredAudits.add(position)" in sorter and "if(deposit)deferredAudits.clear();" in sorter
+    ),
+})
+checks.update({
+    "warehouse avoids impossible deposits and repeated item timeouts": (
+        "destinationCapacity(owned,boundary,stack)==0" in sorter
+        and "rejectedItems" in sorter and "if(++sessionFailures>=2)" in sorter
+        and "if(++noProgress>=4)" in sorter
+    ),
+    "auto zones survey before applying a layout": (
+        "case SURVEY" in sorter and "AutoLayout.plan" in sorter
+        and "discovered.missingChunks()>0" in sorter
+        and "config.applyAssignments" in sorter
     ),
 })
 failed = [name for name, ok in checks.items() if not ok]

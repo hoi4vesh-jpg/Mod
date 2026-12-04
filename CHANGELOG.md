@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0-alpha.33 — 2026-12-04
+- Check real slot capacity before deposit, skip impossible transfers, block failed item/container pairs for the current pass, and stop bounded no-progress loops. Log skipped capacity separately from server timeouts.
+- Category changes take effect immediately in persistent editing mode. Add dirty zones, unrestricted selection dimensions and alchemy category; discover containers through loaded chunk block entities instead of scanning cuboid volume.
+- Refresh storage controls with clear role names, item icons and two compact pages.
+- Navigation stage 1: sample visible container faces, use collision checks instead of air-only checks, extend bounded flat routes and replan on blockage. Still no jumping or stair navigation.
+- Auto warehouse stage 1: select automatic zones, inspect each discovered loaded container without moving items; derive dominant-category assignments, prefer existing stock, retain explicit roles, and recognize direct furnace input/output hopper layouts. Report unloaded chunks; do not claim a complete scan or change assignments if coverage is incomplete.
+
 ## 0.1.0-alpha.32 — 2026-12-04
 - Mixed drag and ordinary slot transfer plans; only use a drag when it reduces logical actions, with paced boundaries and exact remaining quantities. Reuse a supported drag in later recipes after unrelated corrections.
 - On wide screens the local icon recipe book sits next to the live crafting table, retaining its real handler. Compact screens use the existing popup. Left-click fills, Shift-click crafts.

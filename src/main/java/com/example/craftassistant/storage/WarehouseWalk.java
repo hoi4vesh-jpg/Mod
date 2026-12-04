@@ -20,14 +20,23 @@ public final class WarehouseWalk {
     public static BlockHitResult visible(MinecraftClient c,Vec3d eye,BlockPos target){
         if(!c.world.isChunkLoaded(target))return null;
         Vec3d center=Vec3d.ofCenter(target);
-        if(eye.squaredDistanceTo(center)>20.25)return null;
-        BlockHitResult hit=c.world.raycast(new RaycastContext(eye,center,RaycastContext.ShapeType.OUTLINE,
-            RaycastContext.FluidHandling.NONE,c.player));
-        return hit.getType()==HitResult.Type.BLOCK && hit.getBlockPos().equals(target)?hit:null;
+        if(eye.squaredDistanceTo(center)>25)return null;
+        Vec3d[] offsets={Vec3d.ZERO,new Vec3d(.45,0,0),new Vec3d(-.45,0,0),new Vec3d(0,.45,0),new Vec3d(0,-.45,0),new Vec3d(0,0,.45),new Vec3d(0,0,-.45)};
+        for(var offset:offsets){
+            Vec3d aim=center.add(offset);
+            if(eye.squaredDistanceTo(aim)>20.25)continue;
+            BlockHitResult hit=c.world.raycast(new RaycastContext(eye,aim,RaycastContext.ShapeType.OUTLINE,RaycastContext.FluidHandling.NONE,c.player));
+            if(hit.getType()==HitResult.Type.BLOCK&&hit.getBlockPos().equals(target))return hit;
+        }
+        return null;
     }
     private boolean safe(MinecraftClient c,FlatRoute.Point point){
         BlockPos feet=new BlockPos(point.x(),y,point.z()),floor=feet.down();
-        if(!c.world.isChunkLoaded(feet)||!c.world.getBlockState(feet).isAir()||!c.world.getBlockState(feet.up()).isAir())return false;
+        if(!c.world.isChunkLoaded(feet))return false;
+        for(BlockPos p:List.of(feet,feet.up())){
+            var s=c.world.getBlockState(p);
+            if(!s.getCollisionShape(c.world,p).isEmpty()||!s.getFluidState().isEmpty()||s.isOf(Blocks.FIRE)||s.isOf(Blocks.SOUL_FIRE)||s.isOf(Blocks.SWEET_BERRY_BUSH)||s.isOf(Blocks.POWDER_SNOW))return false;
+        }
         var state=c.world.getBlockState(floor);
         var block=state.getBlock();
         return state.getFluidState().isEmpty() && state.isSideSolidFullSquare(c.world,floor,Direction.UP)
@@ -43,8 +52,8 @@ public final class WarehouseWalk {
         route=FlatRoute.find(new FlatRoute.Point(origin.getX(),origin.getZ()),p->safe(c,p),p->{
             Vec3d eye=new Vec3d(p.x()+0.5,y+1.62,p.z()+0.5);
             return targets.stream().anyMatch(target->visible(c,eye,target)!=null);
-        },32);
-        if(route.size()<2){route=List.of();return false;}
+        },64);
+        if(route.isEmpty()){route=List.of();return false;}
         index=0;budget=route.size()*25+40;stalled=0;lastDistance=Double.MAX_VALUE;return true;
     }
     private boolean manualInput(MinecraftClient c){
@@ -57,7 +66,7 @@ public final class WarehouseWalk {
         FlatRoute.Point next=route.get(index);
         if(!safe(c,next)){stop(c);return Result.BLOCKED;}
         double dx=next.x()+0.5-c.player.getX(),dz=next.z()+0.5-c.player.getZ(),distance=Math.hypot(dx,dz);
-        if(distance<0.22){
+        if(distance<0.28){
             release(c);index++;stalled=0;lastDistance=Double.MAX_VALUE;
             if(index>=route.size()){stop(c);return Result.ARRIVED;}
             return Result.WALKING;
