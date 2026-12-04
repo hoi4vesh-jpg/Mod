@@ -14,6 +14,10 @@ public final class WarehouseWalk {
  private int index,budget,stalled;
  private double lastDistance=Double.MAX_VALUE;
  private boolean ownsForward,ownsJump,ownsSprint;
+ private String failure="";
+ public String failure(){return failure;}
+ public List<Vec3d> preview(){var out=new ArrayList<Vec3d>();for(int i=Math.max(0,index-1);i<route.size();i++){var p=route.get(i);out.add(new Vec3d(p.x()+.5,height(p)+.08,p.z()+.5));}return out;}
+ private Result blocked(MinecraftClient c,String why){failure=why;stop(c);return Result.BLOCKED;}
     public static BlockHitResult visible(MinecraftClient c,Vec3d eye,BlockPos target){
         if(!c.world.isChunkLoaded(target))return null;
         Vec3d center=Vec3d.ofCenter(target);
@@ -28,8 +32,8 @@ public final class WarehouseWalk {
         return null;
     }
 
- // Route3D y is now expressed in half blocks (actual height = y / 2).
- private double height(Route3D.Point p){return p.y()*.5;}
+ // Route3D y is expressed in sixteenths of a block.
+ private double height(Route3D.Point p){return p.y()/16.0;}
  private BlockPos pos(Route3D.Point p){return BlockPos.ofFloored(p.x()+.5,height(p),p.z()+.5);}
  private boolean hazardous(MinecraftClient c,BlockPos p){
   if(!c.world.isChunkLoaded(p))return true;
@@ -47,51 +51,86 @@ public final class WarehouseWalk {
  private boolean safe(MinecraftClient c,Route3D.Point p){
   double x=p.x()+.5,y=height(p),z=p.z()+.5;
   if(!clear(c,x,y,z)||hazardous(c,BlockPos.ofFloored(x,y-.05,z)))return false;
+  if(climbable(c,p))return true;
   // A thin support probe under the actual footprint detects slab/stair surfaces.
   return !c.world.isSpaceEmpty(c.player,new net.minecraft.util.math.Box(x-.20,y-.06,z-.20,x+.20,y-.001,z+.20));
  }
+ private boolean climbable(MinecraftClient c,Route3D.Point p){
+  return c.world.getBlockState(pos(p)).isIn(net.minecraft.registry.tag.BlockTags.CLIMBABLE);
+ }
  private boolean transition(MinecraftClient c,Route3D.Point from,Route3D.Point to){
-  double y=Math.max(height(from),height(to));
-  if(to.y()-from.y()>1)y+=.25;
+  double rise=height(to)-height(from),dx=to.x()-from.x(),dz=to.z()-from.z();
+  boolean gap=Math.abs(dx)+Math.abs(dz)==2&&(dx==0||dz==0);
+  if(dx==0&&dz==0)return climbable(c,from)||climbable(c,to);
   for(double f:new double[]{0,.25,.5,.75,1}){
-   double x=from.x()+.5+(to.x()-from.x())*f,z=from.z()+.5+(to.z()-from.z())*f;
+   double x=from.x()+.5+dx*f,z=from.z()+.5+dz*f;
+   double y=Math.max(height(from),height(to));
+   if(gap||rise>.6)y+=Math.sin(Math.PI*f)*.30;
    if(!clear(c,x,y,z))return false;
   }
   return true;
  }
  private Map<Route3D.Point,Boolean> safeCache=new HashMap<>();
+ private Map<Long,List<Integer>> surfaces=new HashMap<>();
+ private List<Integer> levels(MinecraftClient c,int x,int z,int around){
+  // Use actual collision boxes, including carpets, snow, paths, slabs and stair treads.
+  long key=BlockPos.asLong(x,around,z);
+  return surfaces.computeIfAbsent(key,k->{
+   var heights=new TreeSet<Integer>();
+   for(int y=Math.floorDiv(around,16)-2;y<=Math.floorDiv(around,16)+1;y++){
+    BlockPos block=new BlockPos(x,y,z);
+    if(!c.world.isChunkLoaded(block))continue;
+    var state=c.world.getBlockState(block);
+    for(var box:state.getCollisionShape(c.world,block).getBoundingBoxes())
+     heights.add(y*16+(int)Math.round(box.maxY*16));
+    if(state.isIn(net.minecraft.registry.tag.BlockTags.CLIMBABLE))heights.add(y*16);
+   }
+   return List.copyOf(heights);
+  });
+ }
  private List<Route3D.Edge> edges(MinecraftClient c,Route3D.Point p){
-  var out=new ArrayList<Route3D.Edge>();int[][] dirs={{1,0},{-1,0},{0,1},{0,-1},{1,1},{1,-1},{-1,1},{-1,-1}};
-  for(var d:dirs)for(int dy:new int[]{0,1,-1,2,-2}){
-   boolean diagonal=d[0]!=0&&d[1]!=0;if(diagonal&&dy!=0)continue;
-   var next=new Route3D.Point(p.x()+d[0],p.y()+dy,p.z()+d[1]);
-   if(safeCache.computeIfAbsent(next,k->safe(c,k))&&transition(c,p,next))
-    out.add(new Route3D.Edge(next,(diagonal?1.42:1)+Math.abs(dy)*.45+(dy==2?.6:0)));
+  var out=new ArrayList<Route3D.Edge>();int[][] dirs={{1,0},{-1,0},{0,1},{0,-1},{1,1},{1,-1},{-1,1},{-1,-1},{2,0},{-2,0},{0,2},{0,-2}};
+  for(var d:dirs){
+   boolean diagonal=d[0]!=0&&d[1]!=0,gap=Math.abs(d[0])+Math.abs(d[1])==2&&!diagonal;
+   for(int y:levels(c,p.x()+d[0],p.z()+d[1],p.y())){
+    int dy=y-p.y();if(dy>16||dy< -16||diagonal&&Math.abs(dy)>8||gap&&dy!=0)continue;
+    var next=new Route3D.Point(p.x()+d[0],y,p.z()+d[1]);
+    if(gap&&safeCache.computeIfAbsent(new Route3D.Point(p.x()+d[0]/2,p.y(),p.z()+d[1]/2),k->safe(c,k)))continue;
+    if(safeCache.computeIfAbsent(next,k->safe(c,k))&&transition(c,p,next))
+      out.add(new Route3D.Edge(next,(gap?4.5:diagonal?1.42:1)+Math.abs(dy)*.10+(dy>9?.6:0)));
+   }
+  }
+  if(climbable(c,p))for(int dy:new int[]{16,-16}){
+   var next=new Route3D.Point(p.x(),p.y()+dy,p.z());
+   if(safeCache.computeIfAbsent(next,k->safe(c,k))&&(climbable(c,next)||dy>0))out.add(new Route3D.Edge(next,3.0));
   }
   return out;
  }
- private Route3D.Point origin(MinecraftClient c){return new Route3D.Point(c.player.getBlockX(),(int)Math.round(c.player.getY()*2),c.player.getBlockZ());}
+ private Route3D.Point origin(MinecraftClient c){return new Route3D.Point(c.player.getBlockX(),(int)Math.round(c.player.getY()*16),c.player.getBlockZ());}
  private double dist(Route3D.Point p,BlockPos target){return Math.sqrt(Math.pow(p.x()-target.getX(),2)+Math.pow(height(p)-target.getY(),2)+Math.pow(p.z()-target.getZ(),2));}
- private boolean ready(MinecraftClient c){return c.currentScreen==null&&c.player.isOnGround()&&!c.player.isSneaking()&&!c.options.forwardKey.isPressed()&&!manualInput(c);}
+ private boolean ready(MinecraftClient c){return c.currentScreen==null&&(c.player.isOnGround()||c.player.isClimbing())&&!c.player.isSneaking()&&!c.options.forwardKey.isPressed()&&!manualInput(c);}
  public boolean begin(MinecraftClient c,List<BlockPos> targets){
   stop(c);if(targets.isEmpty()||!ready(c))return false;
-  var start=origin(c);safeCache.clear();
+  var start=origin(c);safeCache.clear();surfaces.clear();
   route=Route3D.find(start,p->edges(c,p),p->{var eye=new Vec3d(p.x()+.5,height(p)+1.62,p.z()+.5);return targets.stream().anyMatch(t->visible(c,eye,t)!=null);},
     p->Math.max(0,targets.stream().mapToDouble(t->dist(p,t)).min().orElse(0)-3),6000);
   return prepare();
  }
  public boolean beginToward(MinecraftClient c,BlockPos target){
   stop(c);if(!ready(c))return false;
-  safeCache.clear();route=Route3D.find(origin(c),p->edges(c,p),p->dist(p,target)<2,p->dist(p,target),6000);return prepare();
+  safeCache.clear();surfaces.clear();route=Route3D.find(origin(c),p->edges(c,p),p->dist(p,target)<2,p->dist(p,target),6000);return prepare();
  }
  private boolean prepare(){if(route.size()<2){route=List.of();return false;}index=1;budget=route.size()*40+40;stalled=0;lastDistance=Double.MAX_VALUE;return true;}
  private boolean manualInput(MinecraftClient c){return c.options.backKey.isPressed()||c.options.leftKey.isPressed()||c.options.rightKey.isPressed()||(!ownsJump&&c.options.jumpKey.isPressed())||c.options.sneakKey.isPressed()||(!ownsSprint&&c.options.sprintKey.isPressed());}
  public Result tick(MinecraftClient c){
-  if(route.isEmpty()||c.player==null||c.world==null||c.currentScreen!=null||manualInput(c)||--budget<0){stop(c);return Result.BLOCKED;}
+  if(route.isEmpty()||c.player==null||c.world==null)return blocked(c,"нет маршрута или мира");
+  if(c.currentScreen!=null||manualInput(c))return blocked(c,"вмешательство игрока или меню");
+  if(--budget<0)return blocked(c,"истёк лимит маршрута");
   var next=route.get(index);var prev=route.get(index-1);
-  if(!safe(c,next)||!transition(c,prev,next)){stop(c);return Result.BLOCKED;}
+  if(!safe(c,next)||!transition(c,prev,next))return blocked(c,"препятствие у "+pos(next).toShortString());
   double dx=next.x()+.5-c.player.getX(),dz=next.z()+.5-c.player.getZ(),distance=Math.hypot(dx,dz);
-  if(distance<.32&&Math.abs(c.player.getY()-height(next))<.22&&c.player.isOnGround()){
+  boolean vertical=next.x()==prev.x()&&next.z()==prev.z();
+  if(distance<.44&&Math.abs(c.player.getY()-height(next))<.24&&(c.player.isOnGround()||vertical&&c.player.isClimbing())){
    index++;stalled=0;lastDistance=Double.MAX_VALUE;
    if(index>=route.size()){stop(c);return Result.ARRIVED;}
    var following=route.get(index);
@@ -99,10 +138,20 @@ public final class WarehouseWalk {
    if(!straight)release(c);return Result.WALKING;
   }
   double progress=distance+Math.abs(height(next)-c.player.getY())*.35;
-  if(progress+.012<lastDistance){lastDistance=progress;stalled=0;}else if(++stalled>35){stop(c);return Result.BLOCKED;}
-  c.player.setYaw((float)Math.toDegrees(Math.atan2(-dx,dz)));
+  if(progress+.012<lastDistance){lastDistance=progress;stalled=0;}else if(++stalled>45)return blocked(c,"нет движения к "+pos(next).toShortString());
+  if(vertical){
+   if(ownsForward)c.options.forwardKey.setPressed(false);ownsForward=false;
+   if(ownsSprint)c.options.sprintKey.setPressed(false);ownsSprint=false;
+   boolean climb=next.y()>prev.y();c.options.jumpKey.setPressed(climb);ownsJump=climb;
+   return Result.WALKING;
+  }
+  float targetYaw=(float)Math.toDegrees(Math.atan2(-dx,dz));
+  float delta=net.minecraft.util.math.MathHelper.wrapDegrees(targetYaw-c.player.getYaw());
+  c.player.setYaw(c.player.getYaw()+net.minecraft.util.math.MathHelper.clamp(delta,-16f,16f));
+  if(Math.abs(delta)>42){release(c);return Result.WALKING;}
   boolean ascend=next.y()>prev.y();
-  boolean jump=next.y()-prev.y()>1&&c.player.isOnGround()&&c.player.getY()<height(next)-.2&&distance<1.3;
+  boolean gap=Math.abs(next.x()-prev.x())+Math.abs(next.z()-prev.z())==2&&(next.x()==prev.x()||next.z()==prev.z());
+  boolean jump=(gap&&distance<1.9||next.y()-prev.y()>9&&c.player.getY()<height(next)-.2&&distance<1.3)&&c.player.isOnGround();
   c.options.jumpKey.setPressed(jump);ownsJump=jump;
   boolean sprint=false;
   if(!ascend&&next.y()==prev.y()&&index+2<route.size()&&distance>.45&&c.player.getHungerManager().getFoodLevel()>6){

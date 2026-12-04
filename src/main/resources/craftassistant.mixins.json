@@ -3,7 +3,8 @@
   "package": "com.example.craftassistant.mixin",
   "compatibilityLevel": "JAVA_17",
   "client": [
-    "InventorySyncMixin"
+    "InventorySyncMixin",
+    "PauseScreenMixin"
   ],
   "injectors": {
     "defaultRequire": 1

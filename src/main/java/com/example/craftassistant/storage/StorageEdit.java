@@ -19,12 +19,37 @@ public final class StorageEdit {
     private static StorageRules.Category category=StorageRules.Category.PLANTS;
     private static String scope="";
     private static BlockPos first;
+    private static boolean visible;
+    private static StorageConfig.Zone resizing;
+    public static boolean visible(){return visible;}
+    public static void endResize(){resizing=null;}
+    public static void toggleVisible(){visible=!visible;}
+    public static void resizeInWorld(MinecraftClient c,StorageConfig.Zone zone){stop();resizing=zone;scope=StorageConfig.scope(c);c.setScreen(null);}
+    private static boolean[] pressed=new boolean[6];
+    public static void tick(MinecraftClient c){
+        if(resizing==null||c.player==null||!scope.equals(StorageConfig.scope(c))||c.currentScreen!=null)return;
+        int[] keys={262,263,265,264,266,267};
+        var forward=c.player.getHorizontalFacing();
+        var dirs=new net.minecraft.util.math.Direction[]{forward.rotateYClockwise(),forward.rotateYCounterclockwise(),forward,forward.getOpposite(),net.minecraft.util.math.Direction.UP,net.minecraft.util.math.Direction.DOWN};
+        for(int i=0;i<keys.length;i++){
+            boolean down=net.minecraft.client.util.InputUtil.isKeyPressed(c.getWindow().getHandle(),keys[i]);
+            if(down&&!pressed[i])adjustWorld(c,dirs[i],net.minecraft.client.gui.screen.Screen.hasShiftDown()?-1:1,net.minecraft.client.gui.screen.Screen.hasControlDown()?5:1);
+            pressed[i]=down;
+        }
+    }
+    private static void adjustWorld(MinecraftClient c,net.minecraft.util.math.Direction dir,int sign,int step){
+        var z=resizing;int[] a={z.minX(),z.minY(),z.minZ(),z.maxX(),z.maxY(),z.maxZ()};
+        int axis=switch(dir.getAxis()){case X->0;case Y->1;case Z->2;};boolean positive=dir.getDirection()==net.minecraft.util.math.Direction.AxisDirection.POSITIVE;
+        int i=axis+(positive?3:0);int delta=step*sign*(positive?1:-1);a[i]=positive?Math.max(a[axis],a[i]+delta):Math.min(a[axis+3],a[i]+delta);
+        var next=new StorageConfig.Zone(z.scope(),a[0],a[1],a[2],a[3],a[4],a[5],z.category(),z.dirty(),z.automatic());
+        if(CraftAssistantClient.SORTER.config().resize(z,next))resizing=next;
+    }
     public static boolean active(){return mode!=null;}
     public static Mode mode(){return mode;}
     public static void selectCategory(StorageRules.Category selected){if(category!=selected){category=selected;first=null;}}
     private static boolean zoneMode(){return mode==Mode.ZONE||mode==Mode.DIRTY_ZONE||mode==Mode.AUTO_ZONE;}
     private static int editColor(){return mode==Mode.DIRTY||mode==Mode.DIRTY_ZONE?0xFFAA44:mode==Mode.AUTO_ZONE?0x62C7FA:category.color();}
-    public static void stop(){mode=null;first=null;scope="";}
+    public static void stop(){mode=null;first=null;resizing=null;scope="";}
     public static void start(MinecraftClient c,Mode selected,StorageRules.Category cat){
         if(c.player==null||StorageConfig.scope(c).isEmpty())return;
         if(CraftAssistantClient.AUTOMATION.isActive()||CraftAssistantClient.QUICK_AUTOMATION.isActive()||CraftAssistantClient.SORTER.hasJob())return;
@@ -62,6 +87,12 @@ public final class StorageEdit {
         });
         HudRenderCallback.EVENT.register((ctx,tickDelta)->{
             var c=MinecraftClient.getInstance();
+            if(resizing!=null&&scope.equals(StorageConfig.scope(c))){
+                ctx.fill(5,5,280,45,0xCC17202C);
+                ctx.drawTextWithShadow(c.textRenderer,"ГРАНИЦЫ • "+(resizing.maxX()-resizing.minX()+1)+" × "+(resizing.maxY()-resizing.minY()+1)+" × "+(resizing.maxZ()-resizing.minZ()+1),8,8,0xFF62C7FA);
+                ctx.drawTextWithShadow(c.textRenderer,"Стрелки: в стороны | PgUp/PgDn: высота",8,20,0xFFFFFFFF);
+                ctx.drawTextWithShadow(c.textRenderer,"Shift: уменьшить | Ctrl: 5 блоков | F7/Num1: выход",8,32,0xFFFFFFFF);return;
+            }
             if(!active()){
                 var sorter=CraftAssistantClient.SORTER;
                 if(sorter.showProgress(c)){
@@ -85,25 +116,33 @@ public final class StorageEdit {
             var c=MinecraftClient.getInstance();
             if(c.player==null||context.consumers()==null)return;
             var sorter=CraftAssistantClient.SORTER;boolean progress=sorter.showProgress(c);
-            if(!progress&&(!active()||!scope.equals(StorageConfig.scope(c))))return;
+            boolean edit=active()&&scope.equals(StorageConfig.scope(c));
+            boolean resizingNow=resizing!=null&&scope.equals(StorageConfig.scope(c));
+            var route=sorter.routePreview();
+            if(!progress&&!edit&&!visible&&!resizingNow&&route.isEmpty())return;
             String renderScope=StorageConfig.scope(c);
             var cfg=CraftAssistantClient.SORTER.config();
             var matrices=context.matrixStack();var camera=context.camera().getPos();
             matrices.push();matrices.translate(-camera.x,-camera.y,-camera.z);
             var vertices=context.consumers().getBuffer(RenderLayer.getLines());
-            if(progress)for(var entry:sorter.surveyColors().entrySet()){
+            if(progress&&visible)for(var entry:sorter.surveyColors().entrySet()){
                 if(c.player.squaredDistanceTo(net.minecraft.util.math.Vec3d.ofCenter(entry.getKey()))<=4096)draw(matrices,vertices,new Box(entry.getKey()).expand(.025),entry.getValue());
             }
-            if(active())for(var point:cfg.points(renderScope)){
+            if(edit||visible)for(var point:cfg.points(renderScope)){
                 if(c.player.squaredDistanceTo(net.minecraft.util.math.Vec3d.ofCenter(point.pos()))>4096)continue;
                 int color=point.dirty()?0xFFAA44:point.category()==null?0x777777:point.category().color();
                 draw(matrices,vertices,new Box(point.pos()).expand(0.01),color);
             }
-            for(var zone:cfg.zones(renderScope)){
+            if(edit||visible)for(var zone:cfg.zones(renderScope)){
                 var box=new Box(zone.minX(),zone.minY(),zone.minZ(),zone.maxX()+1,zone.maxY()+1,zone.maxZ()+1);
                 if(box.expand(128).contains(c.player.getPos()))draw(matrices,vertices,box,zone.dirty()?0xFFAA44:zone.automatic()?0x62C7FA:zone.category().color());
             }
-            if(active()&&first!=null)draw(matrices,vertices,new Box(first).expand(0.025),editColor());
+            if(resizingNow){var z=resizing;draw(matrices,vertices,new Box(z.minX(),z.minY(),z.minZ(),z.maxX()+1,z.maxY()+1,z.maxZ()+1),0x62C7FA);}
+            for(int i=1;i<route.size();i++){
+                var a=route.get(i-1);var b=route.get(i);int count=Math.max(1,(int)Math.ceil(a.distanceTo(b)*8));
+                for(int k=0;k<=count;k++){var v=a.lerp(b,k/(double)count);draw(matrices,vertices,new Box(v.x-.045,v.y-.025,v.z-.045,v.x+.045,v.y+.025,v.z+.045),0x62C7FA);}
+            }
+            if(edit&&first!=null)draw(matrices,vertices,new Box(first).expand(0.025),editColor());
             matrices.pop();
         });
     }

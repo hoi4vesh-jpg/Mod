@@ -76,7 +76,8 @@ public final class StorageScreen extends Screen {
         addDrawableChild(WarehouseButton.builder(Text.literal("Грязнульки"),b->start(StorageAssistant.Source.DIRTY)).dimensions(x+2*(third+4),y+step*5,third,bh).build());
         addDrawableChild(WarehouseButton.builder(Text.literal("Стоп"),b->{CraftAssistantClient.SORTER.stop(client);com.example.craftassistant.storage.StorageEdit.stop();message="Остановлено.";}).dimensions(x,y+step*6,half,bh).build());
         addDrawableChild(WarehouseButton.builder(Text.literal("Настройки ›"),b->{settings=true;clearChildren();init();}).dimensions(x+half+6,y+step*6,half,bh).build());
-        addDrawableChild(WarehouseButton.builder(Text.literal("Назад в Craft Assistant"),b->client.setScreen(new CraftAssistantScreen())).dimensions(x,y+step*7,w,bh).build());
+        addDrawableChild(WarehouseButton.builder(Text.literal("Зоны: "+(com.example.craftassistant.storage.StorageEdit.visible()?"видны":"скрыты")),b->{com.example.craftassistant.storage.StorageEdit.toggleVisible();b.setMessage(Text.literal("Зоны: "+(com.example.craftassistant.storage.StorageEdit.visible()?"видны":"скрыты")));}).dimensions(x,y+step*7,half,bh).build());
+        addDrawableChild(WarehouseButton.builder(Text.literal("Назад"),b->client.setScreen(new CraftAssistantScreen())).dimensions(x+half+6,y+step*7,half,bh).build());
     }
     private void edit(com.example.craftassistant.storage.StorageEdit.Mode mode){
         if(CraftAssistantClient.SORTER.hasJob()||CraftAssistantClient.AUTOMATION.isActive()||CraftAssistantClient.QUICK_AUTOMATION.isActive()){message="Сначала останови автоматизацию.";return;}

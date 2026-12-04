@@ -27,3 +27,6 @@ Automatic zone mode enables walking, uses half-block-height collision probes and
 
 ## alpha.39
 Auto mode ranks deposit batches by estimated shared-slot capacity and skips clean observed chests. A temporary buffer may be selected only in auto-generated storage inside the auto zone, with spare empty cells and a known inventory-capacity deadlock. It is not a permanent category change. Buffers are audited after other storage and unresolved buffers pause the job; transfer diagnostics identify them. If a job is interrupted, the next survey/audit uses live capacity to recover misplaced items. No guarantee for fully occupied storage with no usable buffer. Test in a small area first.
+
+## alpha.40
+F7 → Границы зон → Правка в мире: arrows expand faces relative to view direction, PageUp/PageDown change height, Shift shrinks, Ctrl steps five blocks. Changes are saved immediately in world editing; F7 or Num1 exits. The main F7 menu toggles visibility independently of route preview. Compression explicitly waits for a verified crafting screen and limits output to reserved capacity. Routes use collision surfaces at 1/16 block precision, experimental ladder and one-block gap movement, and bounded turning. Water/long gaps and unusual server movement still require testing.

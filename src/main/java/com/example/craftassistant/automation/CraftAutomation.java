@@ -299,10 +299,11 @@ public final class CraftAutomation {
         }
     }
 
-    public void armQuickCraft(MinecraftClient client, RecipeDefinition recipe) {
+    public void armQuickCraft(MinecraftClient client, RecipeDefinition recipe) {armQuickCraft(client,recipe,Long.MAX_VALUE);}
+    public void armQuickCraft(MinecraftClient client, RecipeDefinition recipe,long maximumCrafts) {
         if (client.player == null || recipe == null || recipe.output().isEmpty()) return;
         stopInternal("Подготовка быстрого крафта", true);
-        long crafts = CraftPlanner.directCrafts(recipe, inventoryCounts(client.player));
+        long crafts = Math.min(maximumCrafts,CraftPlanner.directCrafts(recipe, inventoryCounts(client.player)));
         if (crafts < 1) {
             notify(client.player, "Быстрый крафт N: недостаточно ингредиентов в инвентаре.");
             return;
@@ -2615,7 +2616,7 @@ public final class CraftAutomation {
         BlockPos center = client.player.getBlockPos();
         BlockPos nearest = null;
         double nearestDistance = Double.MAX_VALUE;
-        int radius = 4;
+        int radius = 5;
         for (int dx = -radius; dx <= radius; dx++) {
             for (int dy = -radius; dy <= radius; dy++) {
                 for (int dz = -radius; dz <= radius; dz++) {

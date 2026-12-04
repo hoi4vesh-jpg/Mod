@@ -61,7 +61,7 @@ public final class CraftAssistantClient implements ClientModInitializer {
                 "Craft Assistant: диагностика", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_F8,"category.craft_assistant"));
         storageBinding = KeyBindingHelper.registerKeyBinding(new KeyBinding("Storage Assistant",InputUtil.Type.KEYSYM,GLFW.GLFW_KEY_F7,"category.craft_assistant"));
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            while(storageBinding.wasPressed()) if(client.player!=null) client.setScreen(new com.example.craftassistant.ui.StorageScreen());
+            while(storageBinding.wasPressed()) if(client.player!=null) {com.example.craftassistant.storage.StorageEdit.endResize();client.setScreen(new com.example.craftassistant.ui.StorageScreen());}
             if(client.world==null)com.example.craftassistant.storage.StorageEdit.stop();
             while(logsBinding.wasPressed()) openDiagnostics(client);
 
@@ -103,6 +103,7 @@ public final class CraftAssistantClient implements ClientModInitializer {
                     QUICK_AUTOMATION.armQuickCraft(client, quickRecipe);
                 }
             }
+            com.example.craftassistant.storage.StorageEdit.tick(client);
             SORTER.tick(client);
             if (!SORTER.active()) { AUTOMATION.tick(client); QUICK_AUTOMATION.tick(client); }
         });

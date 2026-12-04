@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0-alpha.40 — 2026-12-04
+- Explicit crafting-table navigation/open/confirmation phase; bounded compression output, stall recovery and per-table retries.
+- Block multiplayer pause screen while automation is active. Preserve emergency stop.
+- Surface-aware route nodes at 1/16 block precision, ladder movement, cautious one-block gap jumps, smooth yaw and continuous straight movement, visible route preview and failure diagnostics.
+- Use snapshots and capacity-aware batch selection in all warehouse modes; avoid repeat audits and favor extraction with a destination. Reduce fixed per-click settle delay without sending speculative click bursts.
+- In-world zone boundary editing with preview and direction controls; independent zone visibility toggle.
+- Experimental multiplayer behavior requires live validation.
+
 ## 0.1.0-alpha.39 — 2026-12-04
 - Estimate multi-stack deposits using shared empty slots and compatible partial stacks; rank reachable destinations by batch size rather than first inventory item.
 - Bounded temporary buffer in auto-assigned ordinary storage chests only, when wrong-category items block an otherwise useful destination and the player cannot extract them. Verify live capacity, track buffer contents for recovery, and suspend if unresolved. Never use machine, manual or outside-zone containers as temporary storage.

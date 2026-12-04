@@ -735,7 +735,7 @@ checks.update({
         and "if (!refillingIntermediate && canCraftOneCurrentStep(client.player))" in automation
     ),
     "warehouse compression does not wait indefinitely for unavailable table": (
-        "if(!hasVisibleTable(c))" in sorter and "walkTo(c,nearbyTables(c,32))" in sorter and "inventoryCapacity(c,output)" in sorter
+        "case TABLE" in sorter and "TABLE_TIMEOUT" in sorter and "inventoryCapacity(c,output)" in sorter
     ),
 })
 checks.update({
@@ -791,6 +791,10 @@ checks.update({
 checks.update({
  "warehouse batch packing uses shared empty cells": "BatchPacking.fit" in sorter and (ROOT/"src/test/java/com/example/craftassistant/storage/BatchPackingTest.java").is_file(),
  "temporary buffers restricted to auto generated storage and explicit recovery": "tryTemporaryBuffer" in sorter and "temporaryBuffers" in sorter and "BUFFER_UNRESOLVED" in sorter and "config.generated(scope,position)" in sorter,
+})
+checks.update({
+ "warehouse table opens before compression": "TABLE_READY" in sorter and "compressionLimit" in sorter and "TABLE_TIMEOUT" in sorter,
+ "warehouse route preview and pause interception": "routePreview()" in sorter and (ROOT/"src/main/java/com/example/craftassistant/mixin/PauseScreenMixin.java").is_file(),
 })
 failed = [name for name, ok in checks.items() if not ok]
 for name, ok in checks.items():

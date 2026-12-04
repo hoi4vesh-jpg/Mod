@@ -17,7 +17,7 @@ public final class Route3D {
    double h=heuristic.applyAsDouble(point);if(h<bestH){bestH=h;best=point;}
    if(goal.test(point))return path(point,parent);
    for(var edge:neighbors.apply(point)){
-    var next=edge.to();if(Math.abs(next.x()-start.x())>64||Math.abs(next.z()-start.z())>64||Math.abs(next.y()-start.y())>48)continue;
+    var next=edge.to();if(Math.abs(next.x()-start.x())>64||Math.abs(next.z()-start.z())>64||Math.abs(next.y()-start.y())>384)continue;
     double nc=node.cost()+edge.cost();if(nc>=cost.getOrDefault(next,Double.MAX_VALUE))continue;
     cost.put(next,nc);parent.put(next,point);queue.add(new Node(next,nc,nc+1.15*heuristic.applyAsDouble(next)));
    }
