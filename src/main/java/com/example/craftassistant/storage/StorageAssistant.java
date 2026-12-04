@@ -1,0 +1,257 @@
+package com.example.craftassistant.storage;
+
+import com.example.craftassistant.automation.CraftAutomation;
+import com.example.craftassistant.data.RecipeDefinition;
+import com.example.craftassistant.data.RecipeStore;
+import net.minecraft.block.BarrelBlock;
+import net.minecraft.block.ChestBlock;
+import net.minecraft.block.ShulkerBoxBlock;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.screen.ingame.GenericContainerScreen;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.PickaxeItem;
+import net.minecraft.network.packet.c2s.play.ClientCommandC2SPacket;
+import net.minecraft.registry.Registries;
+import net.minecraft.registry.tag.ItemTags;
+import net.minecraft.screen.GenericContainerScreenHandler;
+import net.minecraft.screen.ScreenHandler;
+import net.minecraft.screen.ShulkerBoxScreenHandler;
+import net.minecraft.screen.slot.SlotActionType;
+import net.minecraft.text.Text;
+import net.minecraft.util.Hand;
+import net.minecraft.util.Identifier;
+import net.minecraft.util.hit.BlockHitResult;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
+import net.minecraft.util.math.Vec3d;
+
+import java.util.*;
+
+public final class StorageAssistant {
+    public enum Source { INVENTORY, PICKAXE, DIRTY }
+    private enum Stage { CHOOSE, OPEN, TRANSFER, WAIT, CLOSE, COMPRESS, PAUSE }
+    private final StorageConfig config=new StorageConfig();
+    private final RecipeStore store;
+    private final CraftAutomation compressor;
+    private final Set<BlockPos> exhausted=new HashSet<>();
+    private final Set<BlockPos> blockedDestinations=new HashSet<>();
+    private final Set<String> failedCompression=new HashSet<>();
+    private Source source;
+    private Stage stage;
+    private String scope="",status="Ожидание";
+    private boolean active,pickaxe,deposit,sourceMoved,pickaxeDone;
+    private int delay,slotIndex,pendingSlot;
+    private long before;
+    private ItemStack pending=ItemStack.EMPTY;
+    private BlockPos position;
+    private ScreenHandler owned;
+    private StorageRules.Category category;
+    private String compressionId="";
+    public StorageAssistant(RecipeStore store) { this.store=store; compressor=new CraftAutomation(store); }
+    public StorageConfig config() { return config; }
+    public boolean active() { return active; }
+    public String status() { return status; }
+    public static boolean container(MinecraftClient c,BlockPos pos) {
+        if(c.world==null || pos==null) return false;
+        var block=c.world.getBlockState(pos).getBlock();
+        return block instanceof ChestBlock || block instanceof BarrelBlock || block instanceof ShulkerBoxBlock;
+    }
+    public static StorageRules.Category category(ItemStack stack) {
+        // Server items can masquerade as vanilla items. Never sort or compress NBT items implicitly.
+        if(stack.isEmpty() || stack.hasNbt() || stack.getMaxCount()<2) return null;
+        Identifier id=Registries.ITEM.getId(stack.getItem());
+        if(!"minecraft".equals(id.getNamespace())) return null;
+        if(stack.isIn(ItemTags.FLOWERS) || stack.isIn(ItemTags.SAPLINGS) || stack.isIn(ItemTags.LEAVES))
+            return StorageRules.Category.PLANTS;
+        if(stack.isIn(ItemTags.LOGS) || stack.isIn(ItemTags.PLANKS)) return StorageRules.Category.WOOD;
+        StorageRules.Category result=StorageRules.classify(id.getPath());
+        return result==StorageRules.Category.OTHER && stack.getItem().isFood() ? StorageRules.Category.FOOD : result;
+    }
+    public void start(MinecraftClient c,Source selected) {
+        if(c.player==null || c.world==null || StorageConfig.scope(c).isEmpty()) return;
+        stop(c); source=selected; scope=StorageConfig.scope(c);
+        exhausted.clear();blockedDestinations.clear();failedCompression.clear();
+        pickaxeDone=false;active=true;stage=Stage.CHOOSE;delay=4;
+        say(c,"Сортировка запущена: "+selected+".");
+        c.setScreen(null);
+    }
+    public void stop(MinecraftClient c) {
+        if(compressor.isActive()) compressor.stop(c);
+        if(c.player!=null && owned!=null && c.player.currentScreenHandler==owned && owned.getCursorStack().isEmpty())
+            c.player.closeHandledScreen();
+        owned=null;active=false;status="Остановлено";
+    }
+    private void say(MinecraftClient c,String text) {
+        status=text;if(c.player!=null)c.player.sendMessage(Text.literal("[Storage Assistant] "+text),false);
+    }
+    private void pause(MinecraftClient c,String text) {
+        if(owned!=null && c.player.currentScreenHandler==owned && owned.getCursorStack().isEmpty()) c.player.closeHandledScreen();
+        owned=null;stage=Stage.PAUSE;delay=40;say(c,text);
+    }
+    private boolean eligible(ItemStack stack) {
+        var cat=category(stack);return cat!=null && config.hasDestination(scope,cat);
+    }
+    private long count(MinecraftClient c,ItemStack wanted) {
+        long n=0;for(int i=0;i<36;i++){var s=c.player.getInventory().getStack(i);if(ItemStack.canCombine(s,wanted)) n+=s.getCount();}return n;
+    }
+    private boolean space(MinecraftClient c,ItemStack wanted) {
+        for(int i=0;i<36;i++){var s=c.player.getInventory().getStack(i);
+            if(s.isEmpty() || (ItemStack.canCombine(s,wanted)&&s.getCount()<s.getMaxCount()))return true;}return false;
+    }
+    private boolean reach(MinecraftClient c,BlockPos pos) {
+        return c.player.squaredDistanceTo(Vec3d.ofCenter(pos))<=20.25 && container(c,pos);
+    }
+    private List<BlockPos> nearby(MinecraftClient c,StorageRules.Category cat) {
+        Set<BlockPos> out=new HashSet<>();
+        for(var p:config.points(scope)) if(!p.dirty()&&p.category()==cat&&reach(c,p.pos()))out.add(p.pos());
+        if(config.zones(scope).stream().anyMatch(z->z.category()==cat)) {
+            BlockPos center=c.player.getBlockPos();
+            for(int x=-5;x<=5;x++)for(int y=-5;y<=5;y++)for(int z=-5;z<=5;z++){
+                BlockPos pos=center.add(x,y,z);
+                if(reach(c,pos)&&config.destination(scope,pos)==cat)out.add(pos.toImmutable());
+            }
+        }
+        return out.stream().filter(p->!blockedDestinations.contains(p)&&config.destination(scope,p)==cat)
+            .sorted(Comparator.comparingDouble(p->c.player.squaredDistanceTo(Vec3d.ofCenter(p)))).toList();
+    }
+    private boolean openBlock(MinecraftClient c,BlockPos pos,boolean output,StorageRules.Category cat) {
+        if(c.currentScreen!=null || c.player.currentScreenHandler!=c.player.playerScreenHandler || !reach(c,pos))return false;
+        position=pos;deposit=output;category=cat;pickaxe=false;owned=null;slotIndex=0;sourceMoved=false;
+        c.interactionManager.interactBlock(c.player,Hand.MAIN_HAND,new BlockHitResult(
+            Vec3d.ofCenter(pos).add(0,0.5,0),Direction.UP,pos,false));
+        stage=Stage.OPEN;delay=60;return true;
+    }
+    private void openPickaxe(MinecraftClient c) {
+        if(!store.hasPickaxeStorage() || !(c.player.getMainHandStack().getItem() instanceof PickaxeItem)) {
+            pause(c,"Возьми кирку и запомни её хранилище в настройках Craft Assistant.");return;
+        }
+        boolean sneak=c.player.isSneaking();
+        if(!sneak)c.player.networkHandler.sendPacket(new ClientCommandC2SPacket(c.player,ClientCommandC2SPacket.Mode.PRESS_SHIFT_KEY));
+        try { c.interactionManager.interactItem(c.player,Hand.MAIN_HAND); }
+        finally { if(!sneak)c.player.networkHandler.sendPacket(new ClientCommandC2SPacket(c.player,ClientCommandC2SPacket.Mode.RELEASE_SHIFT_KEY)); }
+        pickaxe=true;deposit=false;position=null;owned=null;slotIndex=0;sourceMoved=false;stage=Stage.OPEN;delay=60;
+    }
+    private int slots(ScreenHandler h) {
+        if(h instanceof GenericContainerScreenHandler g)return g.getRows()*9;
+        if(h instanceof ShulkerBoxScreenHandler)return 27;
+        return 0;
+    }
+    private boolean validOpen(MinecraftClient c,ScreenHandler h) {
+        if(pickaxe) return h instanceof GenericContainerScreenHandler g && c.currentScreen instanceof GenericContainerScreen screen
+            && store.matchesPickaxeStorage(screen.getTitle().getString(),g.getRows());
+        if(!reach(c,position))return false;
+        if(deposit && config.destination(scope,position)!=category)return false;
+        if(!deposit && !config.dirty(scope,position))return false;
+        var block=c.world.getBlockState(position).getBlock();
+        return block instanceof ShulkerBoxBlock ? h instanceof ShulkerBoxScreenHandler : h instanceof GenericContainerScreenHandler;
+    }
+    private boolean compress(MinecraftClient c) {
+        if(!config.compress())return false;
+        for(int i=0;i<36;i++) {
+            ItemStack stack=c.player.getInventory().getStack(i);
+            if(!eligible(stack))continue;
+            String id=Registries.ITEM.getId(stack.getItem()).getPath(), out=StorageRules.compressed(id);
+            if(out==null||failedCompression.contains(id)||count(c,stack)<9)continue;
+            // Do not let the recipe identity merge an unapproved server variant.
+            boolean unsafe=false;
+            for(int j=0;j<36;j++){ItemStack other=c.player.getInventory().getStack(j);
+                if(RecipeStore.matches(other,stack)&&!ItemStack.canCombine(other,stack)){unsafe=true;break;}}
+            if(unsafe)continue;
+            ItemStack output=new ItemStack(Registries.ITEM.get(new Identifier("minecraft",out)));
+            if(!eligible(output))continue;
+            List<RecipeDefinition.Ingredient> ingredients=new ArrayList<>();
+            for(int cell=0;cell<9;cell++)ingredients.add(new RecipeDefinition.Ingredient(cell,new ItemStack(stack.getItem())));
+            compressionId=id;
+            compressor.armQuickCraft(c,new RecipeDefinition(output.getName().getString(),"storage",0,output,ingredients));
+            if(compressor.isActive()){stage=Stage.COMPRESS;status="Сжимаю "+stack.getName().getString();return true;}
+            failedCompression.add(id);
+        }
+        return false;
+    }
+    private void choose(MinecraftClient c) {
+        if(c.currentScreen!=null || c.player.currentScreenHandler!=c.player.playerScreenHandler)return;
+        if(compress(c))return;
+        boolean waitingDestination=false;
+        for(int i=0;i<36;i++){
+            ItemStack stack=c.player.getInventory().getStack(i);
+            if(!eligible(stack))continue;
+            var cat=category(stack);var targets=nearby(c,cat);
+            if(!targets.isEmpty()){openBlock(c,targets.get(0),true,cat);return;}
+            waitingDestination=true;
+        }
+        if(waitingDestination){pause(c,"Нет доступного места назначения. Подойди к назначенной зоне или освободи сундук.");return;}
+        if(source==Source.INVENTORY){active=false;say(c,"Сортировка инвентаря завершена.");return;}
+        if(source==Source.PICKAXE){
+            if(pickaxeDone){active=false;say(c,"Доступные ресурсы кирки отсортированы.");return;}
+            openPickaxe(c);return;
+        }
+        var pendingPoints=config.points(scope).stream().filter(p->p.dirty()&&!exhausted.contains(p.pos())).toList();
+        for(var p:pendingPoints)if(reach(c,p.pos())){openBlock(c,p.pos(),false,null);return;}
+        if(!pendingPoints.isEmpty()){pause(c,"Подойди к следующему входному сундуку.");return;}
+        active=false;say(c,"Входные сундуки обработаны.");
+    }
+    private void close(MinecraftClient c) {
+        if(owned!=null && c.player.currentScreenHandler==owned && owned.getCursorStack().isEmpty())c.player.closeHandledScreen();
+        if(!deposit){if(pickaxe)pickaxeDone=!sourceMoved;else if(!sourceMoved && position!=null)exhausted.add(position);}
+        owned=null;stage=Stage.CLOSE;delay=4;
+    }
+    private void transfer(MinecraftClient c) {
+        if(owned==null||c.player.currentScreenHandler!=owned||!validOpen(c,owned)||!owned.getCursorStack().isEmpty()){
+            pause(c,"Меню изменилось; перенос остановлен.");return;
+        }
+        int boundary=slots(owned);
+        int start=deposit?boundary:0,end=deposit?owned.slots.size():boundary;
+        for(int i=Math.max(start,slotIndex);i<end;i++){
+            var slot=owned.getSlot(i);ItemStack stack=slot.getStack();
+            if(deposit && (slot.inventory!=c.player.getInventory() || slot.getIndex()<0 || slot.getIndex()>=36))continue;
+            if(!deposit && slot.inventory==c.player.getInventory())continue;
+            if(!eligible(stack)|| (deposit && category(stack)!=category) || (!deposit && !space(c,stack)))continue;
+            pending=stack.copy();before=count(c,pending);pendingSlot=i;
+            c.interactionManager.clickSlot(owned.syncId,i,0,SlotActionType.QUICK_MOVE,c.player);
+            stage=Stage.WAIT;delay=30;return;
+        }
+        close(c);
+    }
+    public void tick(MinecraftClient c) {
+        if(!active)return;
+        if(c.player==null||c.world==null||c.interactionManager==null||!scope.equals(StorageConfig.scope(c))){stop(c);return;}
+        switch(stage){
+            case CHOOSE -> {if(delay>0){delay--;return;}choose(c);}
+            case PAUSE -> {if(--delay<=0){blockedDestinations.clear();stage=Stage.CHOOSE;delay=0;}}
+            case COMPRESS -> {
+                if(compressor.isActive()){compressor.tick(c);return;}
+                if(!compressor.lastError().isEmpty())failedCompression.add(compressionId);
+                if(c.player.currentScreenHandler instanceof net.minecraft.screen.CraftingScreenHandler h){
+                    if(!h.getCursorStack().isEmpty()){pause(c,"Закончи возврат предметов с курсора.");return;}
+                    c.player.closeHandledScreen();
+                }
+                stage=Stage.CLOSE;delay=4;
+            }
+            case OPEN -> {
+                ScreenHandler live=c.player.currentScreenHandler;
+                if(live!=c.player.playerScreenHandler){
+                    if(!validOpen(c,live)){pause(c,"Неизвестный интерфейс; клики не отправлены.");return;}
+                    owned=live;stage=Stage.TRANSFER;delay=3;return;
+                }
+                if(--delay<=0)pause(c,"Сервер не открыл контейнер; повтор после паузы.");
+            }
+            case TRANSFER -> {if(delay>0){delay--;return;}transfer(c);}
+            case WAIT -> {
+                if(owned==null||c.player.currentScreenHandler!=owned||!validOpen(c,owned)){pause(c,"Контейнер изменился при переносе.");return;}
+                // Allow the ordinary network update to settle before the next shift click.
+                if(delay>27){delay--;return;}
+                long current=count(c,pending);
+                if(deposit?current<before:current>before){
+                    sourceMoved=true;slotIndex=pendingSlot;
+                    stage=Stage.TRANSFER;delay=1;return;
+                }
+                if(--delay<=0){
+                    if(deposit && position!=null)blockedDestinations.add(position);
+                    slotIndex=pendingSlot+1;
+                    stage=Stage.TRANSFER;delay=1;
+                }
+            }
+            case CLOSE -> {if(--delay<=0 && c.player.currentScreenHandler==c.player.playerScreenHandler){stage=Stage.CHOOSE;delay=0;}}
+        }
+    }
+}

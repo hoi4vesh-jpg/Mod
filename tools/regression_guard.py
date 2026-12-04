@@ -702,6 +702,20 @@ checks.update({
         "openDiagnostics(client)" in client and "Diagnostic write failed" in automation
     ),
 })
+sorter=read("src/main/java/com/example/craftassistant/storage/StorageAssistant.java")
+storage_config=read("src/main/java/com/example/craftassistant/storage/StorageConfig.java")
+checks.update({
+    "storage categories and known compression rules are tested": (ROOT/"src/test/java/com/example/craftassistant/storage/StorageRulesTest.java").is_file(),
+    "storage protects named items and validates menus before transferring": (
+        "stack.hasNbt()" in sorter and "validOpen(c,owned)" in sorter and "store.matchesPickaxeStorage" in sorter
+    ),
+    "storage destinations explicitly registered and dirty containers excluded": (
+        "if(dirty(scope,pos)) return null;" in storage_config and "config.destination(scope,position)!=category" in sorter
+    ),
+    "storage engine and crafting engines do not run concurrently": (
+        "if (SORTER.active()) SORTER.tick(client);" in client and "SORTER.active()" in screen
+    ),
+})
 failed = [name for name, ok in checks.items() if not ok]
 for name, ok in checks.items():
     print(f"[{'PASS' if ok else 'FAIL'}] {name}")

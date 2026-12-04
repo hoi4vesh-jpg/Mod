@@ -1,0 +1,22 @@
+package com.example.craftassistant.storage;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+class StorageRulesTest {
+    @Test void categoryRouting(){
+        assertEquals(StorageRules.Category.PLANTS,StorageRules.classify("wheat_seeds"));
+        assertEquals(StorageRules.Category.PLANTS,StorageRules.classify("oak_sapling"));
+        assertEquals(StorageRules.Category.STONE,StorageRules.classify("andesite"));
+        assertEquals(StorageRules.Category.WOOD,StorageRules.classify("oak_planks"));
+        assertEquals(StorageRules.Category.SMELT,StorageRules.classify("raw_iron"));
+        assertEquals(StorageRules.Category.SMELT,StorageRules.classify("deepslate_gold_ore"));
+        assertEquals(StorageRules.Category.REDSTONE,StorageRules.classify("redstone_block"));
+        assertEquals(StorageRules.Category.OTHER,StorageRules.classify("unclassified"));
+    }
+    @Test void onlyKnownReversibleCompression(){
+        assertEquals("coal_block",StorageRules.compressed("coal"));
+        assertEquals("redstone_block",StorageRules.compressed("redstone"));
+        assertEquals("iron_block",StorageRules.compressed("iron_ingot"));
+        assertNull(StorageRules.compressed("raw_iron"));
+        assertNull(StorageRules.compressed("quartz"));
+    }
+}

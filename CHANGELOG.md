@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.27 — 2026-12-04
+- Experimental Storage Assistant: inventory, verified pickaxe storage, and explicitly registered dirty containers; category-based destination containers and bounded rectangular destination zones; saved per server/dimension.
+- Sort plain stackable vanilla items by registry ID/tags, protect named/NBT/nonstackable items, and optionally compress known reversible vanilla mineral recipes with the existing quick-craft engine. Raw metals/ores use the smelting-input category.
+- Transfer only to registered destinations, never use dirty containers as outputs, and check inventory changes between clicks. Requires the player to walk to containers outside normal reach; autonomous navigation is not implemented. Stop with NumPad 1.
+- Includes alpha.26 crafting improvements. Live sorting and custom storage must be tested on the server.
+
 ## 0.1.0-alpha.26 — 2026-12-04
 - Keep the producer phase when collected raw materials can be crafted, and refill toward a full batch only if the required inputs can fit while reserving space. Advance when a full refill cannot fit or the source is depleted.
 - Use vanilla left-drag QUICK_CRAFT for exact equal distribution from a source stack, with guarded expected final state. Disable drag after a rejected placement and reduce batch size on repeated recovery. Preserve normal PICKUP fallback.

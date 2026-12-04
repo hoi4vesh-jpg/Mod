@@ -38,10 +38,13 @@ public final class CraftAssistantClient implements ClientModInitializer {
     private KeyBinding stopBinding;
     private KeyBinding quickCraftBinding;
     private KeyBinding logsBinding;
+    private KeyBinding storageBinding;
+    public static final com.example.craftassistant.storage.StorageAssistant SORTER = new com.example.craftassistant.storage.StorageAssistant(STORE);
 
     @Override
     public void onInitializeClient() {
         STORE.load();
+        SORTER.config().load();
 
         openBinding = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.craft_assistant.open", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_G,
@@ -55,7 +58,9 @@ public final class CraftAssistantClient implements ClientModInitializer {
 
         logsBinding = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "Craft Assistant: диагностика", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_F8,"category.craft_assistant"));
+        storageBinding = KeyBindingHelper.registerKeyBinding(new KeyBinding("Storage Assistant",InputUtil.Type.KEYSYM,GLFW.GLFW_KEY_F7,"category.craft_assistant"));
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            while(storageBinding.wasPressed()) if(client.player!=null) client.setScreen(new com.example.craftassistant.ui.StorageScreen());
             while(logsBinding.wasPressed()) openDiagnostics(client);
 
             // Explicit CI-only opt-in: prove the mod initialized and the title screen ticks.
@@ -70,13 +75,14 @@ public final class CraftAssistantClient implements ClientModInitializer {
             while (stopBinding.wasPressed()) {
                 AUTOMATION.stop(client);
                 QUICK_AUTOMATION.stop(client);
+                SORTER.stop(client);
             }
             while (quickCraftBinding.wasPressed()) {
                 if (client.player == null) continue;
                 if (client.currentScreen != null && !(client.currentScreen instanceof CraftingScreen)) {
                     continue;
                 }
-                if (AUTOMATION.isActive()) {
+                if (AUTOMATION.isActive() || SORTER.active()) {
                     client.player.sendMessage(Text.literal(
                             "[Craft Assistant] Сначала останови основной автокрафт. Быстрый крафт работает отдельно."), false);
                     continue;
@@ -94,8 +100,8 @@ public final class CraftAssistantClient implements ClientModInitializer {
                     QUICK_AUTOMATION.armQuickCraft(client, quickRecipe);
                 }
             }
-            AUTOMATION.tick(client);
-            QUICK_AUTOMATION.tick(client);
+            if (SORTER.active()) SORTER.tick(client);
+            else { AUTOMATION.tick(client); QUICK_AUTOMATION.tick(client); }
         });
 
         ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
@@ -104,6 +110,7 @@ public final class CraftAssistantClient implements ClientModInitializer {
                 else if (key == GLFW.GLFW_KEY_KP_1 || key == GLFW.GLFW_KEY_H) {
                     AUTOMATION.stop(client);
                     QUICK_AUTOMATION.stop(client);
+                    SORTER.stop(client);
                 } else if (key == GLFW.GLFW_KEY_R && currentScreen instanceof CraftingScreen) {
                     recordCurrentRecipe(client);
                 }
