@@ -89,12 +89,14 @@ public final class WarehouseWalk {
  public Result tick(MinecraftClient c){
   if(route.isEmpty()||c.player==null||c.world==null||c.currentScreen!=null||manualInput(c)||--budget<0){stop(c);return Result.BLOCKED;}
   var next=route.get(index);var prev=route.get(index-1);
-  if(!safe(c,next)){stop(c);return Result.BLOCKED;}
+  if(!safe(c,next)||!transition(c,prev,next)){stop(c);return Result.BLOCKED;}
   double dx=next.x()+.5-c.player.getX(),dz=next.z()+.5-c.player.getZ(),distance=Math.hypot(dx,dz);
   if(distance<.32&&Math.abs(c.player.getY()-height(next))<.22&&c.player.isOnGround()){
    index++;stalled=0;lastDistance=Double.MAX_VALUE;
    if(index>=route.size()){stop(c);return Result.ARRIVED;}
-   release(c);return Result.WALKING;
+   var following=route.get(index);
+   boolean straight=next.y()==prev.y()&&following.y()==next.y()&&following.x()-next.x()==next.x()-prev.x()&&following.z()-next.z()==next.z()-prev.z();
+   if(!straight)release(c);return Result.WALKING;
   }
   double progress=distance+Math.abs(height(next)-c.player.getY())*.35;
   if(progress+.012<lastDistance){lastDistance=progress;stalled=0;}else if(++stalled>35){stop(c);return Result.BLOCKED;}

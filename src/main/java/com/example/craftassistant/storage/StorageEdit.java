@@ -69,6 +69,10 @@ public final class StorageEdit {
                     ctx.drawTextWithShadow(c.textRenderer,"СКЛАД • "+sorter.surveyedCount()+"/"+sorter.discoveredCount(),x,y,0xFFE2F2FF);
                     ctx.drawTextWithShadow(c.textRenderer,sorter.layoutReady()?"Цвета: назначенные категории":"Жёлтый: ожидает | зелёный: проверен",x,y+12,0xFFB4DBCC);
                     ctx.drawTextWithShadow(c.textRenderer,sorter.suspended()?"Пауза • F7 — продолжить":sorter.layoutReady()?"Распределение • F7":"Инвентаризация • F7",x,y+24,0xFF62C7FA);
+                    if(sorter.layoutReady()&&c.crosshairTarget instanceof net.minecraft.util.hit.BlockHitResult hit&&StorageAssistant.container(c,hit.getBlockPos())){
+                        var cat=sorter.categoryAt(hit.getBlockPos());
+                        if(cat!=null){ctx.fill(x-3,y+36,x+214,y+49,0xCC17202C);ctx.drawTextWithShadow(c.textRenderer,(sorter.temporaryAt(hit.getBlockPos())?"Буфер • ":"Склад • ")+cat.label,x,y+38,0xFF000000|cat.color());}
+                    }
                 }
                 return;
             }

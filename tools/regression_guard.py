@@ -788,6 +788,10 @@ checks.update({
  "warehouse batch consolidation and exchange": "consolidationRemaining" in sorter and "exchangeDeposit=true" in sorter,
  "warehouse half height navigation and survey overlay": "height(Route3D.Point" in read("src/main/java/com/example/craftassistant/storage/WarehouseWalk.java") and "surveyColors()" in sorter,
 })
+checks.update({
+ "warehouse batch packing uses shared empty cells": "BatchPacking.fit" in sorter and (ROOT/"src/test/java/com/example/craftassistant/storage/BatchPackingTest.java").is_file(),
+ "temporary buffers restricted to auto generated storage and explicit recovery": "tryTemporaryBuffer" in sorter and "temporaryBuffers" in sorter and "BUFFER_UNRESOLVED" in sorter and "config.generated(scope,position)" in sorter,
+})
 failed = [name for name, ok in checks.items() if not ok]
 for name, ok in checks.items():
     print(f"[{'PASS' if ok else 'FAIL'}] {name}")

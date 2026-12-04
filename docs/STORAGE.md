@@ -24,3 +24,6 @@ F7 → Продолжить restores a suspended job; same-source restart resume
 
 ## alpha.38
 Automatic zone mode enables walking, uses half-block-height collision probes and a four-block serpentine survey sweep. HUD and outlines display observed/remaining containers, then assigned colors. Capacity demand aggregates counts per stack identity with actual stack limits. Consolidation carries multiple stacks per trip up to estimated destination capacity, and an audit may refill its chest before closing. Compression requires initial output space and a visible table, with a broader vertical search. The route and transfers require live validation. Ladders, water, long jumps and arbitrary temporary use of category chests remain unsupported.
+
+## alpha.39
+Auto mode ranks deposit batches by estimated shared-slot capacity and skips clean observed chests. A temporary buffer may be selected only in auto-generated storage inside the auto zone, with spare empty cells and a known inventory-capacity deadlock. It is not a permanent category change. Buffers are audited after other storage and unresolved buffers pause the job; transfer diagnostics identify them. If a job is interrupted, the next survey/audit uses live capacity to recover misplaced items. No guarantee for fully occupied storage with no usable buffer. Test in a small area first.

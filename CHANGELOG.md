@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.39 — 2026-12-04
+- Estimate multi-stack deposits using shared empty slots and compatible partial stacks; rank reachable destinations by batch size rather than first inventory item.
+- Bounded temporary buffer in auto-assigned ordinary storage chests only, when wrong-category items block an otherwise useful destination and the player cannot extract them. Verify live capacity, track buffer contents for recovery, and suspend if unresolved. Never use machine, manual or outside-zone containers as temporary storage.
+- Skip redundant audits for confirmed clean snapshots and prioritize non-buffer repair. Walk during both survey and sorting with safe continuous straight segments; expose assigned category under crosshair.
+- Auto layouts and buffer behavior are experimental, require multiplayer testing.
+
 ## 0.1.0-alpha.38 — 2026-12-04
 - Half-block-height collision-aware warehouse routes, with step transitions, diagonals and bounded jump/descend movement. Auto mode enables navigation independently of the manual walk toggle.
 - Deterministic serpentine survey order; live progress HUD and chest outlines for pending, surveyed and assigned containers.
