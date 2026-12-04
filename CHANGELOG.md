@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.26 — 2026-12-04
+- Keep the producer phase when collected raw materials can be crafted, and refill toward a full batch only if the required inputs can fit while reserving space. Advance when a full refill cannot fit or the source is depleted.
+- Use vanilla left-drag QUICK_CRAFT for exact equal distribution from a source stack, with guarded expected final state. Disable drag after a rejected placement and reduce batch size on repeated recovery. Preserve normal PICKUP fallback.
+- Print the absolute diagnostics file path on errors and add F8 to open the real configuration directory. Log diagnostic write failures to the game log.
+- Multiplayer tests still required.
+
 ## 0.1.0-alpha.25 — 2026-12-04
 - Preserve the unloading cooldown when the crafting screen is closed to open a storage menu; do not touch the player's cursor while waiting.
 - Check room for the entire result before first or repeated result collection. Preserve resource mode changes during a capacity pause.

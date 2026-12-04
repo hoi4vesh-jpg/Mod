@@ -18,12 +18,62 @@ public final class GridAllocation {
         public Plan { moves = List.copyOf(moves); }
     }
 
+    private static Plan equalSources(List<Source> sources, List<Cell> cells, int maximum) {
+        if (cells.size() < 2) return null;
+        Cell first = cells.get(0);
+        if (cells.stream().anyMatch(c -> !c.kind().equals(first.kind()) || c.perCraft() != first.perCraft()
+                || c.limit() != first.limit() || !c.preferred().equals(first.preferred()))) return null;
+        var relevant = sources.stream().filter(s -> s.kind().equals(first.kind())).toList();
+        if (relevant.isEmpty() || relevant.stream().anyMatch(s -> !s.variant().equals(relevant.get(0).variant()))) return null;
+        int total = relevant.stream().mapToInt(Source::count).sum();
+        int n = cells.size();
+        int batch = Math.min(Math.min(64, maximum), Math.min(first.limit()/first.perCraft(),total/(n*first.perCraft())));
+        if (batch < 1) return null;
+        int need = batch * first.perCraft();
+        int[] left = relevant.stream().mapToInt(Source::count).toArray();
+        int[] demand = new int[n];
+        java.util.Arrays.fill(demand,need);
+        var moves = new ArrayList<Move>();
+        // Whole-slot transfers are optimal at full batch size.
+        if (need >= 32) return null;
+        for (int i=0;i<relevant.size();i++) {
+            int share = left[i]/n;
+            if (share == 0 || share > demand[0]) continue;
+            for (int j=0;j<n;j++) {
+                moves.add(new Move(relevant.get(i).slot(),cells.get(j).slot(),share));
+                demand[j]-=share;
+            }
+            left[i]-=share*n;
+        }
+        for(int j=0;j<n;j++) for(int i=0;i<relevant.size() && demand[j]>0;i++) {
+            int moved=Math.min(demand[j],left[i]);
+            if(moved>0) {
+                moves.add(new Move(relevant.get(i).slot(),cells.get(j).slot(),moved));
+                demand[j]-=moved;
+                left[i]-=moved;
+            }
+        }
+        // Combine repeated source/target portions; a drag is only chosen if
+        // the resulting grouped move is still exactly representable.
+        var merged = new LinkedHashMap<String,Move>();
+        for(var move:moves) {
+            String key=move.sourceSlot()+":"+move.targetSlot();
+            var old=merged.get(key);
+            merged.put(key,new Move(move.sourceSlot(),move.targetSlot(),move.count()+(old==null?0:old.count())));
+        }
+        return new Plan(batch,new ArrayList<>(merged.values()));
+    }
+
     public static Plan allocate(List<Source> sources, List<Cell> cells, int maximum) {
         if (cells.isEmpty() || maximum < 1) return new Plan(0, List.of());
         java.util.Set<Integer> positions = new java.util.HashSet<>();
         for (Cell cell : cells) {
             if (cell.perCraft() < 1 || cell.limit() < 1 || !positions.add(cell.slot())) return new Plan(0, List.of());
         }
+        // Homogeneous ingredients: use an equal distribution when one stack
+        // can contribute the same amount to every cell, before the general allocator.
+        Plan balanced = equalSources(sources, cells, maximum);
+        if (balanced != null) return balanced;
         // Larger demands first. Prefer exact-sized or larger physical source stacks.
         var ordered = new ArrayList<>(cells);
         ordered.sort(java.util.Comparator.comparingInt(Cell::perCraft).reversed());

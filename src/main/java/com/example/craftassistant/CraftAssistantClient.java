@@ -37,6 +37,7 @@ public final class CraftAssistantClient implements ClientModInitializer {
     private KeyBinding openBinding;
     private KeyBinding stopBinding;
     private KeyBinding quickCraftBinding;
+    private KeyBinding logsBinding;
 
     @Override
     public void onInitializeClient() {
@@ -52,7 +53,11 @@ public final class CraftAssistantClient implements ClientModInitializer {
                 "key.craft_assistant.quick_craft", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_N,
                 "category.craft_assistant"));
 
+        logsBinding = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "Craft Assistant: диагностика", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_F8,"category.craft_assistant"));
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            while(logsBinding.wasPressed()) openDiagnostics(client);
+
             // Explicit CI-only opt-in: prove the mod initialized and the title screen ticks.
             if (Boolean.getBoolean("craftassistant.ciSmoke") && client.currentScreen instanceof TitleScreen) {
                 System.out.println("CRAFT_ASSISTANT_CLIENT_SMOKE_OK");
@@ -95,7 +100,8 @@ public final class CraftAssistantClient implements ClientModInitializer {
 
         ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
             ScreenKeyboardEvents.beforeKeyPress(screen).register((currentScreen, key, scancode, modifiers) -> {
-                if (key == GLFW.GLFW_KEY_KP_1 || key == GLFW.GLFW_KEY_H) {
+                if (key == GLFW.GLFW_KEY_F8) { openDiagnostics(client); }
+                else if (key == GLFW.GLFW_KEY_KP_1 || key == GLFW.GLFW_KEY_H) {
                     AUTOMATION.stop(client);
                     QUICK_AUTOMATION.stop(client);
                 } else if (key == GLFW.GLFW_KEY_R && currentScreen instanceof CraftingScreen) {
@@ -135,6 +141,18 @@ public final class CraftAssistantClient implements ClientModInitializer {
                     .dimensions(buttonX, 32, 138, 20).build());
 
         });
+    }
+
+    public static void openDiagnostics(MinecraftClient client) {
+        var dir=net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().toAbsolutePath();
+        try {
+            java.nio.file.Files.createDirectories(dir);
+            if(client.player!=null) client.player.sendMessage(Text.literal("[Craft Assistant] Диагностика: "
+                    +dir.resolve("craft-assistant-diagnostics.log")),false);
+            net.minecraft.util.Util.getOperatingSystem().open(dir.toFile());
+        } catch(Exception error) {
+            if(client.player!=null) client.player.sendMessage(Text.literal("Папка диагностики: "+dir),false);
+        }
     }
 
     public static void recordCurrentRecipe(MinecraftClient client) {

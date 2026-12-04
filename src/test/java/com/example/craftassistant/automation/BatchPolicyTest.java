@@ -31,6 +31,11 @@ class BatchPolicyTest {
         assertFalse(BatchPolicy.nativeBookAllowed("minecraft", true, true, true));
         assertFalse(BatchPolicy.nativeBookAllowed("minecraft", true, false, false));
     }
+    @Test void fullFurnaceBatchRequiresEightStacks() {
+        assertEquals(8,BatchPolicy.slotsForFullBatch(0,512,64));
+        assertEquals(6,BatchPolicy.slotsForFullBatch(128,512,64));
+        assertEquals(0,BatchPolicy.slotsForFullBatch(512,512,64));
+    }
     @Test void rejectsEmptyAndImpossibleNativeBatches() {
         assertFalse(BatchPolicy.validNativeBatch(0));
         assertFalse(BatchPolicy.validNativeBatch(-1));

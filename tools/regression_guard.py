@@ -688,6 +688,20 @@ checks.update({
         and "inventoryFreeFor(client.player, remainingOutput) >= remainingOutput.getCount()" in automation
     ),
 })
+checks.update({
+    "equal grid drag has exact predicted distribution and vanilla fallback": (
+        "EqualDrag.exact(remainingInSource, destinations)" in automation
+        and "ScreenHandler.packQuickCraftData(2,0)" in automation
+        and "dragDisabled = true;" in automation
+    ),
+    "producer full refill respects available slots": (
+        "neededSlots > 36-occupiedInventorySlots(client.player)" in automation
+        and "BatchPolicy.slotsForFullBatch" in automation
+    ),
+    "diagnostics exposes actual path and failed writes": (
+        "openDiagnostics(client)" in client and "Diagnostic write failed" in automation
+    ),
+})
 failed = [name for name, ok in checks.items() if not ok]
 for name, ok in checks.items():
     print(f"[{'PASS' if ok else 'FAIL'}] {name}")

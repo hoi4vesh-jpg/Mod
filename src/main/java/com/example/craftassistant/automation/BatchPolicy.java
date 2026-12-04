@@ -18,6 +18,12 @@ public final class BatchPolicy {
         return "minecraft".equals(namespace) && unlocked && !ignored && exactOutput;
     }
 
+    public static int slotsForFullBatch(long held, long required, int stackLimit) {
+        if (stackLimit < 1) throw new IllegalArgumentException("stackLimit");
+        long deficit = Math.max(0, required - held);
+        return (int)Math.min(Integer.MAX_VALUE, (deficit + stackLimit - 1) / stackLimit);
+    }
+
     public static boolean validNativeBatch(long crafts) {
         return crafts >= 1 && crafts <= 64;
     }
