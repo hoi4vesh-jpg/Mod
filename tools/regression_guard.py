@@ -73,7 +73,7 @@ checks = {
         and "long batch = Math.min(availableCapacity, recoveryBatchLimit);" in automation
     ),
     "full and half transfers use tested exact stack splitting": (
-        "StackTransferPlan.plan(" in automation
+        "MixedDragPlan.choose(" in automation
         and (ROOT / "src/test/java/com/example/craftassistant/automation/StackTransferPlanTest.java").is_file()
     ),
     "uneven ingredient quantities retain exact remainder handling": (
@@ -350,7 +350,7 @@ checks = {
     "local fill uses at most two paced clicks per tick and groups a shared source stack": (
         "fastLocalGridFillActions\n                    ? (manualRecoveryAttempts == 0 ? Math.min(2, store.getClickBurstSize()) : 1)" in automation
         and "for (Portion portion : portions)" in automation
-        and "StackTransferPlan.plan(" in automation
+        and "MixedDragPlan.choose(" in automation
     ),
     "selected target recipe and recipe output identity remain exact": (
         "selectedRecipe, requestedAmount" in automation
@@ -690,7 +690,7 @@ checks.update({
 })
 checks.update({
     "equal grid drag has exact predicted distribution and vanilla fallback": (
-        "EqualDrag.mode(remainingInSource, destinations)" in automation
+        "MixedDragPlan.choose(remainingInSource,sourceStack.getMaxCount(),destinations" in automation
         and "ScreenHandler.packQuickCraftData(2,action.button())" in automation
         and "dragDisabledRecipes.add(RecipeStore.signature" in automation
     ),
@@ -749,6 +749,16 @@ checks.update({
         and "WorldRenderEvents.AFTER_ENTITIES.register" in read("src/main/java/com/example/craftassistant/storage/StorageEdit.java")
     ),
     "warehouse transfer diagnostics use a separate file": "craft-assistant-storage.log" in sorter,
+})
+checks.update({
+    "mixed drag optimizer has deterministic and randomized conservation tests": (
+        "MixedDragPlan.choose(" in automation and "transferPlan.rest()" in automation
+        and (ROOT/"src/test/java/com/example/craftassistant/automation/MixedDragPlanTest.java").is_file()
+    ),
+    "local book is opened next to real crafting screen": "LocalRecipeBookPanel.toggle" in client,
+    "incomplete audits deferred until a successful deposit": (
+        "deferredAudits.add(position)" in sorter and "if(deposit)deferredAudits.clear();" in sorter
+    ),
 })
 failed = [name for name, ok in checks.items() if not ok]
 for name, ok in checks.items():

@@ -36,6 +36,8 @@ public final class StorageAssistant {
     private final CraftAutomation compressor;
     private final Set<BlockPos> exhausted=new HashSet<>();
     private final Set<BlockPos> audited=new HashSet<>();
+    private final Set<BlockPos> deferredAudits=new HashSet<>();
+    private boolean auditIncomplete;
     private boolean auditing,fallbackDeposit;
     private int movedCount;
     private String previousPause="";
@@ -76,7 +78,7 @@ public final class StorageAssistant {
     public void start(MinecraftClient c,Source selected) {
         if(c.player==null || c.world==null || StorageConfig.scope(c).isEmpty()) return;
         stop(c); source=selected; scope=StorageConfig.scope(c);
-        exhausted.clear();audited.clear();blockedDestinations.clear();failedCompression.clear();
+        exhausted.clear();audited.clear();deferredAudits.clear();blockedDestinations.clear();failedCompression.clear();
         movedCount=0;previousPause="";auditing=false;fallbackDeposit=false;
         pickaxeDone=false;active=true;stage=Stage.CHOOSE;delay=4;
         say(c,"Сортировка запущена: "+selected+".");
@@ -176,7 +178,7 @@ public final class StorageAssistant {
     private boolean openBlock(MinecraftClient c,BlockPos pos,boolean output,StorageRules.Category cat,boolean audit,boolean reserve) {
         if(c.currentScreen!=null || c.player.currentScreenHandler!=c.player.playerScreenHandler || !reach(c,pos))return false;
         position=pos;deposit=output;category=cat;pickaxe=false;owned=null;slotIndex=0;sourceMoved=false;
-        auditing=audit;fallbackDeposit=reserve;
+        auditing=audit;fallbackDeposit=reserve;auditIncomplete=false;
         BlockHitResult hit=WarehouseWalk.visible(c,c.player.getEyePos(),pos);
         if(hit==null)return false;
         c.interactionManager.interactBlock(c.player,Hand.MAIN_HAND,hit);
@@ -271,9 +273,15 @@ public final class StorageAssistant {
         for(var cat:StorageRules.Category.values())candidates.addAll(warehouseTargets(c,cat));
         // Include full/blocked destinations for repair, not only deposit candidates.
         for(var p:config.points(scope))if(!p.dirty()&&c.world.isChunkLoaded(p.pos())&&container(c,p.pos()))candidates.add(p.pos());
-        candidates.removeIf(p->audited.contains(p)||config.destination(scope,p)==null);
+        candidates.removeIf(p->audited.contains(p)||deferredAudits.contains(p)||config.destination(scope,p)==null);
         for(BlockPos pos:candidates)if(reach(c,pos)&&openBlock(c,pos,false,config.destination(scope,pos),true,false))return true;
         return allowWalk && walkTo(c,new ArrayList<>(candidates));
+    }
+    private void finish(MinecraftClient c,String text){
+        long unvisited=config.points(scope).stream().filter(p->!p.dirty()&&!audited.contains(p.pos())).count();
+        active=false;say(c,text+" Переносов предметов: "+movedCount+
+            (config.audit()&&unvisited>0?"; непроверенных отмеченных сундуков: "+unvisited:"")+
+            (!deferredAudits.isEmpty()?"; отложенные проверки: "+deferredAudits.size():"")+".");
     }
     private void choose(MinecraftClient c) {
         if(c.currentScreen!=null || c.player.currentScreenHandler!=c.player.playerScreenHandler)return;
@@ -301,9 +309,9 @@ public final class StorageAssistant {
             pause(c,"Нет свободного доступного назначения или ровного маршрута. Подойди к зоне или освободи сундук.");return;
         }
         if(auditNext(c,true))return;
-        if(source==Source.INVENTORY){active=false;say(c,"Доступные контейнеры обработаны. Переносов предметов: "+movedCount+".");return;}
+        if(source==Source.INVENTORY){finish(c,"Доступные контейнеры обработаны.");return;}
         if(source==Source.PICKAXE){
-            if(pickaxeDone){active=false;say(c,"Доступные ресурсы кирки отсортированы.");return;}
+            if(pickaxeDone){finish(c,"Доступные ресурсы кирки отсортированы.");return;}
             openPickaxe(c);return;
         }
         var pendingPoints=config.points(scope).stream().filter(p->p.dirty()&&!exhausted.contains(p.pos())).toList();
@@ -312,11 +320,14 @@ public final class StorageAssistant {
             if(walkTo(c,pendingPoints.stream().map(StorageConfig.Point::pos).filter(p->c.world.isChunkLoaded(p)&&container(c,p)).toList()))return;
             pause(c,"Подойди к следующему входному сундуку: ровного маршрута нет.");return;
         }
-        active=false;say(c,"Входные сундуки обработаны.");
+        finish(c,"Входные сундуки обработаны.");
     }
     private void close(MinecraftClient c) {
         if(owned!=null && c.player.currentScreenHandler==owned && owned.getCursorStack().isEmpty())c.player.closeHandledScreen();
-        if(auditing){if(!sourceMoved && position!=null){audited.add(position);BlockPos other=otherChestHalf(c,position);if(other!=null)audited.add(other);}}
+        if(auditing && position!=null){
+            if(auditIncomplete){deferredAudits.add(position);BlockPos other=otherChestHalf(c,position);if(other!=null)deferredAudits.add(other);}
+            else if(!sourceMoved){audited.add(position);BlockPos other=otherChestHalf(c,position);if(other!=null)audited.add(other);}
+        }
         else if(!deposit){if(pickaxe)pickaxeDone=!sourceMoved;else if(!sourceMoved && position!=null)exhausted.add(position);}
         log("CLOSE pos="+position+" deposit="+deposit+" audit="+auditing+" moved="+sourceMoved);
         owned=null;stage=Stage.CLOSE;delay=4;
@@ -331,8 +342,9 @@ public final class StorageAssistant {
             var slot=owned.getSlot(i);ItemStack stack=slot.getStack();
             if(deposit && (slot.inventory!=c.player.getInventory() || slot.getIndex()<0 || slot.getIndex()>=36 || protectedPlayerSlot(c,slot.getIndex(),stack)))continue;
             if(!deposit && slot.inventory==c.player.getInventory())continue;
-            if(!eligible(stack)|| (deposit && category(stack)!=category) || (!deposit && !space(c,stack)))continue;
+            if(!eligible(stack)|| (deposit && category(stack)!=category))continue;
             if(auditing && category(stack)==category)continue;
+            if(!deposit && !space(c,stack)){if(auditing)auditIncomplete=true;continue;}
             if(fallbackDeposit && config.hasDestination(scope,category(stack)))continue;
             pending=stack.copy();before=count(c,pending);pendingSlot=i;
             c.interactionManager.clickSlot(owned.syncId,i,0,SlotActionType.QUICK_MOVE,c.player);
@@ -376,10 +388,12 @@ public final class StorageAssistant {
                 long current=count(c,pending);
                 if(deposit?current<before:current>before){
                     sourceMoved=true;slotIndex=pendingSlot;movedCount+=(int)Math.abs(current-before);
+                    if(deposit)deferredAudits.clear();
                     log("MOVE pos="+position+" item="+Registries.ITEM.getId(pending.getItem())+" count="+Math.abs(current-before)+" deposit="+deposit+" audit="+auditing);
                     stage=Stage.TRANSFER;delay=1;return;
                 }
                 if(--delay<=0){
+                    if(auditing)auditIncomplete=true;
                     log("TRANSFER_TIMEOUT pos="+position+" item="+Registries.ITEM.getId(pending.getItem())+" slot="+pendingSlot+" deposit="+deposit);
                     if(deposit && position!=null)blockedDestinations.add(position);
                     slotIndex=pendingSlot+1;

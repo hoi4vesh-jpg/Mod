@@ -72,6 +72,10 @@ public final class StorageConfig {
     public void remove(String scope,BlockPos pos) {
         points.removeIf(p->p.scope().equals(scope)&&p.pos().equals(pos));save();
     }
+    public boolean removeZoneAt(String scope,BlockPos pos){
+        boolean removed=zones.removeIf(z->z.scope().equals(scope)&&z.contains(pos));
+        if(removed)save();return removed;
+    }
     public void clearZones(String scope) { zones.removeIf(z->z.scope().equals(scope));save(); }
     public boolean addZone(String scope,BlockPos a,BlockPos b,StorageRules.Category category) {
         if(scope.isEmpty() || Math.abs(a.getX()-b.getX())>31 || Math.abs(a.getY()-b.getY())>15

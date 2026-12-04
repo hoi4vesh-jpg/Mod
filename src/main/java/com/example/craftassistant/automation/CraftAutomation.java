@@ -289,7 +289,7 @@ public final class CraftAutomation {
             stage = Stage.WAITING_FOR_TABLE;
             status = "Книга рецептов: заполняю 3×3 максимально возможным количеством из инвентаря.";
             notify(client.player, status);
-            client.setScreen(null);
+            if (!(client.currentScreen instanceof CraftingScreen)) client.setScreen(null);
         } else {
             active = false;
             placeOnly = false;
@@ -474,6 +474,9 @@ public final class CraftAutomation {
                     return;
                 }
                 processed++;
+                if (manualHandler!=null && !actions.isEmpty() && actions.peekFirst().type()==SlotActionType.QUICK_CRAFT) {
+                    actionCooldownTicks=Math.max(2,currentActionDelayTicks());return;
+                }
                 if (action.type() == SlotActionType.QUICK_CRAFT) {
                     actionCooldownTicks=Math.max(4,currentActionDelayTicks());
                     if(actions.isEmpty())fastLocalGridFillActions=false;
@@ -1797,22 +1800,17 @@ public final class CraftAutomation {
                 destinations.add(new StackTransferPlan.Target(portion.targetSlot(), present, limit, portion.count()));
                 plannedGridCounts.put(portion.targetSlot(), present + portion.count());
             }
-            int dragMode = EqualDrag.mode(remainingInSource, destinations);
-            if (!dragDisabledRecipes.contains(RecipeStore.signature(recipe)) && dragMode >= 0) {
-                actions.addLast(new ClickAction(sourceSlot,0,SlotActionType.PICKUP,true));
-                actions.addLast(new ClickAction(-999,dragMode,SlotActionType.QUICK_CRAFT,false,
-                        destinations.stream().map(StackTransferPlan.Target::slot).toList()));
-                if (totalToMove < remainingInSource)
-                    actions.addLast(new ClickAction(sourceSlot,0,SlotActionType.PICKUP,true));
-                continue;
-            }
-            // Pick up each source stack once if grouping wins; otherwise use
-            // the shorter exact sequence of stack splits and whole placements.
             try {
-                for (StackTransferPlan.Click operation : StackTransferPlan.plan(
-                        remainingInSource, sourceStack.getMaxCount(), destinations)) {
-                    actions.addLast(new ClickAction(operation.source() ? sourceSlot : operation.slot(),
-                            operation.button(), SlotActionType.PICKUP, operation.source()));
+                var transferPlan=MixedDragPlan.choose(remainingInSource,sourceStack.getMaxCount(),destinations,
+                        !dragDisabledRecipes.contains(RecipeStore.signature(recipe)));
+                if(transferPlan.mode()>=0){
+                    actions.addLast(new ClickAction(sourceSlot,0,SlotActionType.PICKUP,true));
+                    actions.addLast(new ClickAction(-999,transferPlan.mode(),SlotActionType.QUICK_CRAFT,false,transferPlan.slots()));
+                    if(transferPlan.returnCursor())actions.addLast(new ClickAction(sourceSlot,0,SlotActionType.PICKUP,true));
+                }
+                for(StackTransferPlan.Click operation:transferPlan.rest()){
+                    actions.addLast(new ClickAction(operation.source()?sourceSlot:operation.slot(),
+                        operation.button(),SlotActionType.PICKUP,operation.source()));
                 }
             } catch (IllegalArgumentException | IllegalStateException exception) {
                 fail(client, "CA-GRID-ALLOCATION: безопасная последовательность кликов не найдена.");

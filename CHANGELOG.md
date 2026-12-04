@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.32 — 2026-12-04
+- Mixed drag and ordinary slot transfer plans; only use a drag when it reduces logical actions, with paced boundaries and exact remaining quantities. Reuse a supported drag in later recipes after unrelated corrections.
+- On wide screens the local icon recipe book sits next to the live crafting table, retaining its real handler. Compact screens use the existing popup. Left-click fills, Shift-click crafts.
+- Defer incomplete warehouse audits until inventory space or successful deposits permit another attempt. Report remaining unprocessed containers; allow removal of zones in edit mode.
+- Includes alpha.30/31 changes; live server verification required.
+
 ## 0.1.0-alpha.31 — 2026-12-04
 - Warehouse category picker, persistent right-click editing mode, color-coded chest/zone outlines, and a HUD showing the active edit mode. F7 opens configuration; NumPad 1 stops editing.
 - Add tools, weapons, armor and precious blocks, preserving existing stored category names. Keep named/enchantmented items and held tools protected.

@@ -45,6 +45,7 @@ public final class StorageEdit {
                 else {cfg.bind(scope,pos,mode==Mode.DIRTY?null:category,mode==Mode.DIRTY);if(other!=null)cfg.bind(scope,other,mode==Mode.DIRTY?null:category,mode==Mode.DIRTY);}
                 player.sendMessage(Text.literal("[Склад] "+label()+": "+pos.toShortString()),true);
             }
+            if(mode==Mode.REMOVE&&cfg.removeZoneAt(scope,pos))player.sendMessage(Text.literal("[Склад] Зона удалена."),true);
             return ActionResult.FAIL; // editing does not open or modify the container
         });
         HudRenderCallback.EVENT.register((ctx,tickDelta)->{
