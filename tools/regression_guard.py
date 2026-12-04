@@ -639,8 +639,8 @@ checks.update({
 })
 checks.update({
     "producer stays active across pickaxe raw-material refills": (
-        "scheduleIntermediateRefill(client)" in automation and "refillingIntermediate = true;" in automation
-        and "occupiedInventorySlots(client.player)" in automation and "maximumRefill=fullProducerRefillBudget" in automation
+        "scheduleIntermediateRefill(client)" in automation and "refillingIntermediate=true;" in automation
+        and "occupiedInventorySlots(player)" in automation and "maximumRefill=fullProducerRefillBudget" in automation
     ),
     "native book is used only for unlocked exact vanilla recipes": (
         "RecipeBookBridge.canUseNativeBook(client, serverRecipe.get(), recipe)" in automation
