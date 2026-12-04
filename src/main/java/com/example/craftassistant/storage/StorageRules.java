@@ -9,7 +9,7 @@ public final class StorageRules {
         PLANTS("Растения и семена"), STONE("Камень и шахтные блоки"),
         WOOD("Дерево"), SMELT("На переплавку"), METALS("Металлы"),
         REDSTONE("Редстоун"), MINERALS("Уголь и минералы"), BUILDING("Строительные"),
-        MOB("Добыча с мобов"), FOOD("Еда"), OTHER("Прочее"), TOOLS("Инструменты"), WEAPONS("Оружие"), ARMOR("Броня"), PRECIOUS("Драгоценные блоки"), ALCHEMY("Алхимия");
+        MOB("Добыча с мобов"), FOOD("Еда"), OTHER("Прочее"), TOOLS("Инструменты"), WEAPONS("Оружие"), ARMOR("Броня"), PRECIOUS("Драгоценные блоки"), ALCHEMY("Алхимия"), FISH("Рыба"), EXPLOSIVES("Порох и взрывчатка"), NETHER("Блоки Нижнего мира"), GLASS("Стекло"), FUEL("Топливо"), UTILITY("Рабочие блоки");
         public final String label;
         Category(String label) { this.label=label; }
         public int color() { return switch(this) {
@@ -17,7 +17,7 @@ public final class StorageRules {
             case SMELT -> 0xFF9933; case METALS -> 0xD4DBE5; case REDSTONE -> 0xFF4444;
             case MINERALS -> 0x5588DD; case BUILDING -> 0xC19B72; case MOB -> 0xC080D0;
             case FOOD -> 0xD9AA38; case OTHER -> 0xBBBBBB; case TOOLS -> 0x44C4BF;
-            case WEAPONS -> 0xF07896; case ARMOR -> 0x8795F5; case PRECIOUS -> 0x20E0A0; case ALCHEMY -> 0xB279F4; }; }
+            case WEAPONS -> 0xF07896; case ARMOR -> 0x8795F5; case PRECIOUS -> 0x20E0A0; case ALCHEMY -> 0xB279F4; case FISH -> 0x46B8DD; case EXPLOSIVES -> 0xDE593A; case NETHER -> 0xA04B55; case GLASS -> 0xA7E6E8; case FUEL -> 0x626878; case UTILITY -> 0xCFAB68; }; }
         public Category next() { return values()[(ordinal()+1)%values().length]; }
     }
     private static final Set<String> STONE=Set.of("stone","cobblestone","granite","diorite","andesite",
@@ -37,13 +37,30 @@ public final class StorageRules {
         Map.entry("coal","coal_block"),Map.entry("redstone","redstone_block"),Map.entry("lapis_lazuli","lapis_block"),
         Map.entry("diamond","diamond_block"),Map.entry("emerald","emerald_block"),Map.entry("iron_ingot","iron_block"),
         Map.entry("gold_ingot","gold_block"),Map.entry("copper_ingot","copper_block"),
-        Map.entry("netherite_ingot","netherite_block"));
+        Map.entry("netherite_ingot","netherite_block"),Map.entry("iron_nugget","iron_ingot"),Map.entry("gold_nugget","gold_ingot"));
     public static String compressed(String id) { return COMPRESS.get(id); }
+    public static Category legacy(Category cat,String id){
+        return switch(cat){
+            case FISH -> Category.FOOD;
+            case EXPLOSIVES -> id.equals("gunpowder")?Category.MOB:Category.OTHER;
+            case NETHER -> STONE.contains(id)?Category.STONE:id.endsWith("_bricks")||id.endsWith("_slab")||id.endsWith("_stairs")||id.endsWith("_wall")?Category.BUILDING:Category.OTHER;
+            case GLASS -> Category.BUILDING;
+            case FUEL -> Category.MINERALS;
+            case UTILITY -> Category.OTHER;
+            default -> cat;
+        };
+    }
     public static Category classify(String path) {
         if(Set.of("nether_wart","blaze_powder","blaze_rod","ghast_tear","magma_cream","glistering_melon_slice",
             "golden_carrot","spider_eye","fermented_spider_eye","rabbit_foot","phantom_membrane","pufferfish",
             "sugar","dragon_breath","glass_bottle","potion","splash_potion","lingering_potion","brewing_stand",
             "turtle_helmet","glowstone_dust").contains(path))return Category.ALCHEMY;
+        if(Set.of("cod","salmon","tropical_fish","cooked_cod","cooked_salmon").contains(path))return Category.FISH;
+        if(Set.of("gunpowder","tnt","firework_rocket","firework_star").contains(path))return Category.EXPLOSIVES;
+        if(Set.of("netherrack","basalt","smooth_basalt","polished_basalt","blackstone","polished_blackstone","gilded_blackstone","soul_sand","soul_soil","magma_block","glowstone","nether_brick","nether_bricks","red_nether_bricks").contains(path)||path.contains("blackstone_")||path.contains("nether_brick_"))return Category.NETHER;
+        if(path.equals("glass")||path.equals("glass_pane")||path.endsWith("_glass")||path.endsWith("_glass_pane"))return Category.GLASS;
+        if(Set.of("coal","charcoal","coal_block").contains(path))return Category.FUEL;
+        if(Set.of("chest","trapped_chest","ender_chest","barrel","furnace","blast_furnace","smoker","crafting_table","anvil","chipped_anvil","damaged_anvil","grindstone","smithing_table","stonecutter","cartography_table","loom","fletching_table","composter","hopper","dispenser","dropper","cauldron","lectern","enchanting_table").contains(path))return Category.UTILITY;
         if(Set.of("diamond_block","emerald_block","gold_block","netherite_block","lapis_block","amethyst_block").contains(path))return Category.PRECIOUS;
         if(path.endsWith("_sword")||Set.of("bow","crossbow","trident").contains(path))return Category.WEAPONS;
         if(path.endsWith("_pickaxe")||path.endsWith("_axe")||path.endsWith("_shovel")||path.endsWith("_hoe")

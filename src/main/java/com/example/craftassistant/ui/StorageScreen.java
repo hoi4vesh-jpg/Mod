@@ -41,7 +41,8 @@ public final class StorageScreen extends Screen {
             .dimensions(x+half+6,y+step*2,half,bh).build());
 
             addDrawableChild(WarehouseButton.builder(Text.literal("Сброс памяти ("+CraftAssistantClient.SORTER.cacheSize()+")"),b->{if(CraftAssistantClient.SORTER.hasJob()){message="Сначала останови задачу.";return;}CraftAssistantClient.SORTER.resetMemory(client);clearChildren();init();}).dimensions(x,y+step*4,w,bh).build());
-            addDrawableChild(WarehouseButton.builder(Text.literal("Назад"),b->{settings=false;clearChildren();init();}).dimensions(x,y+step*3,w,bh).build());return;
+            addDrawableChild(WarehouseButton.builder(Text.literal("Назад"),b->{settings=false;clearChildren();init();}).dimensions(x,y+step*3,w,bh).build());
+            addDrawableChild(WarehouseButton.builder(Text.literal("Не трогать · ПКМ / ЛКМ снять"),b->edit(com.example.craftassistant.storage.StorageEdit.Mode.PROTECT)).dimensions(x,y+step*5,w,bh).build());return;
         }
         if(dropdown){
             int cols=2,per=Math.max(2,((height-65)/24)*cols),start=pickerPage*per;
@@ -111,7 +112,7 @@ public final class StorageScreen extends Screen {
         ctx.drawCenteredTextWithShadow(textRenderer,Text.literal("Сундуки: "+cfg.points(scope).size()+"  •  Зоны: "+cfg.zones(scope).size()),width/2,24,0x9CAFC5);
         if(!dropdown&&!settings&&height>250)ctx.drawCenteredTextWithShadow(textRenderer,Text.literal(message.isEmpty()?CraftAssistantClient.SORTER.status():message),width/2,height-13,0xA7D8EC);
     }
-    private net.minecraft.item.ItemStack icon(StorageRules.Category category){
+    public static net.minecraft.item.ItemStack icon(StorageRules.Category category){
         var item=switch(category){
             case PLANTS -> net.minecraft.item.Items.OAK_SAPLING;
             case STONE -> net.minecraft.item.Items.COBBLESTONE;
@@ -129,6 +130,12 @@ public final class StorageScreen extends Screen {
             case ARMOR -> net.minecraft.item.Items.IRON_CHESTPLATE;
             case PRECIOUS -> net.minecraft.item.Items.DIAMOND_BLOCK;
             case ALCHEMY -> net.minecraft.item.Items.BREWING_STAND;
+            case FISH -> net.minecraft.item.Items.COD;
+            case EXPLOSIVES -> net.minecraft.item.Items.GUNPOWDER;
+            case NETHER -> net.minecraft.item.Items.NETHERRACK;
+            case GLASS -> net.minecraft.item.Items.GLASS;
+            case FUEL -> net.minecraft.item.Items.COAL;
+            case UTILITY -> net.minecraft.item.Items.CRAFTING_TABLE;
         };
         return new net.minecraft.item.ItemStack(item);
     }

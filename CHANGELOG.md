@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0-alpha.44 — 2026-12-04
+- Add fish, explosives, Nether stone, glass, fuel and utility categories; preserve broad legacy categories for manual storage when no dedicated destination exists.
+- Compress plain iron/gold nuggets into ingots, then ingots into blocks; reserve capacity and reject server-tagged inputs.
+- Close an unexpected crafting interface only with an empty cursor and retry another verified table. Prefer previously successful tables and search all available tables together.
+- Explicit protected chest edit mode; both halves protected, including against reserve and buffer transfers. Display category item icons as camera-facing world overlays when zones are visible.
+- Log actual initial item counts, estimate compacted slot demand across the whole stock, and group candidate visits by canonical chest. Improve route goal evaluation and reduce unnecessary repeated walks.
+- Live multiplayer testing required.
+
 ## 0.1.0-alpha.43 — 2026-12-04
 - Recover from transient airborne conditions and movement while a route is being computed; bound waiting for a stable starting point.
 - Stop walking once a real access point becomes visible; verify the entire route against current collision geometry during execution.

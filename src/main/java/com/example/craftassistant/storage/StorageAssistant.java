@@ -103,7 +103,8 @@ public final class StorageAssistant {
     private List<BlockPos> tableCache=List.of();
     private BlockPos tableScanOrigin;
     private long tableScanTime;
-    private final Set<BlockPos> badTables=new HashSet<>();
+    private final Set<BlockPos> badTables=new HashSet<>(), goodTables=new HashSet<>();
+    private List<BlockPos> tableRouteTargets=List.of();
     private RecipeDefinition compressionRecipe;
     private long compressionLimit;
     private int compressionIdle;
@@ -130,12 +131,20 @@ public final class StorageAssistant {
         if(stack.getMaxCount()<2 && result!=StorageRules.Category.TOOLS && result!=StorageRules.Category.WEAPONS && result!=StorageRules.Category.ARMOR && result!=StorageRules.Category.ALCHEMY) return null;
         return result==StorageRules.Category.OTHER && stack.getItem().isFood() ? StorageRules.Category.FOOD : result;
     }
+    private StorageRules.Category routingCategory(ItemStack stack){
+        var cat=category(stack);if(cat==null)return null;
+        if(source!=Source.AUTO&&!config.hasDestination(scope,cat)){
+            var legacy=StorageRules.legacy(cat,Registries.ITEM.getId(stack.getItem()).getPath());
+            if(config.hasDestination(scope,legacy))return legacy;
+        }
+        return cat;
+    }
     public void start(MinecraftClient c,Source selected) {
         if(c.player==null || c.world==null || StorageConfig.scope(c).isEmpty()) return;
         if(hasJob()&&source==selected&&scope.equals(StorageConfig.scope(c))){resume(c);return;}
         stop(c); source=selected; scope=StorageConfig.scope(c);
         if(cacheWorld!=c.world){memory.clear();cacheWorld=c.world;}
-        exhausted.clear();audited.clear();deferredAudits.clear();blockedDestinations.clear();failedCompression.clear();badTables.clear();tableCache=List.of();tableScanOrigin=null;tableTarget=null;compressionRecipe=null;
+        exhausted.clear();audited.clear();deferredAudits.clear();blockedDestinations.clear();failedCompression.clear();badTables.clear();goodTables.clear();tableRouteTargets=List.of();tableCache=List.of();tableScanOrigin=null;tableTarget=null;compressionRecipe=null;
         movedCount=0;previousPause="";auditing=false;fallbackDeposit=false;
         rejectedItems.clear();observations.clear();autoTargets.clear();machineOutputs.clear();protectedMachines.clear();machineInputs.clear();snapshots.clear();temporaryUsed.clear();temporaryBuffers.clear();temporaryDeposit=false;consolidationRanks.clear();failedPairs.clear();consolidation=null;carryingConsolidation=false;observedHalves.clear();scannedChunks.clear();surveying=false;surveyDone=false;surveyRoute=false;surveyRetry.clear();routeRetry.clear();walkingTargets=List.of();surveyWaitUntil=0;noProgress=0;
         pickaxeDone=false;active=true;stage=Stage.CHOOSE;delay=4;
@@ -175,7 +184,7 @@ public final class StorageAssistant {
         if(!text.equals(previousPause)){previousPause=text;say(c,text);}else status=text;
     }
     private boolean eligible(ItemStack stack) {
-        var cat=category(stack);
+        var cat=routingCategory(stack);
         if(cat==null)return false;
         if(source==Source.AUTO)return config.points(scope).stream().anyMatch(p->allowedArea(p.pos())&&!p.dirty()&&p.category()==cat)
             || config.zones(scope).stream().anyMatch(z->!z.dirty()&&!z.automatic()&&z.category()==cat);
@@ -198,8 +207,10 @@ public final class StorageAssistant {
         return null;
     }
     private boolean compatibleChest(MinecraftClient c,BlockPos pos){
+        if(config.excluded(scope,pos))return false;
         BlockPos other=otherChestHalf(c,pos);
         if(other==null)return true;
+        if(config.excluded(scope,other))return false;
         if(!c.world.isChunkLoaded(other)||!container(c,other))return false;
         // A double chest with conflicting explicit categories must not be used.
         var left=config.destination(scope,pos);var right=config.destination(scope,other);
@@ -254,14 +265,14 @@ public final class StorageAssistant {
         BlockPos center=c.player.getBlockPos();
         points.addAll(ZoneDiscovery.find(c,config.zones(scope).stream().filter(z->!z.dirty()&&!z.automatic()&&z.category()==cat).toList()).containers());
         return points.stream().filter(p->allowedArea(p)&&!blockedDestinations.contains(p)&&config.destination(scope,p)==cat
-            && (!c.world.isChunkLoaded(p)||container(c,p)&&compatibleChest(c,p))).toList();
+            && (!c.world.isChunkLoaded(p)||container(c,p)&&compatibleChest(c,p))).map(p->c.world.isChunkLoaded(p)&&config.destination(scope,canonical(c,p))==cat?canonical(c,p):p).distinct().toList();
     }
     private boolean allowedArea(BlockPos pos){return !config.excluded(scope,pos)&&(source!=Source.AUTO||inAutoZone(pos)&&!protectedMachines.contains(pos));}
     private boolean openBlock(MinecraftClient c,BlockPos pos,boolean output,StorageRules.Category cat) {
         return openBlock(c,pos,output,cat,false,false);
     }
     private boolean openBlock(MinecraftClient c,BlockPos pos,boolean output,StorageRules.Category cat,boolean audit,boolean reserve) {
-        if(c.currentScreen!=null || c.player.currentScreenHandler!=c.player.playerScreenHandler || !reach(c,pos))return false;
+        if(c.currentScreen!=null || c.player.currentScreenHandler!=c.player.playerScreenHandler || !allowedArea(pos)|| !reach(c,pos))return false;
         position=pos;deposit=output;category=cat;pickaxe=false;owned=null;slotIndex=0;sourceMoved=false;
         auditing=audit;fallbackDeposit=reserve;auditIncomplete=false;exchangeDeposit=false;temporaryDeposit=false;sessionFailures=0;
         BlockHitResult hit=chestHit(c,pos);
@@ -289,7 +300,7 @@ public final class StorageAssistant {
     private boolean validOpen(MinecraftClient c,ScreenHandler h) {
         if(pickaxe) return h instanceof GenericContainerScreenHandler g && c.currentScreen instanceof GenericContainerScreen screen
             && store.matchesPickaxeStorage(screen.getTitle().getString(),g.getRows());
-        if(!container(c,position)||!compatibleChest(c,position))return false;
+        if(!container(c,position)||!compatibleChest(c,position)||!allowedArea(position))return false;
         if(surveying)return autoTargets.contains(position)&&slots(h)>0;
         if(temporaryDeposit)return allowedArea(position)&&config.generated(scope,position)&&config.destination(scope,position)!=null&&!machineInputs.contains(position)&&!machineOutputs.contains(position)&&slots(h)>0;
         if(consolidation!=null&&!deposit&&position.equals(consolidation.from()))return allowedArea(position)&&config.destination(scope,position)==consolidation.category()&&slots(h)>0;
@@ -321,7 +332,7 @@ public final class StorageAssistant {
         }
         return tableCache.stream().filter(p->!badTables.contains(p)&&c.world.isChunkLoaded(p)
             &&c.world.getBlockState(p).getBlock() instanceof net.minecraft.block.CraftingTableBlock)
-            .sorted(Comparator.comparingDouble(p->c.player.squaredDistanceTo(Vec3d.ofCenter(p)))).toList();
+            .sorted(Comparator.<BlockPos>comparingInt(p->goodTables.contains(p)?0:1).thenComparingDouble(p->c.player.squaredDistanceTo(Vec3d.ofCenter(p)))).toList();
     }
     private boolean seekTable(MinecraftClient c){
         if(compressionRecipe==null)return false;
@@ -329,28 +340,29 @@ public final class StorageAssistant {
         if(tableTarget!=null&&!candidates.contains(tableTarget))tableTarget=null;
         if(tableTarget!=null&&openTable(c,tableTarget))return true;
         for(var pos:candidates)if(openTable(c,pos))return true;
-        var ordered=new ArrayList<>(candidates);
-        if(tableTarget!=null){ordered.remove(tableTarget);ordered.add(0,tableTarget);}
-        for(var pos:ordered.stream().limit(8).toList()){
-            if(navigationEnabled()&&walk.begin(c,List.of(pos))){
-                tableTarget=pos;surveyRoute=false;stage=Stage.WALK;status="Иду к верстаку "+pos.toShortString();
-                log("TABLE_ROUTE pos="+pos);return true;
-            }
+        if(navigationEnabled()&&!candidates.isEmpty()&&walk.begin(c,candidates)){
+            tableRouteTargets=List.copyOf(candidates);tableTarget=null;surveyRoute=false;stage=Stage.WALK;
+            status="Иду к доступному верстаку";log("TABLE_ROUTE candidates="+candidates.size());return true;
         }
         log("TABLE_UNREACHABLE candidates="+candidates.size());
         failedCompression.add(compressionId);compressionRecipe=null;tableTarget=null;return false;
     }
     private boolean openTable(MinecraftClient c,BlockPos pos){
+        if(!c.world.isChunkLoaded(pos)||!(c.world.getBlockState(pos).getBlock() instanceof net.minecraft.block.CraftingTableBlock))return false;
         var hit=WarehouseWalk.visible(c,c.player.getEyePos(),pos);
         if(hit==null||c.currentScreen!=null||c.player.currentScreenHandler!=c.player.playerScreenHandler)return false;
-        tableTarget=pos;c.interactionManager.interactBlock(c.player,Hand.MAIN_HAND,hit);
+        tableTarget=pos;
+        var aim=hit.getPos().subtract(c.player.getEyePos());
+        c.player.setYaw((float)Math.toDegrees(Math.atan2(-aim.x,aim.z)));
+        c.player.setPitch((float)-Math.toDegrees(Math.atan2(aim.y,Math.hypot(aim.x,aim.z))));
+        c.interactionManager.interactBlock(c.player,Hand.MAIN_HAND,hit);
         stage=Stage.TABLE;delay=40;status="Открываю верстак";log("TABLE_OPEN pos="+pos);return true;
     }
     private boolean compress(MinecraftClient c) {
         if(!config.compress())return false;
         for(int i=0;i<36;i++) {
             ItemStack stack=c.player.getInventory().getStack(i);
-            if(!eligible(stack)||stack.getMaxCount()<2)continue;
+            if(routingCategory(stack)==null||stack.getMaxCount()<2||protectedPlayerSlot(c,i,stack))continue;
             String id=Registries.ITEM.getId(stack.getItem()).getPath(), out=StorageRules.compressed(id);
             if(out==null||failedCompression.contains(id)||count(c,stack)<9)continue;
             // Do not let the recipe identity merge an unapproved server variant.
@@ -359,7 +371,10 @@ public final class StorageAssistant {
                 if(RecipeStore.matches(other,stack)&&!ItemStack.canCombine(other,stack)){unsafe=true;break;}}
             if(unsafe)continue;
             ItemStack output=new ItemStack(Registries.ITEM.get(new Identifier("minecraft",out)));
-            if(!eligible(output))continue;
+            if(!eligible(output)){
+                String next=StorageRules.compressed(out);
+                if(next==null||!eligible(new ItemStack(Registries.ITEM.get(new Identifier("minecraft",next)))))continue;
+            }
             // Keep at least a complete first output batch in free/merge capacity.
             if(inventoryCapacity(c,output)<Math.min(64,count(c,stack)/9))continue;
             List<RecipeDefinition.Ingredient> ingredients=new ArrayList<>();
@@ -374,7 +389,7 @@ public final class StorageAssistant {
     }
     private boolean protectedPlayerSlot(MinecraftClient c,int inventoryIndex,ItemStack stack){
         if(inventoryIndex==c.player.getInventory().selectedSlot&&stack.getMaxCount()<2)return true;
-        var cat=category(stack);
+        var cat=routingCategory(stack);
         return inventoryIndex<9 && (cat==StorageRules.Category.TOOLS||cat==StorageRules.Category.WEAPONS||cat==StorageRules.Category.ARMOR);
     }
     private List<BlockPos> reserves(MinecraftClient c){
@@ -395,7 +410,7 @@ public final class StorageAssistant {
     private BatchPacking.Stack packing(ItemStack stack){return new BatchPacking.Stack(RecipeStore.fingerprint(stack),stack.getCount(),stack.isEmpty()?64:stack.getMaxCount());}
     private List<ItemStack> inventoryBatch(MinecraftClient c,StorageRules.Category cat,BlockPos target){
         var items=new ArrayList<ItemStack>();
-        for(int i=0;i<36;i++){var stack=c.player.getInventory().getStack(i);if(category(stack)==cat&&!protectedPlayerSlot(c,i,stack)&&!rejected(target,stack))items.add(stack);}
+        for(int i=0;i<36;i++){var stack=c.player.getInventory().getStack(i);if(routingCategory(stack)==cat&&!protectedPlayerSlot(c,i,stack)&&!rejected(target,stack))items.add(stack);}
         return items;
     }
     private long estimateDeposit(MinecraftClient c,BlockPos pos,StorageRules.Category cat){
@@ -425,7 +440,7 @@ public final class StorageAssistant {
     }
     private boolean hasRoomElsewhere(ItemStack stack){
         var c=MinecraftClient.getInstance();
-        for(var target:warehouseTargets(c,category(stack))){
+        for(var target:warehouseTargets(c,routingCategory(stack))){
             if(snapshotKey(target).equals(snapshotKey(position))||rejected(target,stack))continue;
             var stored=snapshots.get(snapshotKey(target));
             if(stored==null||BatchPacking.fit(List.of(packing(stack)),stored.stream().map(this::packing).toList())>0)return true;
@@ -435,13 +450,13 @@ public final class StorageAssistant {
     private boolean wrongContents(BlockPos pos){
         var stored=snapshots.get(snapshotKey(pos));if(stored==null)stored=memory.get(snapshotKey(pos));if(stored==null)return true;
         var cat=config.destination(scope,pos);
-        return stored.stream().anyMatch(st->eligible(st)&&category(st)!=cat);
+        return stored.stream().anyMatch(st->eligible(st)&&routingCategory(st)!=cat);
     }
     private boolean bufferReady(MinecraftClient c,BlockPos pos){
         var stored=snapshots.get(snapshotKey(pos));if(stored==null)return true;
         var cat=config.destination(scope,pos);
-        for(var item:stored)if(eligible(item)&&category(item)!=cat&&space(c,item)){
-            for(var target:warehouseTargets(c,category(item))){
+        for(var item:stored)if(eligible(item)&&routingCategory(item)!=cat&&space(c,item)){
+            for(var target:warehouseTargets(c,routingCategory(item))){
                 if(snapshotKey(target).equals(snapshotKey(pos))||rejected(target,item))continue;
                 var contents=snapshots.get(snapshotKey(target));
                 if(contents==null||BatchPacking.fit(List.of(packing(item)),contents.stream().map(this::packing).toList())>0)return true;
@@ -456,7 +471,7 @@ public final class StorageAssistant {
         for(var entry:snapshots.entrySet()){
             var cat=config.destination(scope,entry.getKey());
             if(!waiting.contains(cat)||!allowedArea(entry.getKey())||machineInputs.contains(entry.getKey()))continue;
-            if(entry.getValue().stream().anyMatch(st->eligible(st)&&category(st)!=cat&&!space(c,st))){deadlock=true;break;}
+            if(entry.getValue().stream().anyMatch(st->eligible(st)&&routingCategory(st)!=cat&&!space(c,st))){deadlock=true;break;}
         }
         if(!deadlock)return false;
         var candidates=new ArrayList<DepositTarget>();
@@ -485,7 +500,7 @@ public final class StorageAssistant {
     private double auditValue(MinecraftClient c,BlockPos pos){
         var stored=snapshots.get(snapshotKey(pos));if(stored==null)stored=memory.get(snapshotKey(pos));if(stored==null)return .05;
         var cat=config.destination(scope,pos);
-        double stacks=stored.stream().filter(st->eligible(st)&&category(st)!=cat&&space(c,st)).mapToDouble(st->st.getCount()/(double)st.getMaxCount()).sum();
+        double stacks=stored.stream().filter(st->eligible(st)&&routingCategory(st)!=cat&&space(c,st)).mapToDouble(st->st.getCount()/(double)st.getMaxCount()).sum();
         return stacks/(1+Math.max(0,Math.sqrt(c.player.squaredDistanceTo(Vec3d.ofCenter(pos)))-4)*.14);
     }
     private boolean auditNext(MinecraftClient c,boolean allowWalk){
@@ -526,7 +541,7 @@ public final class StorageAssistant {
         for(int i=0;i<36;i++){
             ItemStack stack=c.player.getInventory().getStack(i);
             if(!eligible(stack)||protectedPlayerSlot(c,i,stack))continue;
-            var cat=category(stack);var targets=nearby(c,cat).stream().filter(p->!rejected(p,stack)&&estimateDeposit(c,p,cat)>0).toList();
+            var cat=routingCategory(stack);var targets=nearby(c,cat).stream().filter(p->!rejected(p,stack)&&estimateDeposit(c,p,cat)>0).toList();
             if(!targets.isEmpty()&&openBlock(c,targets.get(0),true,cat))return;
             if(!config.hasDestination(scope,cat)){
                 var reserve=reserves(c).stream().filter(p->!rejected(p,stack)).toList();
@@ -538,7 +553,7 @@ public final class StorageAssistant {
             if(navigationEnabled()) {
                 List<BlockPos> targets=new ArrayList<>();
                 for(var cat:unavailableCategories) for(var pos:warehouseTargets(c,cat)){
-                    boolean useful=false;for(int i=0;i<36;i++){var stack=c.player.getInventory().getStack(i);if(category(stack)==cat&&!protectedPlayerSlot(c,i,stack)&&!rejected(pos,stack)&&estimateDeposit(c,pos,cat)>0){useful=true;break;}}
+                    boolean useful=false;for(int i=0;i<36;i++){var stack=c.player.getInventory().getStack(i);if(routingCategory(stack)==cat&&!protectedPlayerSlot(c,i,stack)&&!rejected(pos,stack)&&estimateDeposit(c,pos,cat)>0){useful=true;break;}}
                     if(useful)targets.add(pos);
                 }
                 if(walkTo(c,targets))return;
@@ -660,6 +675,8 @@ public final class StorageAssistant {
             for(var stack:entry.getValue())addDemand(demandStacks,stack);
         }
         for(int i=0;i<36;i++){var stack=c.player.getInventory().getStack(i);if(!protectedPlayerSlot(c,i,stack))addDemand(demandStacks,stack);}
+        var totals=new TreeMap<String,Long>();for(var entry:snapshots.entrySet())if(!machineInputs.contains(entry.getKey())&&!protectedMachines.contains(entry.getKey()))for(var stack:entry.getValue())if(routingCategory(stack)!=null)totals.merge(Registries.ITEM.getId(stack.getItem()).toString(),(long)stack.getCount(),Long::sum);
+        log("SURVEY_ITEM_TOTALS "+totals);
         var demand=StockDemand.slots(demandStacks);
         var layout=AutoLayout.plan(new ArrayList<>(observations.values()),demand);
         log("LAYOUT_DEMAND slots="+demand);
@@ -679,11 +696,11 @@ public final class StorageAssistant {
         say(c,"Инвентаризация: "+observations.size()+" контейнеров; назначений "+assignments.size()+"; источников "+inputs.size()+". Начинаю сортировку.");
     }
     private void addDemand(List<StockDemand.Stack> demand,ItemStack stack){
-        var cat=category(stack);if(cat==null)return;
+        var cat=routingCategory(stack);if(cat==null)return;
         demand.add(new StockDemand.Stack(RecipeStore.fingerprint(stack),cat,stack.getCount(),stack.getMaxCount()));
         if(config.compress()&&stack.getCount()>=9){
             String out=StorageRules.compressed(Registries.ITEM.getId(stack.getItem()).getPath());
-            if(out!=null){var output=new ItemStack(Registries.ITEM.get(new Identifier("minecraft",out)));if(category(output)!=cat)demand.add(new StockDemand.Stack(RecipeStore.fingerprint(output),category(output),stack.getCount()/9,output.getMaxCount()));}
+            if(out!=null){var output=new ItemStack(Registries.ITEM.get(new Identifier("minecraft",out)));if(routingCategory(output)!=cat)demand.add(new StockDemand.Stack(RecipeStore.fingerprint(output),routingCategory(output),stack.getCount()/9,output.getMaxCount()));}
         }
     }
     private void observe(MinecraftClient c){
@@ -695,7 +712,7 @@ public final class StorageAssistant {
         var counts=new EnumMap<StorageRules.Category,Integer>(StorageRules.Category.class);
         int boundary=items.size(),usable=boundary;
         for(int i=0;i<boundary;i++){
-            var stack=items.get(i);var cat=category(stack);
+            var stack=items.get(i);var cat=routingCategory(stack);
             if(cat!=null)counts.merge(cat,1,Integer::sum);else if(!stack.isEmpty())usable--;
         }
         BlockPos other=otherChestHalf(c,pos);
@@ -708,9 +725,9 @@ public final class StorageAssistant {
         if(role==1){machineInputs.add(pos);if(other!=null)machineInputs.add(other);if(fixed==null&&!sourceOnly){fixed=StorageRules.Category.SMELT;counts.clear();}}
         if(role==2&&fixed==null){sourceOnly=true;machineOutputs.add(pos);
             if(config.compress())for(int k=0;k<boundary;k++){
-                ItemStack raw=items.get(k);if(category(raw)==null)continue;
+                ItemStack raw=items.get(k);if(routingCategory(raw)==null)continue;
                 String out=StorageRules.compressed(Registries.ITEM.getId(raw.getItem()).getPath());
-                if(out!=null){var outputCategory=StorageRules.classify(out);if(outputCategory!=category(raw))counts.merge(outputCategory,1,Integer::sum);}
+                if(out!=null){var outputCategory=StorageRules.classify(out);if(outputCategory!=routingCategory(raw))counts.merge(outputCategory,1,Integer::sum);}
             }
         }
         if(role==3){sourceOnly=true;fixed=null;counts.clear();protectedMachines.add(pos);if(other!=null)protectedMachines.add(other);}
@@ -748,7 +765,7 @@ public final class StorageAssistant {
                 BlockPos pos=entry.getKey();
                 if(config.destination(scope,pos)!=cat||!snapshots.containsKey(pos))continue;
                 String id=pos.toShortString();map.put(id,pos);
-                var items=snapshots.get(pos).stream().map(stack->new ConsolidationPolicy.Stack(RecipeStore.fingerprint(stack),stack.getCount(),stack.isEmpty()?64:stack.getMaxCount(),category(stack)==cat&&space(c,stack))).toList();
+                var items=snapshots.get(pos).stream().map(stack->new ConsolidationPolicy.Stack(RecipeStore.fingerprint(stack),stack.getCount(),stack.isEmpty()?64:stack.getMaxCount(),routingCategory(stack)==cat&&space(c,stack))).toList();
                 containers.add(new ConsolidationPolicy.Container(id,entry.getValue(),items));
             }
             var move=ConsolidationPolicy.choose(containers,m->{
@@ -810,12 +827,12 @@ public final class StorageAssistant {
             var slot=owned.getSlot(i);ItemStack stack=slot.getStack();
             if(deposit && (slot.inventory!=c.player.getInventory() || slot.getIndex()<0 || slot.getIndex()>=36 || protectedPlayerSlot(c,slot.getIndex(),stack)))continue;
             if(!deposit && slot.inventory==c.player.getInventory())continue;
-            if(!eligible(stack)|| (deposit && category(stack)!=category))continue;
+            if(!eligible(stack)|| (deposit && routingCategory(stack)!=category))continue;
             if(consolidation!=null&&(!RecipeStore.fingerprint(stack).equals(consolidation.key())||!deposit&&stack.getCount()>consolidationRemaining))continue;
-            if(auditing && category(stack)==category && !deposit)continue;
+            if(auditing && routingCategory(stack)==category && !deposit)continue;
             if(auditing&&!deposit&&source==Source.AUTO&&!hasRoomElsewhere(stack)&&inventoryBatch(c,category,position).isEmpty()){auditIncomplete=true;continue;}
             if(!deposit && !space(c,stack)){if(auditing)auditIncomplete=true;continue;}
-            if(fallbackDeposit && config.hasDestination(scope,category(stack)))continue;
+            if(fallbackDeposit && config.hasDestination(scope,routingCategory(stack)))continue;
             if(temporaryDeposit&&deposit){
                 int empty=0;for(int k=0;k<boundary;k++)if(owned.getSlot(k).getStack().isEmpty())empty++;
                 if(empty<=1)continue;
@@ -832,7 +849,7 @@ public final class StorageAssistant {
             // Refill the cleaned chest with the correct category before closing it.
             for(int i=boundary;i<owned.slots.size();i++){
                 var slot=owned.getSlot(i);var stack=slot.getStack();
-                if(slot.inventory==c.player.getInventory()&&slot.getIndex()>=0&&slot.getIndex()<36&&!protectedPlayerSlot(c,slot.getIndex(),stack)&&category(stack)==category&&destinationCapacity(owned,boundary,stack)>0){
+                if(slot.inventory==c.player.getInventory()&&slot.getIndex()>=0&&slot.getIndex()<36&&!protectedPlayerSlot(c,slot.getIndex(),stack)&&routingCategory(stack)==category&&destinationCapacity(owned,boundary,stack)>0){
                     exchangeDeposit=true;deposit=true;slotIndex=boundary;stage=Stage.TRANSFER;delay=1;return;
                 }
             }
@@ -855,7 +872,7 @@ public final class StorageAssistant {
                 if(result==WarehouseWalk.Result.ARRIVED){surveyRoute=false;stage=Stage.CHOOSE;delay=1;}
                 else if(result==WarehouseWalk.Result.BLOCKED){
                     log("ROUTE_BLOCKED "+walk.failure());
-                    if(compressionRecipe!=null&&tableTarget!=null){badTables.add(tableTarget);tableTarget=null;stage=Stage.CHOOSE;delay=2;}
+                    if(compressionRecipe!=null){if(tableTarget!=null)badTables.add(tableTarget);else if(!walk.failure().contains("вмешательство"))badTables.addAll(tableRouteTargets);tableTarget=null;stage=Stage.CHOOSE;delay=3;}
                     else if(surveyRoute){
                         surveyRoute=false;
                         if(walk.failure().contains("вмешательство")){stage=Stage.CHOOSE;delay=4;}
@@ -874,9 +891,14 @@ public final class StorageAssistant {
                 if(c.currentScreen instanceof net.minecraft.client.gui.screen.ingame.CraftingScreen
                     &&c.player.currentScreenHandler instanceof net.minecraft.screen.CraftingScreenHandler){
                     compressor.armQuickCraft(c,compressionRecipe,compressionLimit);
-                    compressionRecipe=null;compressionIdle=0;lastCompressionStatus="";stage=Stage.COMPRESS;log("TABLE_READY pos="+tableTarget);return;
+                    goodTables.add(tableTarget);compressionRecipe=null;compressionIdle=0;lastCompressionStatus="";stage=Stage.COMPRESS;log("TABLE_READY pos="+tableTarget);return;
                 }
-                if(c.player.currentScreenHandler!=c.player.playerScreenHandler){pause(c,"Открылось неожиданное меню вместо верстака.");return;}
+                if(c.player.currentScreenHandler!=c.player.playerScreenHandler){
+                    var unexpected=c.player.currentScreenHandler;log("TABLE_WRONG_MENU pos="+tableTarget+" handler="+unexpected.getClass().getName());
+                    if(!unexpected.getCursorStack().isEmpty()){pause(c,"Предмет на курсоре в неожиданном меню.");return;}
+                    if(tableTarget!=null)badTables.add(tableTarget);goodTables.remove(tableTarget);tableTarget=null;
+                    c.player.closeHandledScreen();stage=Stage.CHOOSE;delay=5;return;
+                }
                 if(--delay<=0){log("TABLE_TIMEOUT pos="+tableTarget);badTables.add(tableTarget);tableTarget=null;stage=Stage.CHOOSE;delay=2;}
             }
             case COMPRESS -> {

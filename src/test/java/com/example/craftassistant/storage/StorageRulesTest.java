@@ -22,11 +22,23 @@ class StorageRulesTest {
         assertEquals(StorageRules.Category.ALCHEMY,StorageRules.classify("fermented_spider_eye"));
         assertEquals(StorageRules.Category.ALCHEMY,StorageRules.classify("glass_bottle"));
     }
+    @Test void highVolumeGroupsAndLegacyFallback(){
+        assertEquals(StorageRules.Category.FISH,StorageRules.classify("cod"));
+        assertEquals(StorageRules.Category.ALCHEMY,StorageRules.classify("pufferfish"));
+        assertEquals(StorageRules.Category.EXPLOSIVES,StorageRules.classify("gunpowder"));
+        assertEquals(StorageRules.Category.NETHER,StorageRules.classify("netherrack"));
+        assertEquals(StorageRules.Category.GLASS,StorageRules.classify("glass"));
+        assertEquals(StorageRules.Category.FUEL,StorageRules.classify("coal_block"));
+        assertEquals(StorageRules.Category.UTILITY,StorageRules.classify("anvil"));
+        assertEquals(StorageRules.Category.MOB,StorageRules.legacy(StorageRules.Category.EXPLOSIVES,"gunpowder"));
+    }
     @Test void onlyKnownReversibleCompression(){
         assertEquals("coal_block",StorageRules.compressed("coal"));
         assertEquals("redstone_block",StorageRules.compressed("redstone"));
         assertEquals("iron_block",StorageRules.compressed("iron_ingot"));
         assertNull(StorageRules.compressed("raw_iron"));
         assertNull(StorageRules.compressed("quartz"));
+        assertEquals("iron_ingot",StorageRules.compressed("iron_nugget"));
+        assertEquals("gold_ingot",StorageRules.compressed("gold_nugget"));
     }
 }

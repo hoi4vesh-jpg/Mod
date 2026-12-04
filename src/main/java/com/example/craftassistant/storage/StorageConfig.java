@@ -94,6 +94,14 @@ public final class StorageConfig {
         save();return true;
     }
     public boolean excluded(String scope,BlockPos pos){return points(scope).stream().anyMatch(p->p.pos().equals(pos)&&!p.dirty()&&p.category()==null);}
+    public void protect(String scope,BlockPos pos){
+        if(scope.isEmpty())return;
+        points.removeIf(p->p.scope().equals(scope)&&p.pos().equals(pos));
+        points.add(new Point(scope,pos.getX(),pos.getY(),pos.getZ(),null,false,false));save();
+    }
+    public void unprotect(String scope,BlockPos pos){
+        points.removeIf(p->p.scope().equals(scope)&&p.pos().equals(pos)&&!p.dirty()&&p.category()==null);save();
+    }
     public void unbind(String scope,BlockPos pos){
         points.removeIf(p->p.scope().equals(scope)&&p.pos().equals(pos));
         if(zones(scope).stream().anyMatch(z->z.contains(pos)))points.add(new Point(scope,pos.getX(),pos.getY(),pos.getZ(),null,false,false));

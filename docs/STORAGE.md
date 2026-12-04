@@ -39,3 +39,6 @@ Inventory survey tests every visible pending container and plans against all rem
 
 ## alpha.43
 Route recovery waits briefly for a stable position, restarts planning when the player moves, and ends walking when an actual access point is visible. Unloaded targets are approached via exploration instead of raycasting absent blocks. Unsuccessful sorting targets have a temporary cooldown. ROUTE_PLAN records search outcome, nodes and path length. Multiplayer movement requires testing.
+
+## alpha.44
+F7 → Настройки → Не трогать: right click protects the entire chest, left click removes protection. Protected chest markers use the barrier icon. World category icons are visible with zone rendering. New categories: fish, explosives, Nether blocks, glass, fuel, workstations; brewing ingredients retain priority. Manual storage falls back to existing broad categories when the new one has no assigned destination. Plain nuggets compress 9:1 into ingots. Wrong crafting interfaces are closed only with empty cursor, then another verified table is sought. SURVEY_ITEM_TOTALS logs actual surveyed vanilla item counts. Existing custom NBT items are protected. Multiplayer and rendering require validation.

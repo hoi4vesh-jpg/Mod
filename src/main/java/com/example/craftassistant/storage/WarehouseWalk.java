@@ -145,7 +145,7 @@ public final class WarehouseWalk {
    if(p.equals(start))return false;
    if(frontierSearch)return dist(p,goals.get(0))<2;
    var eye=new Vec3d(p.x()+.5,height(p)+1.62,p.z()+.5);
-   return goals.stream().anyMatch(t->visible(c,eye,t)!=null);
+   return goals.stream().filter(t->eye.squaredDistanceTo(Vec3d.ofCenter(t))<=25).anyMatch(t->visible(c,eye,t)!=null);
   },p->goals.stream().mapToDouble(t->dist(p,t)).min().orElse(0),10000);
  }
  private Result recover(MinecraftClient c,String why){
@@ -212,10 +212,11 @@ public final class WarehouseWalk {
   float targetYaw=(float)Math.toDegrees(Math.atan2(-dx,dz));
   float delta=net.minecraft.util.math.MathHelper.wrapDegrees(targetYaw-c.player.getYaw());
   c.player.setYaw(MotionSteering.turn(c.player.getYaw(),targetYaw,16));
-  if(Math.abs(delta)>42){release(c);return Result.WALKING;}
+  if(Math.abs(delta)>32){release(c);return Result.WALKING;}
   boolean ascend=next.y()>prev.y();
   boolean gap=Math.abs(next.x()-prev.x())+Math.abs(next.z()-prev.z())==2&&(next.x()==prev.x()||next.z()==prev.z());
   boolean jump=(gap&&distance<1.9||next.y()-prev.y()>9&&c.player.getY()<height(next)-.2&&distance<1.55)&&c.player.isOnGround();
+  jump=jump&&Math.abs(delta)<20;
   c.options.jumpKey.setPressed(jump);ownsJump=jump;
   boolean sprint=false;
   if(!ascend&&!slippery(c,next)&&!slippery(c,prev)&&next.y()==prev.y()&&index+2<route.size()&&distance>.45&&c.player.getHungerManager().getFoodLevel()>6){

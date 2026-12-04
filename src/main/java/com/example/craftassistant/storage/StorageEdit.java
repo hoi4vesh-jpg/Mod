@@ -14,7 +14,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 
 public final class StorageEdit {
-    public enum Mode { OUTPUT, DIRTY, REMOVE, ZONE, DIRTY_ZONE, AUTO_ZONE }
+    public enum Mode { OUTPUT, DIRTY, REMOVE, ZONE, DIRTY_ZONE, AUTO_ZONE, PROTECT }
     private static Mode mode;
     private static StorageRules.Category category=StorageRules.Category.PLANTS;
     private static String scope="";
@@ -48,7 +48,7 @@ public final class StorageEdit {
     public static Mode mode(){return mode;}
     public static void selectCategory(StorageRules.Category selected){if(category!=selected){category=selected;first=null;}}
     private static boolean zoneMode(){return mode==Mode.ZONE||mode==Mode.DIRTY_ZONE||mode==Mode.AUTO_ZONE;}
-    private static int editColor(){return mode==Mode.DIRTY||mode==Mode.DIRTY_ZONE?0xFFAA44:mode==Mode.AUTO_ZONE?0x62C7FA:category.color();}
+    private static int editColor(){return mode==Mode.PROTECT?0x777777:mode==Mode.DIRTY||mode==Mode.DIRTY_ZONE?0xFFAA44:mode==Mode.AUTO_ZONE?0x62C7FA:category.color();}
     public static void stop(){mode=null;first=null;resizing=null;scope="";}
     public static void start(MinecraftClient c,Mode selected,StorageRules.Category cat){
         if(c.player==null||StorageConfig.scope(c).isEmpty())return;
@@ -57,14 +57,15 @@ public final class StorageEdit {
         c.player.sendMessage(Text.literal("[Склад] ПКМ — назначить, ЛКМ — удалить, F7 — меню, Num1 — выход."),false);
     }
     private static String label(){
-        return switch(mode){case OUTPUT -> "Склад: "+category.label;case DIRTY -> "Грязнулька";case REMOVE -> "Удаление";case ZONE -> "Зона: "+category.label;case DIRTY_ZONE -> "Зона грязнулек";case AUTO_ZONE -> "Автозона";};
+        return switch(mode){case OUTPUT -> "Склад: "+category.label;case DIRTY -> "Грязнулька";case REMOVE -> "Удаление";case ZONE -> "Зона: "+category.label;case DIRTY_ZONE -> "Зона грязнулек";case AUTO_ZONE -> "Автозона";case PROTECT -> "Не трогать";};
     }
     public static void register(){
         net.fabricmc.fabric.api.event.player.AttackBlockCallback.EVENT.register((player,world,hand,pos,direction)->{
             var mc=MinecraftClient.getInstance();if(!world.isClient||player!=mc.player||!active()||!scope.equals(StorageConfig.scope(mc)))return ActionResult.PASS;
             if(hand!=Hand.MAIN_HAND)return ActionResult.FAIL;
             var cfg=CraftAssistantClient.SORTER.config();
-            if(zoneMode()||mode==Mode.REMOVE){if(first!=null){first=null;}else cfg.removeZoneAt(scope,pos);}
+            if(mode==Mode.PROTECT&&StorageAssistant.container(mc,pos)){cfg.unprotect(scope,pos);var other=StorageAssistant.otherChestHalf(mc,pos);if(other!=null)cfg.unprotect(scope,other);}
+            else if(zoneMode()||mode==Mode.REMOVE){if(first!=null){first=null;}else cfg.removeZoneAt(scope,pos);}
             else if(StorageAssistant.container(mc,pos)){cfg.unbind(scope,pos);var other=StorageAssistant.otherChestHalf(mc,pos);if(other!=null)cfg.unbind(scope,other);}
             player.sendMessage(Text.literal("[Склад] Разметка снята."),true);return ActionResult.FAIL;
         });
@@ -78,7 +79,8 @@ public final class StorageEdit {
                 else {boolean ok=cfg.addZone(scope,first,pos,mode==Mode.ZONE?category:null,mode==Mode.DIRTY_ZONE,mode==Mode.AUTO_ZONE);first=null;player.sendMessage(Text.literal(ok?"Зона сохранена":"Не удалось сохранить зону"),true);}
             } else if(StorageAssistant.container(c,pos)){
                 BlockPos other=StorageAssistant.otherChestHalf(c,pos);
-                if(mode==Mode.REMOVE){cfg.unbind(scope,pos);if(other!=null)cfg.unbind(scope,other);}
+                if(mode==Mode.PROTECT){cfg.protect(scope,pos);if(other!=null)cfg.protect(scope,other);}
+                else if(mode==Mode.REMOVE){cfg.unbind(scope,pos);if(other!=null)cfg.unbind(scope,other);}
                 else {cfg.bind(scope,pos,mode==Mode.DIRTY?null:category,mode==Mode.DIRTY);if(other!=null)cfg.bind(scope,other,mode==Mode.DIRTY?null:category,mode==Mode.DIRTY);}
                 player.sendMessage(Text.literal("[Склад] "+label()+": "+pos.toShortString()),true);
             }
@@ -143,6 +145,23 @@ public final class StorageEdit {
                 for(int k=0;k<=count;k++){var v=a.lerp(b,k/(double)count);draw(matrices,vertices,new Box(v.x-.045,v.y-.025,v.z-.045,v.x+.045,v.y+.025,v.z+.045),0x62C7FA);}
             }
             if(edit&&first!=null)draw(matrices,vertices,new Box(first).expand(0.025),editColor());
+            if(edit||visible){
+                var seen=new java.util.HashSet<BlockPos>();
+                for(var point:cfg.points(renderScope)){
+                    var pos=point.pos();if(c.player.squaredDistanceTo(net.minecraft.util.math.Vec3d.ofCenter(pos))>1024||!c.world.isChunkLoaded(pos)||!StorageAssistant.container(c,pos)||!seen.add(pos))continue;
+                    var other=StorageAssistant.otherChestHalf(c,pos);
+                    if(other!=null)seen.add(other);
+                    var center=net.minecraft.util.math.Vec3d.ofCenter(pos);
+                    if(other!=null)center=center.lerp(net.minecraft.util.math.Vec3d.ofCenter(other),.5);
+                    var item=point.dirty()?new net.minecraft.item.ItemStack(net.minecraft.item.Items.HOPPER):point.category()==null?new net.minecraft.item.ItemStack(net.minecraft.item.Items.BARRIER):com.example.craftassistant.ui.StorageScreen.icon(point.category());
+                    matrices.push();
+                    var toward=camera.subtract(center).normalize().multiply(.57);
+                    matrices.translate(center.x+toward.x,center.y+toward.y,center.z+toward.z);
+                    matrices.multiply(context.camera().getRotation());matrices.scale(.42f,.42f,.42f);
+                    c.getItemRenderer().renderItem(item,net.minecraft.client.render.model.json.ModelTransformationMode.GUI,0xF000F0,net.minecraft.client.render.OverlayTexture.DEFAULT_UV,matrices,context.consumers(),c.world,0);
+                    matrices.pop();
+                }
+            }
             matrices.pop();
         });
     }

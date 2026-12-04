@@ -808,6 +808,11 @@ checks.update({
  "warehouse route search handles unloaded chunks separately": "if(!approaches.isEmpty())" in sorter and "walk.beginToward(c,target)" in sorter and "routeRetry" in sorter,
  "warehouse route search handles moving origin and support wait": "searchOrigin" in read("src/main/java/com/example/craftassistant/storage/WarehouseWalk.java") and "awaitingGround" in read("src/main/java/com/example/craftassistant/storage/WarehouseWalk.java"),
 })
+checks.update({
+ "warehouse protected chests checked before interaction and handler": "config.excluded(scope,other)" in sorter and "!allowedArea(pos)" in sorter and "void protect(" in storage_config,
+ "warehouse recovers unexpected table menu": "TABLE_WRONG_MENU" in sorter and "tableRouteTargets" in sorter,
+ "warehouse item counts and icons": "SURVEY_ITEM_TOTALS" in sorter and "ModelTransformationMode.GUI" in read("src/main/java/com/example/craftassistant/storage/StorageEdit.java"),
+})
 failed = [name for name, ok in checks.items() if not ok]
 for name, ok in checks.items():
     print(f"[{'PASS' if ok else 'FAIL'}] {name}")
