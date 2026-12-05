@@ -115,7 +115,7 @@ public final class FarmEdit {
   });
   WorldRenderEvents.AFTER_ENTITIES.register(context->{
    var c=MinecraftClient.getInstance();if(c.player==null||c.world==null||context.consumers()==null)return;
-   var f=CraftAssistantClient.FARM;var route=f.route();if(!visible&&!editing(c)&&route.isEmpty())return;
+   var f=CraftAssistantClient.FARM;var route=f.route();var target=f.target();var approach=f.approach();if(!visible&&!editing(c)&&target==null&&route.isEmpty())return;
    var matrices=context.matrixStack();var cam=context.camera().getPos();matrices.push();matrices.translate(-cam.x,-cam.y,-cam.z);
    var vertices=context.consumers().getBuffer(RenderLayer.getLines());String sc=StorageConfig.scope(c);
    if(visible||editing(c)){
@@ -124,6 +124,8 @@ public final class FarmEdit {
     if(editing(c)&&resizing!=null){var z=resizing;draw(matrices,vertices,new Box(z.minX(),z.minY(),z.minZ(),z.maxX()+1,z.maxY()+2,z.maxZ()+1).expand(.035),0x88EE78);}
     if(editing(c)&&first!=null){draw(matrices,vertices,new Box(first).expand(.04),crop.color);if(c.crosshairTarget instanceof net.minecraft.util.hit.BlockHitResult hit){var z=FarmConfig.Zone.of(sc,first,mode==Mode.BUILD?hit.getBlockPos():ground(c,hit.getBlockPos()),crop);draw(matrices,vertices,new Box(z.minX(),z.minY(),z.minZ(),z.maxX()+1,z.maxY()+2,z.maxZ()+1),crop.color);}}
    }
+   if(target!=null)draw(matrices,vertices,new Box(target).expand(.035),0xFFBD55);
+   if(approach!=null&&!approach.equals(target))draw(matrices,vertices,new Box(approach).expand(.025),0x58DEFF);
    for(int i=1;i<route.size();i++){var a=route.get(i-1);var b=route.get(i);int steps=Math.max(1,(int)Math.ceil(a.distanceTo(b)*5));for(int k=0;k<=steps;k++){var v=a.lerp(b,k/(double)steps);draw(matrices,vertices,new Box(v.x-.045,v.y-.025,v.z-.045,v.x+.045,v.y+.025,v.z+.045),0x88EE78);}}
    matrices.pop();
   });

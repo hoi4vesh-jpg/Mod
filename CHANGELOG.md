@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-alpha.55
+- Harvest before searching empty beds for planting routes, follow merged crop drops and show the current work target and approach.
+- Adjust field priorities while paused, protect adjacent crops during expansions, and check accessible existing platforms for additional levels.
+- Use suitable upgraded mining tools and select accessible construction work across the site.
+
 ## 0.1.0-alpha.54
 - Manage field priority, crop, dimensions and active state. Harvest berry rows, replant from pickups, plant with the offhand and build access paths with mixed wooden materials.
 

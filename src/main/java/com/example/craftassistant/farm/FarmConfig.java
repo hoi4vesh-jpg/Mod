@@ -26,6 +26,8 @@ public final class FarmConfig {
  private final Path path=FabricLoader.getInstance().getConfigDir().resolve("craft-assistant-farm.json");
  private final Gson gson=new GsonBuilder().setPrettyPrinting().create();
  private final List<Zone> zones=new ArrayList<>();private final List<Chest> chests=new ArrayList<>();
+ private long fieldRevision;
+ public long fieldRevision(){return fieldRevision;}
  private final List<Zone> disabled=new ArrayList<>();
  private final List<FarmRules.Crop> priorities=new ArrayList<>(List.of(FarmRules.Crop.values()));
  public boolean enabled(Zone z){return !disabled.contains(z);}
@@ -34,7 +36,7 @@ public final class FarmConfig {
  public void promote(FarmRules.Crop crop){priorities.remove(crop);priorities.add(0,crop);save();}
  private int reserve=32;private boolean till=true,continuous=true;
  public void load(){try{if(Files.isRegularFile(path)){var data=gson.fromJson(Files.readString(path),Data.class);if(data!=null){if(data.disabled()!=null)disabled.addAll(data.disabled());if(data.priorities()!=null){var order=new LinkedHashSet<>(data.priorities());order.remove(null);order.addAll(priorities);priorities.clear();priorities.addAll(order);}if(data.zones()!=null)zones.addAll(data.zones());if(data.chests()!=null)chests.addAll(data.chests());reserve=Math.max(1,Math.min(64,data.reserve()));till=data.till();continuous=data.continuous();}}}catch(Exception e){org.slf4j.LoggerFactory.getLogger("Craft Assistant").warn("Farm config load",e);}}
- private void save(){try{Files.createDirectories(path.getParent());var tmp=path.resolveSibling(path.getFileName()+".tmp");Files.writeString(tmp,gson.toJson(new Data(zones,chests,reserve,till,continuous,disabled,priorities)));Files.move(tmp,path,StandardCopyOption.REPLACE_EXISTING);}catch(Exception e){org.slf4j.LoggerFactory.getLogger("Craft Assistant").warn("Farm config save",e);}}
+ private void save(){fieldRevision++;try{Files.createDirectories(path.getParent());var tmp=path.resolveSibling(path.getFileName()+".tmp");Files.writeString(tmp,gson.toJson(new Data(zones,chests,reserve,till,continuous,disabled,priorities)));Files.move(tmp,path,StandardCopyOption.REPLACE_EXISTING);}catch(Exception e){org.slf4j.LoggerFactory.getLogger("Craft Assistant").warn("Farm config save",e);}}
  public List<Zone> zones(String scope){return zones.stream().filter(z->z.scope().equals(scope)).toList();}
  public List<Chest> chests(String scope,boolean supply){return chests.stream().filter(z->z.scope().equals(scope)&&z.supply()==supply).toList();}
  public boolean add(Zone z){if(z.scope().isEmpty()||z.size()<1||z.size()>262144||zones.stream().anyMatch(z::overlaps))return false;zones.add(z);save();return true;}

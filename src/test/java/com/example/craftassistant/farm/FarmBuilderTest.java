@@ -18,6 +18,13 @@ class FarmBuilderTest {
     }
     private void set(BlockPos p, Block block) {blocks.put(p,block.getDefaultState());}
 
+    @Test void expansionRecognizesUnregisteredPlants() {
+        assertTrue(FarmBuilder.isCrop(Blocks.POTATOES.getDefaultState()));
+        assertTrue(FarmBuilder.isCrop(Blocks.ATTACHED_MELON_STEM.getDefaultState()));
+        assertTrue(FarmBuilder.isCrop(Blocks.BAMBOO_SAPLING.getDefaultState()));
+        assertFalse(FarmBuilder.isCrop(Blocks.DIRT.getDefaultState()));
+    }
+
     @Test void removesOverheadWoodThenStoneAndRestoresSoil() {
         var p=zone.cell(0);set(p.up(2),Blocks.OAK_LOG);set(p,Blocks.STONE);
         assertEquals(new FarmBuilder.Job(FarmBuilder.Work.CLEAR,p.up(2)),next(p));blocks.remove(p.up(2));

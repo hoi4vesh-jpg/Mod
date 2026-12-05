@@ -27,7 +27,7 @@ final class FarmBuilder {
     private BlockState before;
     private int deadline, stable;
     private long began;
-    private int patch=-1;
+
     private boolean checkedMaterials, roofSneak;
     private int sneakWait;
     private final Map<BlockPos,Job> pending=new LinkedHashMap<>();
@@ -157,10 +157,25 @@ final class FarmBuilder {
         return crop.hoe()&&!soil.isOf(Blocks.FARMLAND)?new Job(Work.TILL,ground):null;
     }
 
+    static boolean isCrop(BlockState state){
+        String id=FarmPlanner.id(state);
+        for(var crop:FarmRules.Crop.values()){
+            if(id.equals(crop.plant)||id.equals("attached_"+crop.plant)||id.equals(crop.fruit()))return true;
+        }
+        return state.isOf(Blocks.BAMBOO_SAPLING);
+    }
+
     private static String siteError(MinecraftClient c,FarmConfig config,FarmConfig.Zone zone,BlockPos p) {
         if (!c.world.isChunkLoaded(p)) return "Подойди ближе: участок не загружен";
         if (!c.world.getWorldBorder().contains(p)) return "Участок выходит за границу мира";
         var s=c.world.getBlockState(p);
+        String id=FarmPlanner.id(s);
+        for(var crop:FarmRules.Crop.values()){
+            boolean plant=id.equals(crop.plant)||id.equals("attached_"+crop.plant)||id.equals(crop.fruit())
+                    ||crop==FarmRules.Crop.BAMBOO&&s.isOf(Blocks.BAMBOO_SAPLING);
+            if(plant&&(crop!=zone.crop()||p.getX()<zone.minX()||p.getX()>zone.maxX()||p.getZ()<zone.minZ()||p.getZ()>zone.maxZ()))
+                return "Посадки рядом: "+p.toShortString();
+        }
         if (s.hasBlockEntity() || config.reserved(zone.scope(),p)
                 || CraftAssistantClient.SORTER.config().excluded(zone.scope(),p)) return "Защищённый блок: "+p.toShortString();
         if (!s.getFluidState().isEmpty() && !s.getFluidState().isIn(FluidTags.WATER)) return "Опасная жидкость: "+p.toShortString();
@@ -214,7 +229,7 @@ final class FarmBuilder {
         int best=-1;float speed=-1;
         for (int n=0;n<36;n++) {
             int i=(inv.selectedSlot+n)%36;var s=inv.getStack(i);
-            if (!ordinary(s) || s.isDamageable() && s.getMaxDamage()-s.getDamage()<2) continue;
+            if (!(ordinary(s)||j.work()==Work.CLEAR&&s.getItem() instanceof MiningToolItem) || s.isDamageable() && s.getMaxDamage()-s.getDamage()<2) continue;
             boolean usable=switch(j.work()) {
                 case CLEAR -> !state.isToolRequired() || s.isSuitableFor(state);
                 case TILL -> s.getItem() instanceof HoeItem;
@@ -279,10 +294,6 @@ final class FarmBuilder {
         return needs;
     }
 
-    private int patch(BlockPos p) {
-        return ((p.getX()-zone.minX())/3)*((FarmLayout.length(zone)+2)/3)+(p.getZ()-zone.minZ())/3;
-    }
-
     private boolean scanSite(MinecraftClient c) {
         pending.clear();
         for (int i=0;i<zone.floorSize();i++) {
@@ -332,17 +343,8 @@ final class FarmBuilder {
             checkedMaterials=true;
         }
 
-        // Keep a small patch open, finish its floor, then move to the next patch.
-        var earth=jobs.stream().filter(j->phase(j.work())<=1).toList();
-        if(!earth.isEmpty()) {
-            int current=patch;
-            if(earth.stream().noneMatch(j->patch(j.pos())==current))
-                patch=patch(earth.stream().min(Comparator.comparingDouble(j->c.player.squaredDistanceTo(Vec3d.ofCenter(j.pos())))).orElseThrow().pos());
-            jobs.removeIf(j->phase(j.work())>1||patch(j.pos())!=patch);
-        }
-        int phase=jobs.stream().mapToInt(j->phase(j.work())).min().orElseThrow();
-        jobs.removeIf(j->phase(j.work())!=phase);
-        jobs.sort(Comparator.comparingDouble(j->c.player.squaredDistanceTo(Vec3d.ofCenter(j.pos()))));
+        jobs.sort(Comparator.comparingInt((Job j)->phase(j.work()))
+                .thenComparingDouble(j->c.player.squaredDistanceTo(Vec3d.ofCenter(j.pos()))));
         Job routeJob=null,occupied=null;Approach routeApproach=null;
         for (var candidate:jobs) {
             var options=approaches(c,candidate);
@@ -353,17 +355,17 @@ final class FarmBuilder {
                 var hit=candidate.work()==Work.ROOF
                         ?WarehouseWalk.visibleLowerSide(c,c.player.getEyePos().add(0,-.35,0),a.support(),a.face())
                         :WarehouseWalk.visible(c,c.player.getEyePos(),a.support(),a.face());
-                if (hit!=null) {
-                    job=candidate;farm.buildStatus(describe(job.work()),completed);perform(c,hit);return;
+                if (hit!=null && !unreachable.contains(new RouteAttempt(candidate,a))) {
+                    job=candidate;farm.buildTarget(job.pos(),a.support());farm.buildStatus(describe(job.work()),completed);perform(c,hit);return;
                 }
                 if (routeJob==null && !unreachable.contains(new RouteAttempt(candidate,a))) {routeJob=candidate;routeApproach=a;}
             }
         }
         if (occupied!=null && !unreachable.contains(new RouteAttempt(occupied,null)) && walk.beginStepAside(c,occupied.pos())) {
-            job=occupied;attempt=new RouteAttempt(job,null);walking=true;farm.buildStatus("Освобождаю место для работы",completed);return;
+            job=occupied;farm.buildTarget(job.pos(),null);attempt=new RouteAttempt(job,null);walking=true;farm.buildStatus("Освобождаю место для работы",completed);return;
         }
         if (routeJob!=null) {
-            job=routeJob;attempt=new RouteAttempt(job,routeApproach);
+            job=routeJob;farm.buildTarget(job.pos(),routeApproach.support());attempt=new RouteAttempt(job,routeApproach);
             boolean routed=job.work()==Work.ROOF
                     ?walk.beginLowerSide(c,routeApproach.support(),routeApproach.face())
                     :walk.begin(c,List.of(routeApproach.support()),routeApproach.face());
@@ -371,7 +373,9 @@ final class FarmBuilder {
                 walking=true;farm.buildStatus("Иду к "+job.pos().toShortString(),completed);return;
             }
         }
-        farm.buildPause(c,"Нет доступного подхода или опоры. Освободи проход и нажми «Продолжить»");
+        Job blocked=jobs.get(0);
+        farm.buildTarget(blocked.pos(),null);
+        farm.buildPause(c,"Нет подхода: "+describe(blocked.work())+" "+blocked.pos().toShortString());
     }
 
     private static int phase(Work w) {
@@ -434,7 +438,10 @@ final class FarmBuilder {
         var hit=options.isEmpty()?null:WarehouseWalk.visibleLowerSide(c,c.player.getEyePos(),options.get(0).support(),options.get(0).face());
         if(hit==null||!c.player.isSneaking()||family(c.player.getMainHandStack())!=Items.OAK_TRAPDOOR
                 ||!c.world.getBlockState(job.pos()).equals(before)||!siteError(c,farm.config(),zone,job.pos()).isEmpty()){
-            releaseSneak(c);farm.buildPause(c,"Не удалось поставить люк в нижнюю половину блока");return;
+            releaseSneak(c);
+            if(!options.isEmpty())unreachable.add(new RouteAttempt(job,options.get(0)));
+            farm.log("BUILD_ROOF_MISS "+job+" feet="+c.player.getPos());
+            job=null;return;
         }
         c.interactionManager.interactBlock(c.player,Hand.MAIN_HAND,hit);
         c.player.swingHand(Hand.MAIN_HAND);
@@ -448,6 +455,7 @@ final class FarmBuilder {
             if (result==WarehouseWalk.Result.WALKING) return;
             if (result==WarehouseWalk.Result.BLOCKED) {
                 if (walk.failure().contains("вмешательство")) {farm.buildPause(c,"Ручное управление");return;}
+                farm.log("BUILD_ROUTE_BLOCKED "+job+" approach="+attempt.approach()+" reason="+walk.failure());
                 unreachable.add(attempt);
             }
             walking=false;job=null;return;

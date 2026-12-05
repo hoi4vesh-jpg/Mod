@@ -78,12 +78,14 @@ public final class FarmScreen extends Screen{
    btn("Предложить расширение",3,0,2,()->{var target=new FarmConfig.Zone(scope,field.minX(),field.minY(),field.minZ(),field.maxX(),field.minY(),field.maxZ(),field.crop());
     message=farm().proposeBuild(client,target,field);});
    if(!field.built())btn("Изменить границы в мире",4,0,2,()->FarmEdit.resize(client,field));
+   btn("Этаж выше",5,0,1,()->message=farm().proposeFloor(client,field,true));
+   btn("Этаж ниже",5,1,1,()->message=farm().proposeFloor(client,field,false));
    btn("Назад",6,0,2,()->page(Page.FIELD));return;
   }
   var zones=config.zones(scope);offset=Math.max(0,Math.min(offset,Math.max(0,zones.size()-1)));
   for(int i=0;i<Math.min(5,zones.size()-offset);i++){
    var z=zones.get(offset+i);int row=i;
-   btn(z.crop().label+(z.built()?" • "+(z.maxX()-z.minX()+1)+"×"+(z.maxZ()-z.minZ()+1):" • границы"),row,0,1,()->{if(editable()){field=z;page(Page.FIELD);}});
+   btn(z.crop().label+(z.built()?" • "+(z.maxX()-z.minX()+1)+"×"+(z.maxZ()-z.minZ()+1):" • границы"),row,0,1,()->{if(farm().canEditFields()){field=z;page(Page.FIELD);}else message="Сначала нажми «Стоп»";});
    btn("Удалить",row,1,1,()->{if(editable()){config.remove(z);refresh();}});
   }
   btn("‹",5,0,1,()->{offset=Math.max(0,offset-5);refresh();});btn("›",5,1,1,()->{offset=Math.min(Math.max(0,zones.size()-1),offset+5);refresh();});btn("Назад",6,0,2,()->page(Page.MAIN));
