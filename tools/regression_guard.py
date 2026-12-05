@@ -837,6 +837,10 @@ checks.update({
  "farm crop-specific placement and safe harvest": "hydrated(c,ground)" in farm_planner and "plant.up(),Direction.UP,Action.BREAK" in farm_planner and "AttachedStemBlock.FACING" in farm_planner,
  "farm rule tests and menu exist": (ROOT/"src/test/java/com/example/craftassistant/farm/FarmRulesTest.java").is_file() and (ROOT/"src/main/java/com/example/craftassistant/ui/FarmScreen.java").is_file(),
 })
+checks.update({
+ "farm harvest uses capacity and reserves dedicated storage": "BatchPacking.fit(held,stored)" in farm and "harvestRoom(c,crop)" in farm and "FARM.config().reserved(scope,other)" in sorter,
+ "farm scans unloaded sections and reports growth conditions": "Travel.FRONTIER" in farm and "frontierRetry" in farm and "fieldWarning(c,crop,ground,plant)" in farm_planner,
+})
 failed = [name for name, ok in checks.items() if not ok]
 for name, ok in checks.items():
     print(f"[{'PASS' if ok else 'FAIL'}] {name}")

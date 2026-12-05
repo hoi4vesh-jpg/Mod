@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.48 — 2026-12-05
+- Harvest capacity estimates use actual stack identity and shared free slots, including secondary drops. Improve seed and hoe supply recovery, alternate chest approaches, pickup positioning and partial exploration of unloaded farm sections.
+- Keep dedicated farm chests out of warehouse operations. Preserve all crop/seed reserves across farm modes; only selected crop products are deposited.
+- Monitor moisture and light of existing plants; show previous pass warnings and cumulative activity in the farm menu, including missing resources and unloaded terrain.
+- Farm diagnostics, bounds and tests expanded. Live multiplayer validation required.
+
 ## 0.1.0-alpha.47 — 2026-12-05
 - Add Farm Assistant module, F6 and main menu tab. Persistent crop zones, seed/tool and harvest chests, color overlays, route preview, reserve settings, single/continuous passes, status and diagnostics.
 - Crop-specific harvest and planting for wheat, carrots, potatoes, beetroot, sugar cane, bamboo, nether wart, pumpkins, melons, cactus, sweet berries and cocoa. Validate soil, moisture, light, maturity, fruit attachment and safe column cut; replant after collection.

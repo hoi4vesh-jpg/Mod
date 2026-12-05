@@ -212,10 +212,10 @@ public final class StorageAssistant {
         return null;
     }
     private boolean compatibleChest(MinecraftClient c,BlockPos pos){
-        if(config.excluded(scope,pos))return false;
+        if(config.excluded(scope,pos)||com.example.craftassistant.CraftAssistantClient.FARM.config().reserved(scope,pos))return false;
         BlockPos other=otherChestHalf(c,pos);
         if(other==null)return true;
-        if(config.excluded(scope,other))return false;
+        if(config.excluded(scope,other)||com.example.craftassistant.CraftAssistantClient.FARM.config().reserved(scope,other))return false;
         if(!c.world.isChunkLoaded(other)||!container(c,other))return false;
         // A double chest with conflicting explicit categories must not be used.
         var left=config.destination(scope,pos);var right=config.destination(scope,other);
@@ -272,7 +272,7 @@ public final class StorageAssistant {
         return points.stream().filter(p->allowedArea(p)&&!blockedDestinations.contains(p)&&config.destination(scope,p)==cat
             && (!c.world.isChunkLoaded(p)||container(c,p)&&compatibleChest(c,p))).map(p->c.world.isChunkLoaded(p)&&config.destination(scope,canonical(c,p))==cat?canonical(c,p):p).distinct().toList();
     }
-    private boolean allowedArea(BlockPos pos){return !config.excluded(scope,pos)&&(source!=Source.AUTO||inAutoZone(pos)&&!protectedMachines.contains(pos));}
+    private boolean allowedArea(BlockPos pos){return !config.excluded(scope,pos)&&!com.example.craftassistant.CraftAssistantClient.FARM.config().reserved(scope,pos)&&(source!=Source.AUTO||inAutoZone(pos)&&!protectedMachines.contains(pos));}
     private boolean openBlock(MinecraftClient c,BlockPos pos,boolean output,StorageRules.Category cat) {
         return openBlock(c,pos,output,cat,false,false);
     }

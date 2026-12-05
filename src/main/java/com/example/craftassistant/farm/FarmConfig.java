@@ -26,6 +26,7 @@ public final class FarmConfig {
  public boolean add(Zone z){if(z.scope().isEmpty()||z.size()<1||z.size()>262144||zones.stream().anyMatch(z::overlaps))return false;zones.add(z);save();return true;}
  public void remove(String scope,BlockPos pos){zones.removeIf(z->z.scope().equals(scope)&&z.contains(pos));save();}
  public void chest(String scope,BlockPos pos,boolean supply){if(scope.isEmpty())return;chests.removeIf(c->c.scope().equals(scope)&&c.pos().equals(pos));chests.add(new Chest(scope,pos.getX(),pos.getY(),pos.getZ(),supply));save();}
+ public boolean reserved(String scope,BlockPos pos){return chests.stream().anyMatch(c->c.scope().equals(scope)&&c.pos().equals(pos));}
  public void removeChest(String scope,BlockPos pos){chests.removeIf(c->c.scope().equals(scope)&&c.pos().equals(pos));save();}
  public int reserve(){return reserve;} public void cycleReserve(){reserve=reserve==16?32:reserve==32?64:16;save();}
  public boolean till(){return till;}public void toggleTill(){till=!till;save();}

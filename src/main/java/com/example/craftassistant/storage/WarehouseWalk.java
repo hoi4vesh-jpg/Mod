@@ -164,7 +164,7 @@ public final class WarehouseWalk {
   var start=origin(c);searchOrigin=start;settleTicks=0;awaitingGround=false;
   search=new Route3D.Search(start,p->edges(c,p),p->{
    if(p.equals(start))return false;
-   if(frontierSearch)return dist(p,goals.get(0))<(pickupSearch?0.9:2);
+   if(frontierSearch){var target=goals.get(0);return pickupSearch?p.x()==target.getX()&&p.z()==target.getZ()&&Math.abs(height(p)-target.getY())<=1.5:dist(p,target)<2;}
    var eye=new Vec3d(p.x()+.5,height(p)+1.62,p.z()+.5);
    return goals.stream().filter(t->eye.squaredDistanceTo(Vec3d.ofCenter(t))<=25).anyMatch(t->visible(c,eye,t,requiredFace)!=null);
   },p->goals.stream().mapToDouble(t->dist(p,t)).min().orElse(0),10000);
@@ -195,7 +195,7 @@ public final class WarehouseWalk {
    if(result==Route3D.State.SEARCHING)return Result.WALKING;
    int examined=search.expanded();route=search.result();search=null;
    lastPlan="result="+result+" nodes="+examined+" targets="+goals.size()+" steps="+route.size()+" start="+searchOrigin;
-   if(result!=Route3D.State.FOUND&&!frontierSearch){route=List.of();}
+   if(result!=Route3D.State.FOUND&&(!frontierSearch||pickupSearch)){route=List.of();}
    if(!prepare())return blocked(c,"поиск "+result+" узлов="+examined+" целей="+goals.size());
    return Result.WALKING;
   }

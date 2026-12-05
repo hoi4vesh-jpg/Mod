@@ -40,7 +40,7 @@ public final class FarmPlanner{
     }
     return none("");
    }
-   if(name.equals(crop.plant)||name.equals("attached_"+crop.plant))return none("");
+   if(name.equals(crop.plant)||name.equals("attached_"+crop.plant))return none(fieldWarning(c,crop,ground,plant));
    // Reserve alternate rows for fruit; never convert their soil to farmland.
    if(!FarmRules.fruitRow(ground.getX(),z.minX()))return none("");
   }else if(crop.kind==FarmRules.Kind.COLUMN){
@@ -48,12 +48,12 @@ public final class FarmPlanner{
     if(!FarmRules.soil(crop,soil))return none(""); // ignore upper segments as bases
     int height=1;while(height<32&&id(c.world.getBlockState(plant.up(height))).equals(crop.plant))height++;
     if(FarmRules.columnHarvest(crop,height))return task(z,ground,plant.up(),Direction.UP,Action.BREAK);
-    return none("");
+    return none(crop==FarmRules.Crop.BAMBOO&&!light(c,crop,plant.up(height))?"Бамбук: мало света":crop==FarmRules.Crop.CANE&&!caneWater(c,ground)?"Тростнику нужна вода рядом":"");
    }
    if(crop==FarmRules.Crop.BAMBOO&&state.isOf(Blocks.BAMBOO_SAPLING))return none("");
   }else if(name.equals(crop.plant)){
    if(FarmRules.ripe(crop,age(state)))return task(z,ground,plant,Direction.UP,crop.kind==FarmRules.Kind.BERRY?Action.USE:Action.BREAK);
-   return none("");
+   return none(crop.hoe()?fieldWarning(c,crop,ground,plant):!light(c,crop,plant)?"Недостаточно света":"");
   }
   if(!room(c,plant))return none("");
   if(crop.hoe()){
@@ -72,6 +72,11 @@ public final class FarmPlanner{
    if(!light(c,crop,crop==FarmRules.Crop.BAMBOO?plant.up():plant))return none("Недостаточно света");
   }
   return task(z,ground,ground,Direction.UP,Action.PLANT);
+ }
+ private static String fieldWarning(MinecraftClient c,FarmRules.Crop crop,BlockPos ground,BlockPos plant){
+  if(!light(c,crop,plant))return "Недостаточно света";
+  if(!hydrated(c,ground)&&(!c.world.getBlockState(ground).isOf(Blocks.FARMLAND)||c.world.getBlockState(ground).get(FarmlandBlock.MOISTURE)==0))return "Сухая пашня";
+  return "";
  }
  public static boolean stillValid(MinecraftClient c,Task task,boolean till){return task.equals(inspect(c,task.zone(),task.cell(),till).task());}
 }

@@ -49,7 +49,7 @@ public final class FarmEdit {
    var c=MinecraftClient.getInstance();if(!world.isClient||player!=c.player||!editing(c))return ActionResult.PASS;
    if(hand!=Hand.MAIN_HAND)return ActionResult.FAIL;
    var cfg=CraftAssistantClient.FARM.config();
-   if(mode==Mode.ZONE){if(first!=null)first=null;else cfg.remove(scope,ground(c,pos));}
+   if(mode==Mode.ZONE){if(first!=null)first=null;else {cfg.remove(scope,ground(c,pos));if(cfg.zones(scope).stream().noneMatch(z->z.contains(pos)))cfg.remove(scope,pos.down());}}
    else if(StorageAssistant.container(c,pos)){cfg.removeChest(scope,pos);var other=StorageAssistant.otherChestHalf(c,pos);if(other!=null)cfg.removeChest(scope,other);}
    player.sendMessage(Text.literal("[Ферма] Разметка снята"),true);return ActionResult.FAIL;
   });
