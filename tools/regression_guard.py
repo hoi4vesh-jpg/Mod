@@ -844,6 +844,14 @@ checks.update({
 checks.update({
  "farm zone editor and safe chest identity": "matchesPickaxeStorage(screen.getTitle().getString(),h.getRows())" in farm and "CHEST_WRONG_MENU" in farm and "farmConfig.reserved(farmScope,pos)" in automation and (ROOT/"src/test/java/com/example/craftassistant/farm/FarmZoneTest.java").is_file(),
 })
+meal = farm[farm.index(" private void finishMeal("):farm.index(" public void tick(")]
+checks["farm releases movement before selecting food and holds use until cleanup"] = (
+    "c.options.useKey.setPressed(true)" in meal
+    and "c.options.useKey.setPressed(false)" in meal
+    and "walk.stop(c)" in meal
+    and meal.index("walk.stop(c)") < meal.index("!select(c,food)") < meal.index("interactItem(c.player,hand)")
+    and "if(eating){eat(c);return;}" in farm
+)
 failed = [name for name, ok in checks.items() if not ok]
 for name, ok in checks.items():
     print(f"[{'PASS' if ok else 'FAIL'}] {name}")

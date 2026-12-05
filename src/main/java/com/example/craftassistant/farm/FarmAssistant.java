@@ -71,7 +71,7 @@ public final class FarmAssistant {
  private long nextBerryClick,nextBerryRow;
  private boolean eating;
  private long eatDeadline,nextMeal;
- private int mealSlot;
+ private int mealSlot,mealHunger;
  private java.util.function.Predicate<ItemStack> constructionItem;
  private final Set<BlockPos> changedBeds=new LinkedHashSet<>();
  private FarmConfig.Zone watchedZone;
@@ -811,6 +811,7 @@ public final class FarmAssistant {
  private void finishMeal(MinecraftClient c){
   if(!eating)return;
   eating=false;
+  c.options.useKey.setPressed(false);
   if(c.player!=null&&c.player.isUsingItem()&&c.interactionManager!=null)c.interactionManager.stopUsingItem(c.player);
   if(c.player!=null)c.player.getInventory().selectedSlot=mealSlot;
  }
@@ -820,23 +821,32 @@ public final class FarmAssistant {
   long now=c.world.getTime();
   if(eating){
    if(now>=eatDeadline||!c.player.isUsingItem()){
-    finishMeal(c);nextMeal=now+5;
+    nextMeal=now+(c.player.getHungerManager().getFoodLevel()>mealHunger?5:40);
+    finishMeal(c);
+   }else{
+    c.options.useKey.setPressed(true);
    }
    return true;
   }
-  if(now<nextMeal||!c.player.canConsume(false)||c.player.isUsingItem()||stage==Stage.WALK&&travel==Travel.CHEST)return false;
+  if(now<nextMeal||!c.player.canConsume(false)||c.player.isUsingItem()||c.options.useKey.isPressed()
+      ||stage==Stage.WALK&&travel==Travel.CHEST
+      ||stage==Stage.CHEST_OPEN||stage==Stage.CHEST_TRANSFER||stage==Stage.CHEST_WAIT)return false;
   if(builder!=null&&!builder.canEat()||stage==Stage.BREAK||stage==Stage.VERIFY||stage==Stage.PICKUP||!berryClicks.isEmpty())return false;
   int food=find(c,s->s.isFood());
   Hand hand=c.player.getOffHandStack().isFood()?Hand.OFF_HAND:Hand.MAIN_HAND;
   if(food<0&&hand==Hand.MAIN_HAND){nextMeal=now+40;return false;}
+  if(stage==Stage.WALK){
+   walk.stop(c);
+   if(travel==Travel.DROP){stage=Stage.PICKUP;seekingDrop=null;}
+   else stage=task!=null?Stage.ACT:Stage.SCAN;
+  }
   mealSlot=c.player.getInventory().selectedSlot;
   if(hand==Hand.MAIN_HAND&&!select(c,food))return true;
-  if(stage==Stage.WALK){
-   if(travel==Travel.CHEST){c.player.getInventory().selectedSlot=mealSlot;return false;}
-   walk.stop(c);stage=task!=null?Stage.ACT:Stage.SCAN;
-  }
+  mealHunger=c.player.getHungerManager().getFoodLevel();
   var result=c.interactionManager.interactItem(c.player,hand);
-  if(result.isAccepted()){
+  if(result.isAccepted()&&c.player.isUsingItem()){
+   // Vanilla cancels active item use on the next input tick unless use is held.
+   c.options.useKey.setPressed(true);
    eating=true;eatDeadline=now+52;log("FARM_EAT "+id(c.player.getStackInHand(hand)));
    status="Восстанавливаю сытость";return true;
   }
@@ -852,6 +862,7 @@ public final class FarmAssistant {
   if(c.currentScreen instanceof GameMenuScreen){c.setScreen(null);return;}
   if(c.currentScreen instanceof com.example.craftassistant.ui.FarmScreen){interrupt(c);return;}
   if(c.currentScreen!=null&&stage!=Stage.CHEST_OPEN&&stage!=Stage.CHEST_TRANSFER&&stage!=Stage.CHEST_WAIT){pause(c,"Открыто другое меню");return;}
+  if(eating){eat(c);return;}
   if(c.currentScreen==null&&(swim.active()||c.player.isTouchingWater())){
    if(!swim.active()){
     swim.prefer(walk.intendedBank(c));

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.63
+- Release movement before selecting food, hold the use input to finish eating, and resume the farm task afterward.
+
+
 ## 0.1.0-alpha.62
 - Correct the transition from the spawner floor to the lateral water trench after a Java 1.20 world test. Allow a selected spawner to anchor its chamber.
 - Use the designated renewable water zone for blueprints. Keep suitable solid paths and torch foundations during field rebuilds.
