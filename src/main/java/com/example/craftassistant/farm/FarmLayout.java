@@ -37,7 +37,8 @@ final class FarmLayout {
     static Cell cell(FarmConfig.Zone z,BlockPos p) {
         int x=p.getX()-z.minX(), row=p.getZ()-z.minZ();
         if(!z.adaptive())return cell(z.crop(),x,row);
-        return z.layout()==1 ? adaptiveCell(z.crop(),x,row,width(z),length(z))
+        if(z.crop()==FarmRules.Crop.WART&&z.layout()<=2)return Cell.BED;
+        return z.layout()%2==1 ? adaptiveCell(z.crop(),x,row,width(z),length(z))
                 : adaptiveCell(z.crop(),row,x,length(z),width(z));
     }
 
@@ -88,7 +89,9 @@ final class FarmLayout {
             case COCOA:
                 return cross%2==1&&along%2==1?Cell.BED:Cell.AISLE;
             case WART:
-                return Cell.BED;
+                if(cross%3!=0&&width>1)return Cell.BED;
+                if((along%6==2||along==length-1&&along%6==0)&&(width>1||length>1))return Cell.LIGHT;
+                return width==1?Cell.BED:Cell.AISLE;
             case PUMPKIN, MELON:
                 if(cross%2==1)return Cell.FRUIT;
                 if(cross+1>=width)return Cell.AISLE;
@@ -101,8 +104,8 @@ final class FarmLayout {
         }
     }
 
-    static Direction rowDirection(FarmConfig.Zone z){return z.layout()==1?Direction.SOUTH:Direction.EAST;}
-    static Direction aisleDirection(FarmConfig.Zone z){return z.layout()==1?Direction.WEST:Direction.NORTH;}
+    static Direction rowDirection(FarmConfig.Zone z){return z.layout()%2==1?Direction.SOUTH:Direction.EAST;}
+    static Direction aisleDirection(FarmConfig.Zone z){return z.layout()%2==1?Direction.WEST:Direction.NORTH;}
 
     static Plan plan(FarmConfig.Zone selection) {
         Plan first=plan(selection,1), second=plan(selection,2);
@@ -113,7 +116,7 @@ final class FarmLayout {
 
     private static Plan plan(FarmConfig.Zone s,int direction) {
         int top=s.minY()+(s.crop()==FarmRules.Crop.COCOA?1:0);
-        var zone=new FarmConfig.Zone(s.scope(),s.minX(),s.minY(),s.minZ(),s.maxX(),top,s.maxZ(),s.crop(),true,direction);
+        var zone=new FarmConfig.Zone(s.scope(),s.minX(),s.minY(),s.minZ(),s.maxX(),top,s.maxZ(),s.crop(),true,s.crop()==FarmRules.Crop.WART?direction+2:direction);
         int beds=0,water=0,lights=0;
         int width=direction==1?width(zone):length(zone);
         int length=direction==1?length(zone):width(zone);

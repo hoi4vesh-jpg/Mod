@@ -133,7 +133,7 @@ public final class WarehouseWalk {
   double rise=height(to)-height(from),dx=to.x()-from.x(),dz=to.z()-from.z();
   boolean gap=Math.abs(dx)+Math.abs(dz)==2&&(dx==0||dz==0);
   boolean channel=waterChannel(c,from,to);
-  if(farmSafe&&!escapingPit&&!channel&&(gap||rise>.6||rise<-.6)&&(onFarmland(c,from)||onFarmland(c,to)))return false;
+  if(farmSafe&&!escapingPit&&!channel&&(gap||rise>.6||rise<-.6&&onFarmland(c,to))&&(onFarmland(c,from)||onFarmland(c,to)))return false;
   if(dx==0&&dz==0)return climbable(c,from)||climbable(c,to);
   // A new planting or manual move can leave the player inside a bush. Only step onto a safe adjacent aisle.
   boolean berryExit=farmSafe&&Math.abs(dx)+Math.abs(dz)==1&&Math.abs(rise)<=.125
@@ -150,7 +150,14 @@ public final class WarehouseWalk {
     if(!c.world.isSpaceEmpty(c.player,body(x,y,z)))return false;
    }else if(!clear(c,x,y,z))return false;
   }
+  if(rise<-.6){
+   double x=to.x()+.5,z=to.z()+.5;
+   for(double y=height(from);y>height(to);y-=.5)if(!clear(c,x,y,z))return false;
+  }
   return true;
+ }
+ static boolean heightAllowed(int delta,boolean diagonal){
+  return delta<=16&&delta>=-48&&(!diagonal||Math.abs(delta)<=8);
  }
  private Map<Route3D.Point,Boolean> safeCache=new HashMap<>();
  private Map<Long,List<Integer>> surfaces=new HashMap<>();
@@ -159,7 +166,7 @@ public final class WarehouseWalk {
   long key=BlockPos.asLong(x,Math.floorDiv(around,16),z);
   return surfaces.computeIfAbsent(key,k->{
    var heights=new TreeSet<Integer>();
-   for(int y=Math.floorDiv(around,16)-2;y<=Math.floorDiv(around,16)+1;y++){
+   for(int y=Math.floorDiv(around,16)-4;y<=Math.floorDiv(around,16)+1;y++){
     BlockPos block=new BlockPos(x,y,z);
     if(!c.world.isChunkLoaded(block))continue;
     var state=c.world.getBlockState(block);
@@ -175,12 +182,15 @@ public final class WarehouseWalk {
   for(var d:dirs){
    boolean diagonal=d[0]!=0&&d[1]!=0,gap=Math.abs(d[0])+Math.abs(d[1])==2&&!diagonal;
    for(int y:levels(c,p.x()+d[0],p.z()+d[1],p.y())){
-    int dy=y-p.y();if(dy>16||dy< -24||diagonal&&Math.abs(dy)>8||gap&&dy!=0&&(!farmSafe||Math.abs(dy)>2))continue;
+    int dy=y-p.y();if(!heightAllowed(dy,diagonal)||gap&&dy!=0&&(!farmSafe||Math.abs(dy)>2))continue;
     var next=new Route3D.Point(p.x()+d[0],y,p.z()+d[1]);
     if(gap&&dy!=0&&!waterChannel(c,p,next))continue;
     if(gap&&safeCache.computeIfAbsent(new Route3D.Point(p.x()+d[0]/2,p.y(),p.z()+d[1]/2),k->safe(c,k)))continue;
-    if(safeCache.computeIfAbsent(next,k->safe(c,k))&&transition(c,p,next))
-      out.add(new Route3D.Edge(next,(gap?4.5:diagonal?1.42:1)+Math.abs(dy)*.10+(dy>9?.6:0)+(slippery(c,next)?1:0)));
+    if(safeCache.computeIfAbsent(next,k->safe(c,k))&&transition(c,p,next)){
+      var ground=BlockPos.ofFloored(next.x()+.5,height(next)-.08,next.z()+.5);
+      double slow=farmSafe&&c.world.getBlockState(ground).isOf(Blocks.SOUL_SAND)?.9:0;
+      out.add(new Route3D.Edge(next,(gap?4.5:diagonal?1.42:1)+Math.abs(dy)*.10+(dy>9?.6:0)+(slippery(c,next)?1:0)+slow));
+    }
    }
   }
   if(climbable(c,p))for(int dy:new int[]{16,-16}){
@@ -309,6 +319,9 @@ public final class WarehouseWalk {
   var next=route.get(index);var prev=route.get(index-1);
   if(!safe(c,next)||!transition(c,prev,next))return recover(c,"препятствие у "+pos(next).toShortString());
   double dx=next.x()+.5-c.player.getX(),dz=next.z()+.5-c.player.getZ(),distance=Math.hypot(dx,dz);
+  if(next.y()-prev.y()<-9&&!c.player.isOnGround()&&distance<.28){
+   release(c);stalled=0;return Result.WALKING;
+  }
   boolean vertical=next.x()==prev.x()&&next.z()==prev.z();
   boolean passed=next.y()==prev.y()&&MotionSteering.passed(c.player.getX(),c.player.getZ(),prev.x()+.5,prev.z()+.5,next.x()+.5,next.z()+.5);
   if((distance<.44||passed)&&Math.abs(c.player.getY()-height(next))<.24&&(c.player.isOnGround()||vertical&&c.player.isClimbing())){

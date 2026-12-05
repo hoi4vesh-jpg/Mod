@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-alpha.60
+- Harvest berries while moving along rows and gather drops after the row. Sweep field crops in strips and replant immediately where possible.
+- Continue independent construction jobs while materials are missing. Add automatic eating and safe drops of up to three blocks.
+- Plan lit aisles for new nether-wart fields and prefer routes across firm ground.
+
 ## 0.1.0-alpha.59
 - Save farm boundary drafts explicitly, visualize construction chests and make supply controls easier to find. Accept compatible named hoes and check construction chests for replacements.
 - Compare farm projects before building. Prepare access, foundations and cultivation in phases, with a choice of structural block.

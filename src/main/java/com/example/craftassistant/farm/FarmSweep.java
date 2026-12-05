@@ -15,9 +15,11 @@ final class FarmSweep {
     FarmSweep(FarmConfig.Zone zone, BlockPos player) {
         this.zone = zone;
         boolean rows=zone.crop()==FarmRules.Crop.BERRY;
-        boolean alongX=zone.layout()==2;
-        spanX=rows?(alongX?64:1):6;
-        spanZ=rows?(alongX?1:64):6;
+        boolean alongX=zone.layout()%2==0&&zone.layout()>0;
+        boolean strips=rows||zone.crop()==FarmRules.Crop.WART||zone.crop().kind==FarmRules.Kind.FIELD;
+        int band=rows?1:2;
+        spanX=strips?(alongX?(rows?64:16):band):6;
+        spanZ=strips?(alongX?band:(rows?64:16)):6;
         add(new BlockPos(tile(player.getX(),zone.minX(),zone.maxX(),spanX),
                 tile(player.getY(),zone.minY(),zone.maxY(),4), tile(player.getZ(),zone.minZ(),zone.maxZ(),spanZ)));
     }
@@ -48,6 +50,7 @@ final class FarmSweep {
         return true;
     }
 
-    private double distance(BlockPos t,BlockPos p) {return corner(t).add(2,1,2).getSquaredDistance(p);}
+    private double distance(BlockPos t,BlockPos p) {return new BlockPos(Math.max(corner(t).getX(),Math.min(p.getX(),corner(t).getX()+spanX-1)),
+            corner(t).getY()+1,Math.max(corner(t).getZ(),Math.min(p.getZ(),corner(t).getZ()+spanZ-1))).getSquaredDistance(p);}
     List<BlockPos> cells() {return cells;}
 }

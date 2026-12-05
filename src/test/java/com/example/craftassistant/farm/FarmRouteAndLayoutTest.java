@@ -20,6 +20,27 @@ class FarmRouteAndLayoutTest {
         assertEquals(zone.size(), seen.size());
     }
 
+    @Test void newWartFieldsKeepBedsNearLitAisles() {
+        var selection=FarmConfig.Zone.of("s",new BlockPos(0,20,0),new BlockPos(18,20,25),FarmRules.Crop.WART);
+        var plan=FarmLayout.plan(selection);
+        var beds=new java.util.ArrayList<BlockPos>();
+        var lights=new java.util.ArrayList<BlockPos>();
+        for(int i=0;i<plan.zone().size();i++){
+            var pos=plan.zone().cell(i);
+            switch(FarmLayout.cell(plan.zone(),pos)){
+                case BED -> beds.add(pos);
+                case LIGHT -> lights.add(pos);
+                default -> {}
+            }
+        }
+        assertFalse(beds.isEmpty());
+        assertFalse(lights.isEmpty());
+        assertTrue(beds.stream().allMatch(b->lights.stream().anyMatch(a->a.getManhattanDistance(b)<=6)));
+        assertEquals(0,plan.water());
+        var old=new FarmConfig.Zone("s",0,20,0,18,20,25,FarmRules.Crop.WART,true,1);
+        assertEquals(FarmLayout.Cell.BED,FarmLayout.cell(old,new BlockPos(0,20,2)));
+    }
+
     @Test void layoutLightsEveryPlantAndHasOneSource() {
         int water = 0, lights = 0, beds = 0;
         for (int x=0; x<9; x++) for (int z=0; z<9; z++) {

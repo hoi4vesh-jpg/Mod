@@ -34,6 +34,9 @@ final class FarmBuilder {
     private boolean scanned;
     private final Map<Job,Integer> retries=new HashMap<>();
     private final Map<Job,Long> cooldowns=new HashMap<>();
+    private final Map<Work,Long> missingSupply=new EnumMap<>(Work.class);
+    boolean canEat(){return !working()&&!roofSneak&&waterSource==null;}
+    private boolean working(){return walking||checking||aimed||escapingPit;}
     private final Set<BlockPos> lavaCaps=new HashSet<>();
     private long supplyRetry;
     private BlockPos waterSource;
@@ -79,7 +82,7 @@ final class FarmBuilder {
     void interrupt(MinecraftClient c) {
         walk.stop(c);releaseSneak(c);
         if (c.interactionManager!=null && job!=null && job.work()==Work.CLEAR) c.interactionManager.cancelBlockBreaking();
-        walking=checking=aimed=walkingForWater=aimingForWater=escapingPit=false;waterSource=null;job=null;unreachable.clear();checkedMaterials=false;pending.clear();scanned=false;
+        walking=checking=aimed=walkingForWater=aimingForWater=escapingPit=false;waterSource=null;job=null;unreachable.clear();checkedMaterials=false;pending.clear();missingSupply.clear();scanned=false;
     }
 
     private FarmLayout.Cell role(BlockPos p) {return FarmLayout.cell(zone,p);}
@@ -396,15 +399,11 @@ final class FarmBuilder {
             checkedMaterials=true;
         }
 
-        if(!steps.isEmpty()){
-            int current=jobs.stream().mapToInt(this::floorPhase).min().orElseThrow();
-            jobs.removeIf(j->floorPhase(j)!=current);
-        }
-        jobs.sort(Comparator.comparingInt((Job j)->steps.contains(ground(j))?-1:phase(j.work()))
+        jobs.sort(Comparator.comparingInt(this::floorPhase).thenComparingInt(j->phase(j.work()))
                 .thenComparingDouble(j->c.player.squaredDistanceTo(Vec3d.ofCenter(j.pos()))));
         Job routeJob=null,occupied=null;Approach routeApproach=null;
         for (var candidate:jobs) {
-            if(cooldowns.getOrDefault(candidate,0L)>c.world.getTime())continue;
+            if(waitingForSupply(c,candidate)||cooldowns.getOrDefault(candidate,0L)>c.world.getTime())continue;
             var options=approaches(c,candidate);
             if (options.isEmpty()) continue;
             if (!breaking(candidate)&&candidate.work()!=Work.LIGHT&&candidate.work()!=Work.TILL &&
@@ -431,19 +430,24 @@ final class FarmBuilder {
                 walking=true;farm.buildStatus("Иду к "+job.pos().toShortString(),completed);return;
             }
         }
-        if(jobs.stream().anyMatch(j->cooldowns.getOrDefault(j,0L)>c.world.getTime()))return;
+        if(jobs.stream().anyMatch(j->waitingForSupply(c,j)||cooldowns.getOrDefault(j,0L)>c.world.getTime())){
+            farm.buildStatus("Жду материалы или ответ сервера • осталось "+pending.size()+" работ",completed);return;
+        }
         Job blocked=jobs.get(0);
         farm.buildTarget(blocked.pos(),null);
         if(c.world.getTime()>=pitRetry&&walk.beginPitEscape(c)){escapingPit=true;farm.buildStatus("Выхожу из ямы",completed);return;}
         farm.buildPause(c,"Нет подхода: "+describe(blocked.work())+" "+blocked.pos().toShortString());
     }
 
+    private boolean waitingForSupply(MinecraftClient c,Job job){
+        return missingSupply.getOrDefault(job.work(),0L)>c.world.getTime()&&slot(c,job,false)<0;
+    }
     private int floorPhase(Job j){
         if(steps.contains(ground(j)))return 0;
-        return breaking(j)||j.work()==Work.SEAL||j.work()==Work.FRAME?1:2;
+        return breaking(j)||j.work()==Work.SEAL||j.work()==Work.FRAME||j.work()==Work.LIGHT?1:2;
     }
     private static int phase(Work w) {
-        return switch(w) {case SEAL->-2;case CLEAR,ACCESS_CLEAR->0;case FRAME->1;case DIRT,SAND,SOUL_SAND->1;case WATER->2;case LIGHT,LOG,FENCE->3;case TILL->4;case ROOF->5;};
+        return switch(w) {case SEAL->-2;case CLEAR,ACCESS_CLEAR->0;case FRAME->1;case DIRT,SAND,SOUL_SAND->1;case WATER->2;case LIGHT->0;case LOG,FENCE->3;case TILL->4;case ROOF->5;};
     }
 
     private static String describe(Work w) {
@@ -478,15 +482,16 @@ final class FarmBuilder {
                     ||needed.work()==Work.WATER&&stack.isOf(Items.BUCKET)&&!farm.config().water(zone.scope()).isEmpty()
                     &&c.player.getInventory().count(Items.BUCKET)==0))return;
         }
-        if(index<0&&job.work()==Work.CLEAR)index=slot(c,job,true);
-        if(index<0&&job.work()==Work.CLEAR){
+        if(index<0&&breaking(job))index=slot(c,job,true);
+        if(index<0&&breaking(job)){
             for(int i=0;i<36;i++){var stack=c.player.getInventory().getStack(i);if(!stack.isDamageable()&&ordinary(stack)){index=i;break;}}
         }
-        if (index<0) {
+        if(index<0){
             String missing=materials(c,zone).shortage(stock(c));
-            farm.buildPause(c,job.work()==Work.FRAME||job.work()==Work.SEAL?"Нужен блок: "+structuralBlock.getName().getString():missing.isEmpty()?"Нужен инструмент: "+(job.work()==Work.TILL?"мотыга":c.world.getBlockState(job.pos()).getBlock().getName().getString())
-                    :"Нужно добавить: "+missing);
-            return;
+            farm.log("BUILD_MATERIAL_WAIT "+job+" missing="+missing);
+            if(!missing.isEmpty())farm.buildStatus("Нужно пополнить: "+missing,0);
+            missingSupply.put(job.work(),c.world.getTime()+100);
+            job=null;return;
         }
         if (!farm.select(c,index)) {job=null;return;}
         if(job.work()==Work.SEAL)lavaCaps.add(job.pos());
