@@ -37,14 +37,14 @@ final class FarmBuilder {
         this.farm=farm;this.zone=zone;this.walk=walk;
     }
 
-    static String checkSite(MinecraftClient c,FarmConfig.Zone z,FarmConfig config) {
+    static String checkSite(MinecraftClient c,FarmConfig.Zone z,FarmConfig config,FarmConfig.Zone replaced) {
         if (!FarmLayout.fits(z)) return "Нужна площадка на одной высоте в допустимых границах";
         if (z.minY()-1<c.world.getBottomY() || z.minY()+3>=c.world.getTopY()) return "За пределами высоты мира";
         if ((z.crop().hoe() || z.crop()==FarmRules.Crop.CANE) && c.world.getDimension().ultrawarm())
             return "В этом измерении вода испаряется";
         var area=new FarmConfig.Zone(z.scope(),z.minX()-1,z.minY()-1,z.minZ()-1,z.maxX()+1,z.minY()+3,z.maxZ()+1,z.crop());
         for (var other:config.zones(z.scope()))
-            if (!other.equals(z) && other.overlaps(area)) return "Нужен проход в один блок до другой фермы";
+            if (!other.equals(replaced) && other.overlaps(area)) return "Нужен проход в один блок до другой фермы";
         for(int i=0;i<z.floorSize();i++) {
             var p=z.cell(i);
             var cell=FarmLayout.cell(z,p);
@@ -96,8 +96,18 @@ final class FarmBuilder {
         return z.adaptive()&&z.crop()==FarmRules.Crop.BERRY&&cell==FarmLayout.Cell.BED;
     }
 
+    private static boolean fence(BlockState s){return s.getBlock() instanceof FenceBlock && !s.isOf(Blocks.NETHER_BRICK_FENCE);}
+    private static boolean woodenRoof(BlockState s){return s.getBlock() instanceof TrapdoorBlock && !s.isOf(Blocks.IRON_TRAPDOOR);}
+    private static Item family(ItemStack s){
+        if(s.getItem() instanceof BlockItem item){
+            var state=item.getBlock().getDefaultState();
+            if(fence(state))return Items.OAK_FENCE;
+            if(woodenRoof(state))return Items.OAK_TRAPDOOR;
+        }
+        return s.getItem();
+    }
     private static boolean closedRoof(BlockState state) {
-        return state.isOf(Blocks.OAK_TRAPDOOR)&&!state.get(TrapdoorBlock.OPEN)
+        return woodenRoof(state)&&!state.get(TrapdoorBlock.OPEN)
                 &&state.get(TrapdoorBlock.HALF)==net.minecraft.block.enums.BlockHalf.BOTTOM;
     }
 
@@ -117,7 +127,7 @@ final class FarmBuilder {
         for (int h=headroom(zone,ground);h>=1;h--) {
             var p=ground.up(h);var s=block.apply(p);var id=FarmPlanner.id(s);
             if (s.isAir() || existingCrop(zone,p,s,block)) continue;
-            if (cell==FarmLayout.Cell.POST && h<=2 && s.isOf(Blocks.OAK_FENCE))continue;
+            if (cell==FarmLayout.Cell.POST && h<=2 && fence(s))continue;
             if (h==2 && roof(zone,cell) && closedRoof(s))continue;
             if (h==1 && cell==FarmLayout.Cell.LIGHT && s.isOf(Blocks.TORCH) && ready) continue;
             if (h==1 && cell==FarmLayout.Cell.BED && ready && (id.equals(crop.plant)
@@ -136,7 +146,7 @@ final class FarmBuilder {
         if (groundWork(zone,cell)==Work.SAND && replaceableFluid(block.apply(ground.down())))return new Job(Work.DIRT,ground.down());
         if (!ready) return new Job(replaceableFluid(soil)?groundWork(zone,cell):Work.CLEAR,ground);
         if (cell==FarmLayout.Cell.POST) {
-            for(int h=1;h<=2;h++)if(!block.apply(ground.up(h)).isOf(Blocks.OAK_FENCE))return new Job(Work.FENCE,ground.up(h));
+            for(int h=1;h<=2;h++)if(!fence(block.apply(ground.up(h))))return new Job(Work.FENCE,ground.up(h));
             return null;
         }
         if (roof(zone,cell))return closedRoof(block.apply(ground.up(2)))?null:new Job(Work.ROOF,ground.up(2));
@@ -165,7 +175,7 @@ final class FarmBuilder {
             var direction=FarmLayout.rowDirection(zone);
             var support=j.pos().offset(direction.getOpposite());
             var state=c.world.getBlockState(support);
-            return state.isOf(Blocks.OAK_FENCE)||closedRoof(state)?List.of(new Approach(support,direction)):List.of();
+            return fence(state)||closedRoof(state)?List.of(new Approach(support,direction)):List.of();
         }
         var result=new ArrayList<Approach>();
         for (var side:List.of(Direction.DOWN,Direction.NORTH,Direction.SOUTH,Direction.WEST,Direction.EAST,Direction.UP)) {
@@ -189,7 +199,7 @@ final class FarmBuilder {
             case TILL -> s.isOf(Blocks.FARMLAND);
             case WATER -> waterSource(s);
             case LIGHT -> s.isOf(Blocks.TORCH);
-            case FENCE -> s.isOf(Blocks.OAK_FENCE);
+            case FENCE -> fence(s);
             case ROOF -> closedRoof(s);
         };
     }
@@ -214,8 +224,8 @@ final class FarmBuilder {
                 case SOUL_SAND -> s.isOf(Items.SOUL_SAND);
                 case LOG -> s.isOf(Items.JUNGLE_LOG);
                 case LIGHT -> s.isOf(Items.TORCH);
-                case FENCE -> s.isOf(Items.OAK_FENCE);
-                case ROOF -> s.isOf(Items.OAK_TRAPDOOR);
+                case FENCE -> family(s)==Items.OAK_FENCE;
+                case ROOF -> family(s)==Items.OAK_TRAPDOOR;
             };
             if (!usable) continue;
             float score=j.work()==Work.CLEAR?s.getMiningSpeedMultiplier(state):1;
@@ -229,7 +239,7 @@ final class FarmBuilder {
         void add(Item item) {counts.merge(item,1,Integer::sum);}
         String shortage(Map<Item,Integer> stock) {
             return counts.entrySet().stream().filter(e->e.getValue()>stock.getOrDefault(e.getKey(),0))
-                    .map(e->e.getKey().getName().getString()+" ×"+(e.getValue()-stock.getOrDefault(e.getKey(),0)))
+                    .map(e->(e.getKey()==Items.OAK_FENCE?"Деревянный забор":e.getKey()==Items.OAK_TRAPDOOR?"Деревянный люк":e.getKey().getName().getString())+" ×"+(e.getValue()-stock.getOrDefault(e.getKey(),0)))
                     .collect(java.util.stream.Collectors.joining(", "));
         }
     }
@@ -238,7 +248,7 @@ final class FarmBuilder {
         var goods=new HashMap<Item,Integer>();
         for (int i=0;i<36;i++) {
             var s=c.player.getInventory().getStack(i);
-            if (!s.isEmpty()&&!s.hasNbt())goods.merge(s.getItem(),s.getCount(),Integer::sum);
+            if (!s.isEmpty()&&!s.hasNbt())goods.merge(family(s),s.getCount(),Integer::sum);
         }
         return goods;
     }
@@ -259,7 +269,7 @@ final class FarmBuilder {
             if(foundation==Work.SAND&&replaceableFluid(c.world.getBlockState(p.down())))needs.add(Items.DIRT);
             var above=c.world.getBlockState(p.up());
             if(role==FarmLayout.Cell.POST){
-                for(int h=1;h<=2;h++)if(!c.world.getBlockState(p.up(h)).isOf(Blocks.OAK_FENCE))needs.add(Items.OAK_FENCE);
+                for(int h=1;h<=2;h++)if(!fence(c.world.getBlockState(p.up(h))))needs.add(Items.OAK_FENCE);
             }
             if(roof(zone,role)&&!closedRoof(c.world.getBlockState(p.up(2))))needs.add(Items.OAK_TRAPDOOR);
             if(role==FarmLayout.Cell.LIGHT&&(!groundReady(zone,role,ground)||!above.isOf(Blocks.TORCH)))needs.add(Items.TORCH);
@@ -285,12 +295,26 @@ final class FarmBuilder {
             }
             refresh(c,p);
         }
+        for(int x=zone.minX()-1;x<=zone.maxX()+1;x++)for(int z=zone.minZ()-1;z<=zone.maxZ()+1;z++){
+            if(x>=zone.minX()&&x<=zone.maxX()&&z>=zone.minZ()&&z<=zone.maxZ())continue;
+            var ground=new BlockPos(x,zone.minY(),z);
+            for(int h=1;h<=2;h++){
+                String error=siteError(c,farm.config(),zone,ground.up(h));
+                if(!error.isEmpty()){farm.buildPause(c,error);return false;}
+            }
+            refresh(c,ground);
+        }
         scanned=true;
         return true;
     }
 
     private void refresh(MinecraftClient c,BlockPos ground){
-        var next=nextFor(zone,ground,c.world::getBlockState);
+        Job next=null;
+        if(zone.contains(ground))next=nextFor(zone,ground,c.world::getBlockState);
+        else for(int h=2;h>=1;h--){
+            var pos=ground.up(h);var state=c.world.getBlockState(pos);
+            if(!state.isAir()&&state.getFluidState().isEmpty()){next=new Job(Work.CLEAR,pos);break;}
+        }
         if(next==null)pending.remove(ground);
         else pending.put(ground,next);
     }
@@ -301,7 +325,7 @@ final class FarmBuilder {
         if((!scanned||pending.isEmpty())&&!scanSite(c))return;
         if(pending.isEmpty()){farm.buildDone(c,zone);return;}
         var jobs=new ArrayList<>(pending.values());
-        int completed=(int)zone.floorSize()-pending.size();
+        int completed=Math.max(0,(int)zone.floorSize()-pending.size());
         if(!checkedMaterials){
             String missing=materials(c,zone).shortage(stock(c));
             if(!missing.isEmpty())c.player.sendMessage(net.minecraft.text.Text.literal("[Ферма] Для завершения нужно добавить: "+missing),false);
@@ -327,7 +351,7 @@ final class FarmBuilder {
                     new Box(candidate.pos()).expand(0,.08,0).intersects(c.player.getBoundingBox())) {occupied=candidate;continue;}
             for (var a:options) {
                 var hit=candidate.work()==Work.ROOF
-                        ?WarehouseWalk.visibleLowerSide(c,c.player.getEyePos(),a.support(),a.face())
+                        ?WarehouseWalk.visibleLowerSide(c,c.player.getEyePos().add(0,-.35,0),a.support(),a.face())
                         :WarehouseWalk.visible(c,c.player.getEyePos(),a.support(),a.face());
                 if (hit!=null) {
                     job=candidate;farm.buildStatus(describe(job.work()),completed);perform(c,hit);return;
@@ -408,7 +432,7 @@ final class FarmBuilder {
         if(++sneakWait<2||!c.player.isSneaking()&&sneakWait<8)return;
         var options=approaches(c,job);
         var hit=options.isEmpty()?null:WarehouseWalk.visibleLowerSide(c,c.player.getEyePos(),options.get(0).support(),options.get(0).face());
-        if(hit==null||!c.player.isSneaking()||!c.player.getMainHandStack().isOf(Items.OAK_TRAPDOOR)
+        if(hit==null||!c.player.isSneaking()||family(c.player.getMainHandStack())!=Items.OAK_TRAPDOOR
                 ||!c.world.getBlockState(job.pos()).equals(before)||!siteError(c,farm.config(),zone,job.pos()).isEmpty()){
             releaseSneak(c);farm.buildPause(c,"Не удалось поставить люк в нижнюю половину блока");return;
         }

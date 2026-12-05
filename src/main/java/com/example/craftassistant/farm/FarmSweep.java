@@ -7,14 +7,19 @@ import java.util.*;
 /** Visit nearby 6x4x6 tiles first. Only the frontier and one tile's tasks are retained. */
 final class FarmSweep {
     private final FarmConfig.Zone zone;
+    private final int spanX,spanZ;
     private final Set<BlockPos> discovered = new HashSet<>();
     private final List<BlockPos> frontier = new ArrayList<>();
     private final List<BlockPos> cells = new ArrayList<>(144);
 
     FarmSweep(FarmConfig.Zone zone, BlockPos player) {
         this.zone = zone;
-        add(new BlockPos(tile(player.getX(),zone.minX(),zone.maxX(),6),
-                tile(player.getY(),zone.minY(),zone.maxY(),4), tile(player.getZ(),zone.minZ(),zone.maxZ(),6)));
+        boolean rows=zone.crop()==FarmRules.Crop.BERRY;
+        boolean alongX=zone.layout()==2;
+        spanX=rows?(alongX?64:1):6;
+        spanZ=rows?(alongX?1:64):6;
+        add(new BlockPos(tile(player.getX(),zone.minX(),zone.maxX(),spanX),
+                tile(player.getY(),zone.minY(),zone.maxY(),4), tile(player.getZ(),zone.minZ(),zone.maxZ(),spanZ)));
     }
 
     private static int tile(int p, int min, int max, int width) {
@@ -22,7 +27,7 @@ final class FarmSweep {
     }
 
     private BlockPos corner(BlockPos tile) {
-        return new BlockPos(zone.minX()+tile.getX()*6,zone.minY()+tile.getY()*4,zone.minZ()+tile.getZ()*6);
+        return new BlockPos(zone.minX()+tile.getX()*spanX,zone.minY()+tile.getY()*4,zone.minZ()+tile.getZ()*spanZ);
     }
 
     private void add(BlockPos tile) {
@@ -38,8 +43,8 @@ final class FarmSweep {
         BlockPos tile=frontier.remove(nearest), from=corner(tile);
         for (Direction side:Direction.values()) add(tile.offset(side));
         for (int y=from.getY();y<=Math.min(zone.maxY(),from.getY()+3);y++)
-            for (int z=from.getZ();z<=Math.min(zone.maxZ(),from.getZ()+5);z++)
-                for (int x=from.getX();x<=Math.min(zone.maxX(),from.getX()+5);x++) cells.add(new BlockPos(x,y,z));
+            for (int z=from.getZ();z<=Math.min(zone.maxZ(),from.getZ()+spanZ-1);z++)
+                for (int x=from.getX();x<=Math.min(zone.maxX(),from.getX()+spanX-1);x++) cells.add(new BlockPos(x,y,z));
         return true;
     }
 

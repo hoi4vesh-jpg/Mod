@@ -10,8 +10,9 @@ import net.minecraft.registry.Registries;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 public final class FarmScreen extends Screen{
- private enum Page{MAIN,CROPS,ZONES,SETTINGS,REPORT}
+ private enum Page{MAIN,CROPS,ZONES,FIELD,SIZE,SETTINGS,REPORT}
  private Page page=Page.MAIN;private static FarmRules.Crop crop=FarmRules.Crop.CARROT;
+ private FarmConfig.Zone field;private boolean choosingCrop;private int dx,dz;
  private int offset;private int x,w,y,step;private String message="";
  public FarmScreen(){super(Text.literal("Farm Assistant"));}
  private FarmAssistant farm(){return CraftAssistantClient.FARM;}
@@ -44,8 +45,13 @@ public final class FarmScreen extends Screen{
   }
   if(page==Page.CROPS){
    var crops=FarmRules.Crop.values();int count=Math.min(12,crops.length-offset);
-   for(int i=0;i<count;i++){var selected=crops[offset+i];btn(selected.label,i/2,i%2,1,()->{crop=selected;page(Page.MAIN);});}
-   btn("Назад",6,0,2,()->page(Page.MAIN));return;
+   for(int i=0;i<count;i++){var selected=crops[offset+i];btn(selected.label,i/2,i%2,1,()->{if(choosingCrop){
+      choosingCrop=false;
+      var changed=new FarmConfig.Zone(field.scope(),field.minX(),field.minY(),field.minZ(),field.maxX(),field.maxY(),field.maxZ(),selected);
+      if(config.resize(field,changed))field=changed;
+      page(Page.FIELD);
+     }else{crop=selected;page(Page.MAIN);}});}
+   btn("Назад",6,0,2,()->{boolean back=choosingCrop;choosingCrop=false;page(back?Page.FIELD:Page.MAIN);});return;
   }
   if(page==Page.SETTINGS){
    btn("Запас семян: "+config.reserve(),0,0,2,()->{if(editable()){config.cycleReserve();refresh();}});
@@ -56,10 +62,28 @@ public final class FarmScreen extends Screen{
    btn("Назад",6,0,2,()->page(Page.MAIN));return;
   }
   if(page==Page.REPORT){btn("Назад",6,0,2,()->page(Page.SETTINGS));return;}
+  if(page==Page.FIELD){
+   btn(field.crop().label+" • "+field.minX()+", "+field.minZ(),0,0,2,()->{choosingCrop=true;page(Page.CROPS);});
+   btn(config.enabled(field)?"Поле включено":"Поле выключено",1,0,2,()->{config.toggle(field);refresh();});
+   btn("Приоритет культуры: "+(config.priority(field.crop())+1)+" • поднять на первое",2,0,2,()->{config.promote(field.crop());refresh();});
+   btn("Размер и перестройка",3,0,2,()->{dx=dz=0;page(Page.SIZE);});
+   btn("Назад",6,0,2,()->page(Page.ZONES));return;
+  }
+  if(page==Page.SIZE){
+   int width=field.maxX()-field.minX()+1+dx,length=field.maxZ()-field.minZ()+1+dz;
+   btn("Ширина −",0,0,1,()->{if(width>1)dx--;refresh();});btn("Ширина +",0,1,1,()->{dx++;refresh();});
+   btn("Длина −",1,0,1,()->{if(length>1)dz--;refresh();});btn("Длина +",1,1,1,()->{dz++;refresh();});
+   btn("Перестроить "+width+"×"+length,2,0,2,()->{var target=new FarmConfig.Zone(scope,field.minX(),field.minY(),field.minZ(),field.maxX()+dx,field.minY(),field.maxZ()+dz,field.crop());
+    message=farm().rebuild(client,target,field);});
+   btn("Предложить расширение",3,0,2,()->{var target=new FarmConfig.Zone(scope,field.minX(),field.minY(),field.minZ(),field.maxX(),field.minY(),field.maxZ(),field.crop());
+    message=farm().proposeBuild(client,target,field);});
+   if(!field.built())btn("Изменить границы в мире",4,0,2,()->FarmEdit.resize(client,field));
+   btn("Назад",6,0,2,()->page(Page.FIELD));return;
+  }
   var zones=config.zones(scope);offset=Math.max(0,Math.min(offset,Math.max(0,zones.size()-1)));
   for(int i=0;i<Math.min(5,zones.size()-offset);i++){
    var z=zones.get(offset+i);int row=i;
-   btn(z.crop().label+(z.built()?" • "+(z.maxX()-z.minX()+1)+"×"+(z.maxZ()-z.minZ()+1):" • границы"),row,0,1,()->{if(editable()){crop=z.crop();if(z.built())message="Границы построенного шаблона фиксированы";else FarmEdit.resize(client,z);}});
+   btn(z.crop().label+(z.built()?" • "+(z.maxX()-z.minX()+1)+"×"+(z.maxZ()-z.minZ()+1):" • границы"),row,0,1,()->{if(editable()){field=z;page(Page.FIELD);}});
    btn("Удалить",row,1,1,()->{if(editable()){config.remove(z);refresh();}});
   }
   btn("‹",5,0,1,()->{offset=Math.max(0,offset-5);refresh();});btn("›",5,1,1,()->{offset=Math.min(Math.max(0,zones.size()-1),offset+5);refresh();});btn("Назад",6,0,2,()->page(Page.MAIN));
@@ -67,7 +91,7 @@ public final class FarmScreen extends Screen{
  @Override public void render(DrawContext ctx,int mouseX,int mouseY,float delta){
   renderBackground(ctx);ctx.fill(x-4,5,x+w+4,height-5,0xEE162A20);ctx.fill(x-4,5,x+w+4,7,0xFF78C76B);
   ctx.drawCenteredTextWithShadow(textRenderer,Text.literal("FARM ASSISTANT / ФЕРМЕРСТВО").styled(s->s.withBold(true)),width/2,11,0xFFA8E6A4);
-  String sub=switch(page){case MAIN->"Зоны • урожай • автоматизация";case CROPS->"Выбери культуру";case ZONES->"Нажми название — изменить границы";case SETTINGS->"Посадка и режим работы";case REPORT->"Состояние и причины пропусков";};
+  String sub=switch(page){case MAIN->"Зоны • урожай • автоматизация";case CROPS->"Выбери культуру";case FIELD->"Культура, очередь и состояние поля";case SIZE->"Размер поля в блоках";case ZONES->"Нажми название — изменить границы";case SETTINGS->"Посадка и режим работы";case REPORT->"Состояние и причины пропусков";};
   ctx.drawCenteredTextWithShadow(textRenderer,sub,width/2,23,0xFFB4DBCC);super.render(ctx,mouseX,mouseY,delta);
   if(page==Page.CROPS&&w>=300&&step>=19){int half=(w-6)/2;for(int i=0;i<FarmRules.Crop.values().length;i++){var cr=FarmRules.Crop.values()[i];ctx.drawItem(icon(cr),x+(i%2)*(half+6)+4,y+(i/2)*step);}}
   if(page==Page.MAIN&&w>=300&&step>=19)ctx.drawItem(icon(crop),x+4,y);

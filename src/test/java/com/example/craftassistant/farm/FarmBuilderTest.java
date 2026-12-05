@@ -43,12 +43,12 @@ class FarmBuilderTest {
         set(post,Blocks.DIRT);set(bed,Blocks.DIRT);set(bed.up(),Blocks.SWEET_BERRY_BUSH);
         java.util.function.Function<BlockPos,BlockState> state=q->blocks.getOrDefault(q,Blocks.AIR.getDefaultState());
         assertEquals(new FarmBuilder.Job(FarmBuilder.Work.FENCE,post.up()),FarmBuilder.nextFor(berry,post,state));
-        set(post.up(),Blocks.OAK_FENCE);
+        set(post.up(),Blocks.BIRCH_FENCE);
         assertEquals(new FarmBuilder.Job(FarmBuilder.Work.FENCE,post.up(2)),FarmBuilder.nextFor(berry,post,state));
         set(post.up(2),Blocks.OAK_FENCE);
         assertNull(FarmBuilder.nextFor(berry,post,state));
         assertEquals(new FarmBuilder.Job(FarmBuilder.Work.ROOF,bed.up(2)),FarmBuilder.nextFor(berry,bed,state));
-        set(bed.up(2),Blocks.OAK_TRAPDOOR);
+        set(bed.up(2),Blocks.SPRUCE_TRAPDOOR);
         assertNull(FarmBuilder.nextFor(berry,bed,state));
         blocks.put(bed.up(2),Blocks.OAK_TRAPDOOR.getDefaultState().with(TrapdoorBlock.OPEN,true));
         assertEquals(new FarmBuilder.Job(FarmBuilder.Work.CLEAR,bed.up(2)),FarmBuilder.nextFor(berry,bed,state));

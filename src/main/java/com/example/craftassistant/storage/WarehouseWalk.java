@@ -138,8 +138,10 @@ public final class WarehouseWalk {
   // A new planting or manual move can leave the player inside a bush. Only step onto a safe adjacent aisle.
   boolean berryExit=farmSafe&&Math.abs(dx)+Math.abs(dz)==1&&Math.abs(rise)<=.125
       &&berryAt(c,from.x()+.5,height(from),from.z()+.5);
+  boolean first=from.equals(searchOrigin)&&from.equals(origin(c));
+  double startX=first?c.player.getX():from.x()+.5,startZ=first?c.player.getZ():from.z()+.5;
   for(double f:new double[]{0,.25,.5,.75,1}){
-   double x=from.x()+.5+dx*f,z=from.z()+.5+dz*f;
+   double x=startX+(to.x()+.5-startX)*f,z=startZ+(to.z()+.5-startZ)*f;
    double y=Math.max(height(from),height(to));
    if(channel)y=Math.ceil(y);
    if(gap||rise>.6)y+=Math.sin(Math.PI*f)*.30;
@@ -239,7 +241,7 @@ public final class WarehouseWalk {
    if(steppingAside){var t=goals.get(0);int dx=p.x()-t.getX(),dz=p.z()-t.getZ();
     return dx*dx+dz*dz>=2&&dx*dx+dz*dz<=9&&Math.abs(height(p)-t.getY())<=2;}
    if(frontierSearch){var target=goals.get(0);return pickupSearch?PickupReach.overlaps(p.x()+.5,height(p),p.z()+.5,pickupPoint.x,pickupPoint.y,pickupPoint.z):dist(p,target)<2;}
-   var eye=new Vec3d(p.x()+.5,height(p)+1.62,p.z()+.5);
+   var eye=new Vec3d(p.x()+.5,height(p)+(lowerSide?1.27:1.62),p.z()+.5);
    return goals.stream().filter(t->eye.squaredDistanceTo(Vec3d.ofCenter(t))<=25).anyMatch(t->visible(c,eye,t,requiredFace,lowerSide)!=null);
   },p->goals.stream().mapToDouble(t->dist(p,t)).min().orElse(0),pickupSearch?(pickupPoint.squaredDistanceTo(c.player.getPos())<=49?96:320):steppingAside?72:10000);
  }
@@ -276,7 +278,7 @@ public final class WarehouseWalk {
   if(route.isEmpty())return blocked(c,"нет маршрута");
   if(c.currentScreen!=null||manualInput(c))return blocked(c,"вмешательство игрока или меню");
   if(--budget<0)return recover(c,"истёк лимит маршрута");
-  if(!frontierSearch&&c.player.isOnGround()&&goals.stream().anyMatch(t->visible(c,c.player.getEyePos(),t,requiredFace,lowerSide)!=null)){stop(c);return Result.ARRIVED;}
+  if(!frontierSearch&&c.player.isOnGround()&&goals.stream().anyMatch(t->visible(c,c.player.getEyePos().add(0,lowerSide?-.35:0,0),t,requiredFace,lowerSide)!=null)){stop(c);return Result.ARRIVED;}
   if(c.player.isOnGround()&&index+1<route.size()){
    int y=route.get(index-1).y();
    for(int k=index+1;k<Math.min(route.size(),index+3);k++){
@@ -321,7 +323,7 @@ public final class WarehouseWalk {
   jump=jump&&Math.abs(delta)<20&&!waterChannel(c,prev,next);
   c.options.jumpKey.setPressed(jump);ownsJump=jump;
   boolean sprint=false;
-  if(!farmSafe&&!ascend&&!slippery(c,next)&&!slippery(c,prev)&&next.y()==prev.y()&&index+2<route.size()&&distance>.45&&c.player.getHungerManager().getFoodLevel()>6){
+  if(!ascend&&!slippery(c,next)&&!slippery(c,prev)&&next.y()==prev.y()&&index+2<route.size()&&distance>.45&&c.player.getHungerManager().getFoodLevel()>6){
    var a=route.get(index+1);var b=route.get(index+2);
    sprint=a.y()==next.y()&&b.y()==next.y()&&a.x()-next.x()==next.x()-prev.x()&&a.z()-next.z()==next.z()-prev.z()&&b.x()-a.x()==a.x()-next.x()&&b.z()-a.z()==a.z()-next.z();
   }
