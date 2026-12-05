@@ -64,7 +64,7 @@ public final class CraftAssistantClient implements ClientModInitializer {
         storageBinding = KeyBindingHelper.registerKeyBinding(new KeyBinding("Storage Assistant",InputUtil.Type.KEYSYM,GLFW.GLFW_KEY_F7,"category.craft_assistant"));
         farmBinding=KeyBindingHelper.registerKeyBinding(new KeyBinding("Farm Assistant",InputUtil.Type.KEYSYM,GLFW.GLFW_KEY_F6,"category.craft_assistant"));
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            while(farmBinding.wasPressed())if(client.player!=null&&client.player.currentScreenHandler==client.player.playerScreenHandler){com.example.craftassistant.farm.FarmEdit.stop();com.example.craftassistant.storage.StorageEdit.stop();client.setScreen(new com.example.craftassistant.ui.FarmScreen());}
+            while(farmBinding.wasPressed())if(client.player!=null&&client.player.currentScreenHandler==client.player.playerScreenHandler){com.example.craftassistant.farm.FarmEdit.suspend();com.example.craftassistant.storage.StorageEdit.stop();client.setScreen(new com.example.craftassistant.ui.FarmScreen());}
             if(client.world==null)com.example.craftassistant.farm.FarmEdit.stop();
             while(storageBinding.wasPressed()) if(client.player!=null) {com.example.craftassistant.farm.FarmEdit.stop();com.example.craftassistant.storage.StorageEdit.endResize();client.setScreen(new com.example.craftassistant.ui.StorageScreen());}
             if(client.world==null)com.example.craftassistant.storage.StorageEdit.stop();
@@ -82,7 +82,7 @@ public final class CraftAssistantClient implements ClientModInitializer {
             while (stopBinding.wasPressed()) {
                 AUTOMATION.stop(client);
                 QUICK_AUTOMATION.stop(client);
-                SORTER.stop(client);FARM.stop(client);com.example.craftassistant.farm.FarmEdit.stop();
+                SORTER.stop(client);FARM.stop(client);com.example.craftassistant.farm.FarmEdit.suspend();
                 com.example.craftassistant.storage.StorageEdit.stop();
             }
             while (quickCraftBinding.wasPressed()) {
@@ -117,13 +117,13 @@ public final class CraftAssistantClient implements ClientModInitializer {
 
         ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
             ScreenKeyboardEvents.beforeKeyPress(screen).register((currentScreen, key, scancode, modifiers) -> {
-                if (key == GLFW.GLFW_KEY_F6 && client.player!=null && client.player.currentScreenHandler==client.player.playerScreenHandler) {com.example.craftassistant.farm.FarmEdit.stop();com.example.craftassistant.storage.StorageEdit.stop();client.setScreen(new com.example.craftassistant.ui.FarmScreen());}
+                if (key == GLFW.GLFW_KEY_F6 && client.player!=null && client.player.currentScreenHandler==client.player.playerScreenHandler) {com.example.craftassistant.farm.FarmEdit.suspend();com.example.craftassistant.storage.StorageEdit.stop();client.setScreen(new com.example.craftassistant.ui.FarmScreen());}
                 else if (key == GLFW.GLFW_KEY_F7 && !(currentScreen instanceof com.example.craftassistant.ui.StorageScreen) && client.player!=null && client.player.currentScreenHandler==client.player.playerScreenHandler) { client.setScreen(new com.example.craftassistant.ui.StorageScreen()); }
                 else if (key == GLFW.GLFW_KEY_F8) { openDiagnostics(client); }
                 else if (key == GLFW.GLFW_KEY_KP_1 || key == GLFW.GLFW_KEY_H) {
                     AUTOMATION.stop(client);
                     QUICK_AUTOMATION.stop(client);
-                    SORTER.stop(client);FARM.stop(client);com.example.craftassistant.farm.FarmEdit.stop();
+                    SORTER.stop(client);FARM.stop(client);com.example.craftassistant.farm.FarmEdit.suspend();
                 com.example.craftassistant.storage.StorageEdit.stop();
                 } else if (key == GLFW.GLFW_KEY_R && currentScreen instanceof CraftingScreen
                         && !(currentScreen instanceof com.example.craftassistant.ui.LocalRecipeBookPanel panel && panel.isSearching())) {

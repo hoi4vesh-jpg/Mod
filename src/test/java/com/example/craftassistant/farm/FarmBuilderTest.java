@@ -35,6 +35,25 @@ class FarmBuilderTest {
         assertNull(next(p));
     }
 
+    @Test void berryRowsBuildTwoFenceSupportsAndPreserveBushesUnderClosedRoofs() {
+        var selection=FarmConfig.Zone.of("s",new BlockPos(0,63,0),new BlockPos(3,63,8),FarmRules.Crop.BERRY);
+        var berry=FarmLayout.plan(selection).zone();
+        var post=new BlockPos(1,63,1);
+        var bed=post.south();
+        set(post,Blocks.DIRT);set(bed,Blocks.DIRT);set(bed.up(),Blocks.SWEET_BERRY_BUSH);
+        java.util.function.Function<BlockPos,BlockState> state=q->blocks.getOrDefault(q,Blocks.AIR.getDefaultState());
+        assertEquals(new FarmBuilder.Job(FarmBuilder.Work.FENCE,post.up()),FarmBuilder.nextFor(berry,post,state));
+        set(post.up(),Blocks.OAK_FENCE);
+        assertEquals(new FarmBuilder.Job(FarmBuilder.Work.FENCE,post.up(2)),FarmBuilder.nextFor(berry,post,state));
+        set(post.up(2),Blocks.OAK_FENCE);
+        assertNull(FarmBuilder.nextFor(berry,post,state));
+        assertEquals(new FarmBuilder.Job(FarmBuilder.Work.ROOF,bed.up(2)),FarmBuilder.nextFor(berry,bed,state));
+        set(bed.up(2),Blocks.OAK_TRAPDOOR);
+        assertNull(FarmBuilder.nextFor(berry,bed,state));
+        blocks.put(bed.up(2),Blocks.OAK_TRAPDOOR.getDefaultState().with(TrapdoorBlock.OPEN,true));
+        assertEquals(new FarmBuilder.Job(FarmBuilder.Work.CLEAR,bed.up(2)),FarmBuilder.nextFor(berry,bed,state));
+    }
+
     @Test void torchPadsSurviveRepeatedConstruction() {
         var p=new BlockPos(-6,63,-6);set(p,Blocks.GRASS_BLOCK);
         assertEquals(new FarmBuilder.Job(FarmBuilder.Work.LIGHT,p.up()),next(p));set(p.up(),Blocks.TORCH);

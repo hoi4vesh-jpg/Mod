@@ -15,7 +15,7 @@ public final class FarmRules {
   PUMPKIN("Тыква","pumpkin_seeds","pumpkin_stem",Kind.FRUIT,7,9,0xE78D2F),
   MELON("Арбуз","melon_seeds","melon_stem",Kind.FRUIT,7,9,0x79B84E),
   CACTUS("Кактус","cactus","cactus",Kind.COLUMN,3,0,0x398D61),
-  BERRY("Сладкие ягоды","sweet_berries","sweet_berry_bush",Kind.BERRY,3,9,0xE05B76),
+  BERRY("Сладкие ягоды","sweet_berries","sweet_berry_bush",Kind.BERRY,2,10,0xE05B76),
   COCOA("Какао","cocoa_beans","cocoa",Kind.COCOA,2,0,0xAB784B);
   public final String label,seed,plant;public final Kind kind;public final int mature,light,color;
   Crop(String label,String seed,String plant,Kind kind,int mature,int light,int color){this.label=label;this.seed=seed;this.plant=plant;this.kind=kind;this.mature=mature;this.light=light;this.color=color;}
@@ -33,6 +33,7 @@ public final class FarmRules {
  public static boolean hydratedOffset(int dx,int dy,int dz){return Math.abs(dx)<=4&&Math.abs(dz)<=4&&dy>=0&&dy<=1;}
  public static boolean caneWaterOffset(int dx,int dy,int dz){return dy==0&&Math.abs(dx)+Math.abs(dz)==1;}
  public static boolean ripe(Crop crop,int age){return age>=crop.mature;}
+ public static boolean harvestedBerries(int before,int after){return ripe(Crop.BERRY,before)&&after==1;}
  public static boolean enoughLight(Crop crop,int light){return light>=crop.light;}
  public static boolean tillable(String id){return id.equals("dirt")||id.equals("grass_block");}
  public static boolean soil(Crop crop,String id){return switch(crop){

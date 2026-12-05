@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-alpha.52 — 2026-12-05
+- Separate farm stop/resume from clearing the current selection and work progress.
+- Harvest crops with a hoe, pick berries at both fruiting stages, and keep berry routes and pickup out of bushes.
+- Plan layouts for the full selected area, compare crop capacity, and confirm any proposed extension. Add fenced supports and trapdoor covers to new berry rows. Existing zone formats retain their planting pattern.
+
 ## 0.1.0-alpha.51 — 2026-12-05
 - Scan farm tiles for dropped items even when no plants need work. Reduce crop hand changes and confirmation delays.
 - Build resource-sized groups of 9×9 modules for all supported crops, with one-block aisles and staged earthworks. Record pickup and build timings.

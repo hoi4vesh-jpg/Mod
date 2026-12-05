@@ -30,11 +30,17 @@ public final class FarmScreen extends Screen{
    btn("Культура: "+crop.label+"  ▾",0,0,2,()->page(Page.CROPS));
    btn("Выделить ферму",1,0,1,()->edit(FarmEdit.Mode.ZONE));btn("Мои зоны ("+config.zones(scope).size()+")",1,1,1,()->page(Page.ZONES));
    btn("Сундуки урожая",2,0,1,()->edit(FarmEdit.Mode.HARVEST));btn("Семена / мотыги",2,1,1,()->edit(FarmEdit.Mode.SUPPLY));
-   btn(farm().hasJob()?"Продолжить задачу":"Запустить все фермы",3,0,2,()->{if(farm().hasJob())farm().resume(client);else if(!FarmAssistant.busyOther())farm().start(client,null);else message="Сначала останови другую автоматизацию";});
+   boolean editing=FarmEdit.canResume(client);
+   btn(farm().hasJob()?"Продолжить задачу":editing?"Продолжить выделение":"Запустить все фермы",3,0,2,()->{
+    if(farm().hasJob())farm().resume(client);
+    else if(editing)FarmEdit.resume(client);
+    else if(!FarmAssistant.busyOther())farm().start(client,null);
+    else message="Сначала останови другую автоматизацию";
+   });
    btn("Только "+crop.label,4,0,1,()->{if(!farm().hasJob()&&!FarmAssistant.busyOther())farm().start(client,crop);else message="Сначала останови текущую задачу";});
    btn("Построить ферму",4,1,1,()->edit(FarmEdit.Mode.BUILD));
-   btn("Стоп",5,0,1,()->{farm().stop(client);FarmEdit.stop();refresh();});btn("Настройки",5,1,1,()->page(Page.SETTINGS));
-   btn("Зоны: "+(FarmEdit.visible()?"видны":"скрыты"),6,0,1,()->{FarmEdit.toggle();refresh();});btn("Назад",6,1,1,()->client.setScreen(new CraftAssistantScreen()));return;
+   btn("Стоп",5,0,1,()->{farm().stop(client);FarmEdit.suspend();message="";refresh();});btn("Сброс",5,1,1,()->{farm().reset(client);message="";refresh();});
+   btn("Настройки",6,0,1,()->page(Page.SETTINGS));btn("Назад",6,1,1,()->client.setScreen(new CraftAssistantScreen()));return;
   }
   if(page==Page.CROPS){
    var crops=FarmRules.Crop.values();int count=Math.min(12,crops.length-offset);
@@ -46,13 +52,14 @@ public final class FarmScreen extends Screen{
    btn("Вспашка: "+(config.till()?"да":"нет"),1,0,2,()->{if(editable()){config.toggleTill();refresh();}});
    btn("Режим: "+(config.continuous()?"непрерывный":"один обход"),2,0,2,()->{if(editable()){config.toggleContinuous();refresh();}});
    btn("Отчёт фермы",3,0,2,()->page(Page.REPORT));
+   btn("Зоны: "+(FarmEdit.visible()?"видны":"скрыты"),4,0,2,()->{FarmEdit.toggle();refresh();});
    btn("Назад",6,0,2,()->page(Page.MAIN));return;
   }
   if(page==Page.REPORT){btn("Назад",6,0,2,()->page(Page.SETTINGS));return;}
   var zones=config.zones(scope);offset=Math.max(0,Math.min(offset,Math.max(0,zones.size()-1)));
   for(int i=0;i<Math.min(5,zones.size()-offset);i++){
    var z=zones.get(offset+i);int row=i;
-   btn(z.crop().label+(z.built()?" • шаблон 9×9":" • границы"),row,0,1,()->{if(editable()){crop=z.crop();if(z.built())message="Границы построенного шаблона фиксированы";else FarmEdit.resize(client,z);}});
+   btn(z.crop().label+(z.built()?" • "+(z.maxX()-z.minX()+1)+"×"+(z.maxZ()-z.minZ()+1):" • границы"),row,0,1,()->{if(editable()){crop=z.crop();if(z.built())message="Границы построенного шаблона фиксированы";else FarmEdit.resize(client,z);}});
    btn("Удалить",row,1,1,()->{if(editable()){config.remove(z);refresh();}});
   }
   btn("‹",5,0,1,()->{offset=Math.max(0,offset-5);refresh();});btn("›",5,1,1,()->{offset=Math.min(Math.max(0,zones.size()-1),offset+5);refresh();});btn("Назад",6,0,2,()->page(Page.MAIN));

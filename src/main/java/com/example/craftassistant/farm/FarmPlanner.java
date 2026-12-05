@@ -17,7 +17,12 @@ public final class FarmPlanner{
  private static boolean water(MinecraftClient c,BlockPos p){return c.world.isChunkLoaded(p)&&c.world.getFluidState(p).isIn(FluidTags.WATER);}
  public static boolean hydrated(MinecraftClient c,BlockPos p){for(int x=-4;x<=4;x++)for(int z=-4;z<=4;z++)for(int y=0;y<=1;y++)if(water(c,p.add(x,y,z)))return true;return false;}
  private static boolean caneWater(MinecraftClient c,BlockPos p){for(var d:Direction.Type.HORIZONTAL)if(water(c,p.offset(d))||c.world.getBlockState(p.offset(d)).isOf(Blocks.FROSTED_ICE))return true;return false;}
- private static boolean light(MinecraftClient c,FarmRules.Crop crop,BlockPos p){return FarmRules.enoughLight(crop,c.world.getLightLevel(p));}
+ private static boolean light(MinecraftClient c,FarmRules.Crop crop,BlockPos p){
+  return FarmRules.enoughLight(crop,c.world.getLightLevel(crop==FarmRules.Crop.BERRY?p.up():p));
+ }
+ private static boolean fruitGround(FarmConfig.Zone z,BlockPos ground){
+  return z.adaptive()?FarmLayout.cell(z,ground)==FarmLayout.Cell.FRUIT:!FarmRules.fruitRow(ground.getX(),z.minX());
+ }
  private static boolean room(MinecraftClient c,BlockPos p){return c.world.isChunkLoaded(p)&&c.world.getBlockState(p).isAir()&&c.world.getFluidState(p).isEmpty();}
  public static Check inspect(MinecraftClient c,FarmConfig.Zone z,BlockPos ground,boolean till){
   if(!z.contains(ground)||!c.world.isChunkLoaded(ground)||!c.world.isChunkLoaded(ground.up()))return none("Чанк не загружен");
@@ -26,7 +31,7 @@ public final class FarmPlanner{
    if(crop==FarmRules.Crop.COCOA){
     if(ground.getY()!=z.maxY()||FarmLayout.cell(z,ground)!=FarmLayout.Cell.BED)return none("");
    }else if(FarmLayout.cell(z,ground)!=FarmLayout.Cell.BED
-      && !(crop.kind==FarmRules.Kind.FRUIT&&FarmLayout.cell(z,ground)==FarmLayout.Cell.AISLE
+      && !(crop.kind==FarmRules.Kind.FRUIT&&fruitGround(z,ground)
       && id(c.world.getBlockState(ground.up())).equals(crop.fruit())))return none("");
   }
   var base=c.world.getBlockState(ground);String soil=id(base);
@@ -36,7 +41,10 @@ public final class FarmPlanner{
     var p=ground.offset(face);var state=c.world.getBlockState(p);
     if(state.isOf(Blocks.COCOA)&&state.get(CocoaBlock.FACING)==face.getOpposite()&&FarmRules.ripe(crop,age(state)))return task(z,ground,p,face,Action.BREAK);
    }
-   for(var face:Direction.Type.HORIZONTAL)if(room(c,ground.offset(face)))return task(z,ground,ground,face,Action.PLANT);
+   if(z.adaptive()){
+    var face=FarmLayout.aisleDirection(z);
+    if(room(c,ground.offset(face)))return task(z,ground,ground,face,Action.PLANT);
+   }else for(var face:Direction.Type.HORIZONTAL)if(room(c,ground.offset(face)))return task(z,ground,ground,face,Action.PLANT);
    return none("");
   }
   BlockPos plant=ground.up();var state=c.world.getBlockState(plant);String name=id(state);
@@ -50,7 +58,7 @@ public final class FarmPlanner{
    }
    if(name.equals(crop.plant)||name.equals("attached_"+crop.plant))return none(fieldWarning(c,crop,ground,plant));
    // Reserve alternate rows for fruit; never convert their soil to farmland.
-   if(!FarmRules.fruitRow(ground.getX(),z.minX()))return none("");
+   if(fruitGround(z,ground))return none("");
   }else if(crop.kind==FarmRules.Kind.COLUMN){
    if(name.equals(crop.plant)){
     if(!FarmRules.soil(crop,soil))return none(""); // ignore upper segments as bases
@@ -70,7 +78,7 @@ public final class FarmPlanner{
    if(!light(c,crop,plant))return none("Недостаточно света");
    if(FarmRules.tillable(soil))return till?task(z,ground,ground,Direction.UP,Action.TILL):none("Вспашка выключена");
    if(crop.kind==FarmRules.Kind.FRUIT){
-    boolean free=false;for(var d:Direction.Type.HORIZONTAL){var p=plant.offset(d);if(z.contains(p.down())&&room(c,p)&&!FarmRules.fruitRow(p.getX(),z.minX())&&Set.of("dirt","grass_block","farmland","coarse_dirt","podzol","moss_block").contains(id(c.world.getBlockState(p.down()))))free=true;}
+    boolean free=false;for(var d:Direction.Type.HORIZONTAL){var p=plant.offset(d);if(z.contains(p.down())&&room(c,p)&&fruitGround(z,p.down())&&Set.of("dirt","grass_block","farmland","coarse_dirt","podzol","moss_block").contains(id(c.world.getBlockState(p.down()))))free=true;}
     if(!free)return none("Нет места для плода");
    }
   }else{

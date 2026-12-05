@@ -5,12 +5,50 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class FarmTemplatesTest {
-    @Test void modulesUseTenBlockPitchAndLeaveTheGapOutsideBothZones() {
-        var selection=FarmConfig.Zone.of("s",new BlockPos(-19,63,0),new BlockPos(-1,63,8),FarmRules.Crop.CANE);
-        var modules=FarmLayout.modules(selection);
-        assertEquals(2,modules.size());
-        var gap=new BlockPos(-10,63,3);
-        assertTrue(modules.stream().noneMatch(z->z.contains(gap)));
+    @Test void zonesFromPreviousReleasesKeepTheirExistingRows() {
+        var zone=new FarmConfig.Zone("s",-8,63,0,0,63,8,FarmRules.Crop.BERRY,true);
+        assertFalse(zone.adaptive());
+        assertEquals(FarmLayout.Cell.BED,FarmLayout.cell(zone,new BlockPos(-7,63,0)));
+        assertEquals(FarmLayout.Cell.AISLE,FarmLayout.cell(zone,new BlockPos(-8,63,0)));
+    }
+
+    @Test void adaptiveBerryRowsUseTheFullLengthAndHaveAProtectedAisle() {
+        var selection=FarmConfig.Zone.of("s",new BlockPos(-8,63,0),new BlockPos(0,63,16),FarmRules.Crop.BERRY);
+        var plan=FarmLayout.plan(selection);
+        assertEquals(60,plan.beds());
+        var zone=plan.zone();
+        assertTrue(zone.adaptive());
+        assertEquals(FarmLayout.Cell.POST,FarmLayout.cell(zone,new BlockPos(-7,63,1)));
+        assertEquals(FarmLayout.Cell.BED,FarmLayout.cell(zone,new BlockPos(-7,63,16)));
+        assertEquals(FarmLayout.Cell.AISLE,FarmLayout.cell(zone,new BlockPos(-8,63,16)));
+    }
+
+    @Test void adaptiveWaterSourcesCoverPartialPlotsAndCaneHasAdjacentWater() {
+        for(var crop:java.util.List.of(FarmRules.Crop.CARROT,FarmRules.Crop.CANE)) {
+            var selection=FarmConfig.Zone.of("s",new BlockPos(-11,63,8),new BlockPos(4,63,20),crop);
+            var zone=FarmLayout.plan(selection).zone();
+            var water=new java.util.ArrayList<BlockPos>();
+            var beds=new java.util.ArrayList<BlockPos>();
+            for(int i=0;i<zone.floorSize();i++) {
+                var cell=zone.cell(i);
+                if(FarmLayout.cell(zone,cell)==FarmLayout.Cell.WATER||FarmLayout.cell(zone,cell)==FarmLayout.Cell.CHANNEL)water.add(cell);
+                if(FarmLayout.cell(zone,cell)==FarmLayout.Cell.BED)beds.add(cell);
+            }
+            assertFalse(beds.isEmpty());
+            assertTrue(beds.stream().allMatch(p->water.stream().anyMatch(w->{
+                var d=w.subtract(p);
+                return crop==FarmRules.Crop.CANE?FarmRules.caneWaterOffset(d.getX(),d.getY(),d.getZ()):
+                    FarmRules.hydratedOffset(d.getX(),d.getY(),d.getZ());
+            })));
+        }
+    }
+
+    @Test void expansionRequiresADenserLayoutAndLeavesTheSelectionIntact() {
+        var selection=FarmConfig.Zone.of("s",new BlockPos(0,63,0),new BlockPos(2,63,11),FarmRules.Crop.BERRY);
+        var original=FarmLayout.plan(selection);
+        var wider=FarmConfig.Zone.of("s",new BlockPos(0,63,0),new BlockPos(3,63,11),FarmRules.Crop.BERRY);
+        assertTrue(FarmLayout.improves(original,FarmLayout.plan(wider)));
+        assertEquals(2,original.zone().maxX());
     }
 
     @Test void groundDropsAreInsideTheSweepEvenWhenNothingHasBeenHarvested() {

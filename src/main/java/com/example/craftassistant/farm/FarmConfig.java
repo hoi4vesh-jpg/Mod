@@ -6,11 +6,16 @@ import net.minecraft.util.math.BlockPos;
 import java.nio.file.*;
 import java.util.*;
 public final class FarmConfig {
- public record Zone(String scope,int minX,int minY,int minZ,int maxX,int maxY,int maxZ,FarmRules.Crop crop,boolean built){
+ public record Zone(String scope,int minX,int minY,int minZ,int maxX,int maxY,int maxZ,FarmRules.Crop crop,boolean built,int layout){
+  public Zone(String scope,int minX,int minY,int minZ,int maxX,int maxY,int maxZ,FarmRules.Crop crop,boolean built){
+   this(scope,minX,minY,minZ,maxX,maxY,maxZ,crop,built,0);
+  }
   public Zone(String scope,int minX,int minY,int minZ,int maxX,int maxY,int maxZ,FarmRules.Crop crop){
    this(scope,minX,minY,minZ,maxX,maxY,maxZ,crop,false);
   }
   public static Zone of(String scope,BlockPos a,BlockPos b,FarmRules.Crop crop){return new Zone(scope,Math.min(a.getX(),b.getX()),Math.min(a.getY(),b.getY()),Math.min(a.getZ(),b.getZ()),Math.max(a.getX(),b.getX()),Math.max(a.getY(),b.getY()),Math.max(a.getZ(),b.getZ()),crop);}
+  public boolean adaptive(){return built&&layout!=0;}
+  public long floorSize(){return (maxX-(long)minX+1)*(maxZ-(long)minZ+1);}
   public long size(){return (maxX-(long)minX+1)*(maxY-(long)minY+1)*(maxZ-(long)minZ+1);}
   public boolean contains(BlockPos p){return p.getX()>=minX&&p.getX()<=maxX&&p.getY()>=minY&&p.getY()<=maxY&&p.getZ()>=minZ&&p.getZ()<=maxZ;}
   public boolean overlaps(Zone z){return scope.equals(z.scope)&&minX<=z.maxX&&maxX>=z.minX&&minY<=z.maxY&&maxY>=z.minY&&minZ<=z.maxZ&&maxZ>=z.minZ;}
