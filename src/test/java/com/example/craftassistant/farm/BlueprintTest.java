@@ -37,6 +37,15 @@ class BlueprintTest {
   assertEquals(10,plan.railStops(rail.pos()).size());
   for(var stop:plan.railStops(rail.pos()))assertTrue(plan.at(stop).phase()<rail.phase());
  }
+ @Test void windowOnlyOpensAcrossTheStraightRailAndSegmentLimitsSurviveRestart(){
+  var east=net.minecraft.block.enums.RailShape.EAST_WEST;
+  assertTrue(BlueprintBuilder.transverse(east,false));
+  assertFalse(BlueprintBuilder.transverse(east,true));
+  assertFalse(BlueprintBuilder.transverse(net.minecraft.block.enums.RailShape.ASCENDING_EAST,false));
+  assertFalse(CartRecovery.canAdd(4,4,false));
+  assertFalse(CartRecovery.canAdd(1,4,true));
+  assertTrue(CartRecovery.canAdd(3,4,false));
+ }
  @Test void existingCartCanBeOffCenterWithoutBelongingToNeighboringRail(){
   var rail=new BlockPos(-2,6,12);
   assertTrue(BlueprintBuilder.cartOnRail(rail,new Vec3d(-1.9,6.45,12.1)));
@@ -65,6 +74,39 @@ class BlueprintTest {
   var farBed=plan.at(plan.position(7,2,1));
   assertTrue(BlueprintBuilder.hasEarlierNearbyWork(bed,java.util.List.of(plan.at(bed.pos().down()))));
   assertFalse(BlueprintBuilder.hasEarlierNearbyWork(farBed,java.util.List.of(plan.at(bed.pos().down()))));
+ }
+ @Test void repairKeepsTheWholeServiceColumnAndWaterPlugUntilTheCartSettles(){
+  for(boolean legacy:new boolean[]{false,true}){
+   var plan=Blueprint.create(Blueprint.Design.CANE,2,Blocks.STONE,BlockPos.ORIGIN,1,true,Blocks.SAND,!legacy);
+   var rail=plan.position(1,1,1);var water=plan.position(1,2,2);
+   var repair=plan.cartAccess(rail);
+   assertTrue(repair.contains(rail.up()));
+   assertTrue(repair.contains(plan.position(1,6,1)));
+   assertFalse(repair.contains(water));
+   assertEquals(java.util.Set.of(water),plan.irrigationBeside(rail));
+   assertFalse(repair.contains(plan.position(3,2,1)));
+  }
+ }
+ @Test void roleReplacementsSurviveRotationAndCoincidentMaterials(){
+  var values=java.util.Map.of(BuildPalette.Role.WALL,Blocks.BRICKS,BuildPalette.Role.OUTPUT,Blocks.CHEST);
+  var plan=Blueprint.create(Blueprint.Design.CANE,1,Blocks.GLASS,BlockPos.ORIGIN,2,true,Blocks.SAND,true,values);
+  assertEquals(Blocks.GLASS,plan.at(plan.position(0,0,0)).block());
+  assertEquals(Blocks.BRICKS,plan.at(plan.position(1,1,0)).block());
+  assertEquals(Blocks.CHEST,plan.at(plan.position(0,0,1)).block());
+  assertEquals(Blocks.PISTON,plan.at(plan.position(1,4,2)).block());
+  assertFalse(BuildPalette.Role.OUTPUT.accepts(Blocks.STONE));
+  assertTrue(BuildPalette.Role.GATE.accepts(Blocks.BIRCH_FENCE_GATE));
+  assertFalse(BuildPalette.Role.GATE.accepts(Blocks.BIRCH_FENCE));
+  var open=Blocks.BIRCH_FENCE_GATE.getDefaultState().with(net.minecraft.block.FenceGateBlock.OPEN,true);
+  assertTrue(new Blueprint.Cell(BlockPos.ORIGIN,Blocks.BIRCH_FENCE_GATE,null,1).matches(open));
+ }
+ @Test void bambooWithDirtGetsACollectorBelowEveryBed(){
+  var plan=Blueprint.create(Blueprint.Design.BAMBOO,1,Blocks.STONE,BlockPos.ORIGIN,0,false,Blocks.DIRT,true,
+      java.util.Map.of(BuildPalette.Role.BAMBOO_SOIL,Blocks.DIRT));
+  var bed=plan.at(plan.position(2,2,1));assertEquals(Blocks.DIRT,bed.block());
+  assertEquals(Blocks.RAIL,plan.at(bed.pos().down()).block());
+  assertEquals(Blocks.HOPPER,plan.at(bed.pos().down(2)).block());
+  assertTrue(plan.irrigationBeside(bed.pos().down()).isEmpty());
  }
  @Test void expansionPreservesEveryExistingModule(){
   var small=Blueprint.create(Blueprint.Design.BAMBOO,1,Blocks.STONE,BlockPos.ORIGIN);

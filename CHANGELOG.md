@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.71
+- Reserve repair access until the live collector settles. Service covered straight rails through the facade, or isolate irrigation and reopen the bed from above. Recheck prerequisites immediately before interacting.
+- Count carts across each track; inspect a stationary surplus collector before recovering it. Recheck player changes and resume independent work during repairs.
+- Select materials per schematic role. Keep palette choices with the saved project, including windows, crop beds, containers, slabs, gates and lighting.
+- Exercise the normal client builder in a local survival world with an occupied wet bed, a missing collector and a block removed during repair.
+
 ## 0.1.0-alpha.70
 - Record construction actions, water recovery, cart decisions and route failures in a separate rotating log.
 - Validate irrigation containment and stable cane beds, use dirt after repeated sand loss, and recover sources from incomplete basins.

@@ -1066,6 +1066,7 @@ public final class FarmAssistant {
   if(c.currentScreen instanceof GameMenuScreen){if(trial!=null)trial.suspend();c.setScreen(null);return;}
   if(c.currentScreen instanceof com.example.craftassistant.ui.FarmScreen
       ||hasBlueprintJob()&&c.currentScreen instanceof com.example.craftassistant.ui.BuildingScreen){if(trial!=null)trial.suspend();interrupt(c);return;}
+  if(blueprintBuilder!=null&&blueprintBuilder.expectsCartMenu(c)){blueprintBuilder.tick(c);return;}
   if(c.currentScreen!=null&&stage!=Stage.CHEST_OPEN&&stage!=Stage.CHEST_TRANSFER&&stage!=Stage.CHEST_WAIT){pause(c,"Открыто другое меню");return;}
   if(trial!=null){
    boolean chest=stage==Stage.CHEST_OPEN||stage==Stage.CHEST_TRANSFER||stage==Stage.CHEST_WAIT;

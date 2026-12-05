@@ -39,7 +39,7 @@ public final class FarmConfig {
  public void structuralBlock(net.minecraft.block.Block block){
   structuralBlock=net.minecraft.registry.Registries.BLOCK.getId(block).toString();save();
  }
- public record Anchor(String scope,Blueprint.Design design,int x,int y,int z,int modules,String material,int turns,boolean mirrored,String caneSoil,boolean longCane){
+ public record Anchor(String scope,Blueprint.Design design,int x,int y,int z,int modules,String material,int turns,boolean mirrored,String caneSoil,boolean longCane,Map<String,String> palette){
   public BlockPos pos(){return new BlockPos(x,y,z);}
  }
  private final List<Anchor> anchors=new ArrayList<>();
@@ -49,7 +49,7 @@ public final class FarmConfig {
  void remember(String scope,Blueprint plan){
   var p=plan.origin;
   anchors.removeIf(a->a.scope().equals(scope)&&a.design()==plan.design);
-  anchors.add(new Anchor(scope,plan.design,p.getX(),p.getY(),p.getZ(),plan.modules,net.minecraft.registry.Registries.BLOCK.getId(plan.material()).toString(),plan.turns,plan.mirrored,net.minecraft.registry.Registries.BLOCK.getId(plan.caneSoil()).toString(),plan.longCane));
+  anchors.add(new Anchor(scope,plan.design,p.getX(),p.getY(),p.getZ(),plan.modules,net.minecraft.registry.Registries.BLOCK.getId(plan.material()).toString(),plan.turns,plan.mirrored,net.minecraft.registry.Registries.BLOCK.getId(plan.caneSoil()).toString(),plan.longCane,BuildPalette.encode(plan.palette())));
   save();
  }
  private long fieldRevision;

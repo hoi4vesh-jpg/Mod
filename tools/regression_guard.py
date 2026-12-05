@@ -520,7 +520,7 @@ checks.update({
         and "craft-assistant-debug.flag" in automation
     ),
     "release publication depends on successful build and experimental smoke is independent": (
-        "needs: build" in workflow and "gh release create" in workflow and "continue-on-error: true" in workflow
+        "needs: [build, repair-test]" in workflow and "gh release create" in workflow and "continue-on-error: true" in workflow
         and "CRAFT_ASSISTANT_CLIENT_SMOKE_OK" in workflow and "craftassistant.ciSmoke" in client
     ),
 })

@@ -19,7 +19,7 @@ final class BlueprintBuilder {
  private record Face(BlockPos pos,Direction side){}
  private record WorkFace(BlockPos target,Face face){}
  private enum CartBlocker{
-  STOPS("Отсутствуют упоры"), SPENT("Сервер списал вагонетку, но она не закрепилась"),
+  TRAFFIC("Проверяю распределение вагонеток на пути"), STOPS("Отсутствуют упоры"), SPENT("Сервер списал вагонетку, но она не закрепилась"),
   REJECTED("Сервер не подтвердил установку вагонетки");
   final String label;
   CartBlocker(String label){this.label=label;}
@@ -30,6 +30,14 @@ final class BlueprintBuilder {
  private final Set<BlockPos> useDirt=new HashSet<>();
  private final Map<BlockPos,Integer> placementFailures=new HashMap<>();
  private final Map<WorkFace,Long> cooldowns=new HashMap<>();
+ // Reservations are derived from the world again after restart. Never close the only access to an unfinished collector.
+ private final Map<BlockPos,BlockPos> windows=new LinkedHashMap<>();
+ private final Set<BlockPos> shafts=new LinkedHashSet<>(),plugs=new LinkedHashSet<>();
+ private Blueprint.Cell repairPlug;
+ private final Set<BlockPos> observedClosed=new HashSet<>();
+ private final Set<BlockPos> reopened=new HashSet<>();
+ private final CartRecovery recovery=new CartRecovery();
+ private final Map<BlockPos,BlockPos> surplusGaps=new LinkedHashMap<>();
  private long statusLogAt;
  private final Set<BlockPos> waterWaitLogged=new HashSet<>();
  private String lastIssue="";
@@ -85,16 +93,17 @@ final class BlueprintBuilder {
  }
  private static boolean canReplaceFlow(Blueprint plan,BlockState state,Blueprint.Cell cell){
   return plan.design==Blueprint.Design.CANE&&state.isOf(Blocks.WATER)&&!state.getFluidState().isStill()
-      &&(cell==null||cell.block() instanceof FallingBlock||cell.block()==Blocks.DIRT||cell.block()==plan.material()||cell.block()==Blocks.GLASS);
+      &&(cell==null||cell.block() instanceof FallingBlock||cell.block()==Blocks.DIRT||cell.block()==plan.material()||cell.block()==plan.selected(BuildPalette.Role.WALL));
  }
  private boolean readyToPlace(BlockState state,Blueprint.Cell cell){
-  return replaceable(state,cell)||canReplaceFlow(plan,state,cell);
+  return replaceable(state,cell)||canReplaceFlow(plan,state,cell)
+      ||cell!=null&&cell.equals(repairPlug)&&state.isOf(Blocks.WATER);
  }
  private static boolean replaceable(BlockState state,Blueprint.Cell cell){
-  if(cell!=null&&cell.block()==Blocks.OAK_FENCE_GATE&&state.isOf(cell.block()))return true;
+  if(cell!=null&&cell.block() instanceof FenceGateBlock&&state.isOf(cell.block()))return true;
   return state.isAir()||state.isOf(Blocks.WATER)&&cell!=null&&cell.block()==Blocks.WATER;
  }
- boolean canEat(){return mining==null&&!water.active()&&drainSource==null&&aimed==null&&!waiting&&!sneaking;}
+ boolean canEat(){return !recovery.active()&&mining==null&&!water.active()&&drainSource==null&&aimed==null&&!waiting&&!sneaking;}
  void stopWalkingForMeal(MinecraftClient c){
   if(!moving)return;
   walk.stop(c);moving=false;approach=null;
@@ -107,7 +116,9 @@ final class BlueprintBuilder {
    statusLogAt=now+40;lastIssue=label;
   }
  }
+ boolean expectsCartMenu(MinecraftClient c){return recovery.expectsMenu(c);}
  void interrupt(MinecraftClient c){
+  recovery.cancel(c);
   if(sneaking)c.options.sneakKey.setPressed(false);
   routeTarget=null;
   if(placingCart&&waiting&&target!=null&&c.player!=null&&c.world!=null
@@ -121,8 +132,154 @@ final class BlueprintBuilder {
   return true;
  }
  private boolean enclosedRail(MinecraftClient c,BlockPos rail){
-  return plan.railStops(rail).stream()
-      .allMatch(p->c.world.getBlockState(p).isSideSolidFullSquare(c.world,p,Direction.UP));
+  var offset=plan.serviceWindow(rail).subtract(rail);
+  for(var stop:plan.railStops(rail)){
+   if(c.world.getBlockState(stop).isSideSolidFullSquare(c.world,stop,Direction.UP))continue;
+   var serviced=stop.subtract(offset);
+   if(!stop.equals(windows.get(serviced))||!sideAccess(c,serviced))return false;
+  }
+  return true;
+ }
+ /** A side hatch may open only across a straight track. Both travel ends stay closed. */
+ private boolean sideAccess(MinecraftClient c,BlockPos rail){
+  var state=c.world.getBlockState(rail);
+  var window=plan.serviceWindow(rail);
+  if(!state.isOf(Blocks.RAIL)){
+   if(!state.isAir())return false;
+   return plan.railSegment(rail).stream().anyMatch(neighbor->neighbor.getManhattanDistance(rail)==1
+       &&c.world.getBlockState(neighbor).isOf(Blocks.RAIL)
+       &&transverse(c.world.getBlockState(neighbor).get(RailBlock.SHAPE),window.getX()!=rail.getX()));
+  }
+  return transverse(state.get(RailBlock.SHAPE),window.getX()!=rail.getX());
+ }
+ static boolean transverse(net.minecraft.block.enums.RailShape shape,boolean hatchOnX){
+  return shape==(hatchOnX?net.minecraft.block.enums.RailShape.NORTH_SOUTH:net.minecraft.block.enums.RailShape.EAST_WEST);
+ }
+ private boolean heldOpen(BlockPos pos){
+  if(windows.containsValue(pos)||plugs.contains(pos))return true;
+  for(var rail:shafts)if(plan.cartAccess(rail).contains(pos))return true;
+  return false;
+ }
+ private boolean hasCartEntity(MinecraftClient c,BlockPos rail){
+  return !c.world.getEntitiesByClass(net.minecraft.entity.vehicle.HopperMinecartEntity.class,
+      new Box(rail).expand(.2,.6,.2),e->e.isAlive()&&cartOnRail(rail,e.getPos())).isEmpty();
+ }
+ private boolean blockedColumn(MinecraftClient c,BlockPos rail){
+  return plan.cartAccess(rail).stream().anyMatch(pos->!c.world.getBlockState(pos).isAir());
+ }
+ private boolean roomOnTrack(MinecraftClient c,BlockPos rail){
+  var segment=plan.railSegment(rail);var traffic=CartRecovery.traffic(c,segment);
+  int count=traffic.values().stream().mapToInt(List::size).sum();
+  boolean moving=traffic.values().stream().flatMap(List::stream).anyMatch(e->e.getVelocity().horizontalLengthSquared()>=.0064);
+  return CartRecovery.canAdd(count,segment.size(),moving)&&!traffic.containsKey(rail);
+ }
+ private void locateSurplus(MinecraftClient c,long now){
+  surplusGaps.clear();var seen=new HashSet<BlockPos>();
+  for(var cell:plan.cells()){
+   var rail=cell.pos();if(cell.block()!=Blocks.RAIL||!seen.add(rail))continue;
+   var segment=plan.railSegment(rail);seen.addAll(segment);if(segment.size()<2)continue;
+   var traffic=CartRecovery.traffic(c,segment);
+   if(traffic.values().stream().flatMap(List::stream).anyMatch(e->e.getVelocity().horizontalLengthSquared()>=.0064))continue;
+   var gap=segment.stream().filter(p->!traffic.containsKey(p)&&c.world.getBlockState(p).isOf(Blocks.RAIL)
+       &&now-missingCarts.getOrDefault(p,now)>=40).findFirst();
+   if(gap.isEmpty())continue;
+   for(var parked:traffic.entrySet())if(parked.getValue().size()>1&&sideAccess(c,parked.getKey())
+       &&parked.getValue().stream().anyMatch(e->!e.hasCustomName())){
+    surplusGaps.put(parked.getKey(),gap.get());windows.put(parked.getKey(),plan.serviceWindow(parked.getKey()));break;
+   }
+  }
+ }
+ private void updateRepairs(MinecraftClient c,long now){
+  locateSurplus(c,now);
+  windows.entrySet().removeIf(entry->!surplusGaps.containsKey(entry.getKey())&&settledCart(c,entry.getKey(),now)||!sideAccess(c,entry.getKey()));
+  shafts.removeIf(rail->settledCart(c,rail,now));
+  for(var cell:plan.cells()){
+   if(cell.block()!=Blocks.RAIL)continue;
+   var rail=cell.pos();
+   if(!c.world.isChunkLoaded(rail)||hasCartEntity(c,rail)){missingCarts.remove(rail);continue;}
+   if(now-missingCarts.computeIfAbsent(rail,key->now)<40||!c.world.getBlockState(rail.down()).isOf(Blocks.HOPPER))continue;
+   boolean closed=plan.cartAccess(rail).stream().anyMatch(pos->plan.at(pos)!=null&&plan.at(pos).matches(c.world.getBlockState(pos)));
+   if(!closed)continue;
+   if(windows.containsKey(rail)||shafts.contains(rail))continue;
+   if(sideAccess(c,rail)){
+    var window=plan.serviceWindow(rail);
+    if(plan.at(window)==null||protectedPosition(c,window))continue;
+    windows.put(rail,window);
+    farm.buildLog("REPAIR_SIDE rail="+rail+" open="+window+" keep=bed,water,end-stops");
+   }else{
+    shafts.add(rail);
+    farm.buildLog("REPAIR_TOP rail="+rail+" opening="+plan.cartAccess(rail));
+   }
+  }
+  for(var rail:shafts)for(var pos:plan.irrigationBeside(rail)){
+   if(!c.world.getBlockState(pos).getFluidState().isEmpty()||c.world.getBlockState(pos).isOf(plan.material()))plugs.add(pos);
+  }
+  // Recover a water plug left by an interrupted build. Release only after the bed and channel are watertight.
+  for(var cell:plan.cells())if(cell.block()==Blocks.WATER&&plan.design==Blueprint.Design.CANE&&c.world.getBlockState(cell.pos()).isOf(plan.material()))plugs.add(cell.pos());
+  plugs.removeIf(pos->shafts.stream().noneMatch(r->plan.irrigationBeside(r).contains(pos))
+      &&unsafeWaterBoundary(c,plan.at(pos))==null);
+ }
+ private boolean serviceAccess(MinecraftClient c,long now,int completed){
+  repairPlug=null;
+  for(var rail:shafts){
+   boolean contained=true;
+   for(var waterPos:plan.irrigationBeside(rail)){
+    if(!plugs.contains(waterPos)||c.world.getBlockState(waterPos).isOf(plan.material()))continue;
+    contained=false;
+    if(retry.getOrDefault(waterPos,0L)<=now)repairPlug=new Blueprint.Cell(waterPos,plan.material(),null,0);
+   }
+   if(!contained)continue;
+   if(blockedColumn(c,rail))observedClosed.add(rail);else if(observedClosed.remove(rail))reopened.add(rail);
+   var column=plan.cartAccess(rail);
+   for(int i=column.size()-1;i>=0;i--){
+    var pos=column.get(i);var state=c.world.getBlockState(pos);
+    if(state.isAir()||retry.getOrDefault(pos,0L)>now)continue;
+    if(clearable(c,pos,state)||serviceCrop(pos,state)){
+     if(clear(c,pos,completed))return true;
+    }
+   }
+  }
+  for(var entry:windows.entrySet()){
+   var pos=entry.getValue();var state=c.world.getBlockState(pos);
+   if(state.isAir()&&observedClosed.remove(pos))reopened.add(entry.getKey());
+   if(!state.isAir())observedClosed.add(pos);
+   if(!state.isAir()&&clearable(c,pos,state)&&retry.getOrDefault(pos,0L)<=now&&clear(c,pos,completed))return true;
+  }
+  for(var entry:surplusGaps.entrySet()){
+   var rail=entry.getKey();
+   if(recovery.cooling(rail,now)||!c.world.getBlockState(plan.serviceWindow(rail)).isAir())continue;
+   var parked=CartRecovery.traffic(c,Set.of(rail)).getOrDefault(rail,List.of());
+   if(parked.size()<2)continue;
+   for(var entity:parked)if(recovery.begin(c,rail,entry.getValue(),entity))return true;
+   // Approach the hatch at player interaction range, not normal block placement range.
+   var outside=plan.serviceWindow(rail).add(plan.serviceWindow(rail).subtract(rail));
+   var face=new Face(outside,null);
+   if(c.player.getBlockPos().getSquaredDistance(outside)>2&&blocked.getOrDefault(face,0L)<=now&&walk.beginToward(c,outside)){
+    approach=face;moving=true;return true;
+   }
+  }
+  return false;
+ }
+ private boolean serviceCrop(BlockPos pos,BlockState state){
+  return (state.isOf(Blocks.SUGAR_CANE)||state.isOf(Blocks.BAMBOO)||state.isOf(Blocks.BAMBOO_SAPLING))
+      &&shafts.stream().anyMatch(rail->plan.cartAccess(rail).contains(pos));
+ }
+ private boolean dependenciesReady(MinecraftClient c,Blueprint.Cell cell){
+  var pos=cell.pos();
+  if(protectedPosition(c,pos)||heldOpen(pos)&&!cell.equals(repairPlug))return false;
+  if(plan.tracks()&&cell.phase()>=70){
+   for(int dy=1;dy<=5;dy++){
+    var rail=plan.at(pos.down(dy));
+    if(rail!=null&&rail.block()==Blocks.RAIL&&!done(c,rail,c.world.getBlockState(rail.pos())))return false;
+   }
+  }
+  if(cartBed(cell)&&!done(c,plan.at(pos.down()),c.world.getBlockState(pos.down())))return false;
+  if(cell.block()==Blocks.RAIL){
+   if(!plan.at(pos.down()).matches(c.world.getBlockState(pos.down())))return false;
+   if(windows.containsKey(pos)&&!c.world.getBlockState(windows.get(pos)).isAir())return false;
+   if(shafts.contains(pos)&&blockedColumn(c,pos))return false;
+  }
+  return cell.block()!=Blocks.WATER||plan.design!=Blueprint.Design.CANE||unsafeWaterBoundary(c,cell)==null;
  }
  private boolean cart(MinecraftClient c,Blueprint.Cell cell){
   return cell.block()==Blocks.RAIL&&c.world.getBlockState(cell.pos()).isOf(Blocks.RAIL);
@@ -151,20 +308,23 @@ final class BlueprintBuilder {
   farm.log("BLUEPRINT_CART_DEFER "+rail.toShortString()+" reason="+reason);
  }
  private boolean cartRetryReady(MinecraftClient c,BlockPos rail,long now){
-  if(cartAttempts.getOrDefault(rail,0)>=2||now-cartDeferredAt.getOrDefault(rail,now)<240||!enclosedRail(c,rail))return false;
+  if(deferredCarts.get(rail)==CartBlocker.TRAFFIC)return roomOnTrack(c,rail);
+  if(now-cartDeferredAt.getOrDefault(rail,now)<240||!enclosedRail(c,rail))return false;
   var segment=plan.railSegment(rail);
   var search=new Box(rail);
   for(var p:segment)search=search.union(new Box(p));
   var carts=c.world.getEntitiesByClass(net.minecraft.entity.vehicle.HopperMinecartEntity.class,
       search.expand(.35,.5,.35),entity->entity.isAlive());
   if(carts.size()>=segment.size()||carts.stream().anyMatch(entity->entity.getVelocity().horizontalLengthSquared()>=.0064))return false;
-  confirmedCartUse.remove(rail);
+  // A rejected click consumed nothing. A charged retry requires a changed repair state.
+  if(confirmedCartUse.contains(rail)&&cartAttempts.getOrDefault(rail,0)>=2&&!reopened.remove(rail))return false;
+  if(!confirmedCartUse.remove(rail))cartAttempts.remove(rail);
   farm.buildLog("CART_RECOVERY "+rail.toShortString()+" segmentCarts="+carts.size()+"/"+segment.size());
   return true;
  }
  private boolean dependsOnCart(Blueprint.Cell cell){
   var position=cell.pos();
-  if(useDirt.contains(position))return false;
+
   return deferredCarts.keySet().stream().anyMatch(rail->position.getX()==rail.getX()&&position.getZ()==rail.getZ()&&position.getY()>=rail.getY());
  }
  private Item needed(MinecraftClient c,Blueprint.Cell cell){
@@ -189,7 +349,7 @@ final class BlueprintBuilder {
   for(var source:plan.cells()){
    if(source.block()!=Blocks.WATER||!FarmBuilder.waterSource(c.world.getBlockState(source.pos())))continue;
    var gap=unsafeWaterBoundary(c,source);
-   if(gap==null)continue;
+   if(gap==null||plugs.contains(source.pos()))continue;
    // Water next to a confirmed bed that is merely settling is not a leak.
    if(c.world.getBlockState(gap).isSideSolidFullSquare(c.world,gap,Direction.UP))continue;
    return requestDrain(c,source.pos(),gap,now);
@@ -243,14 +403,14 @@ final class BlueprintBuilder {
   farm.buildLog("DRAIN_NO_APPROACH source="+drainSource+" player="+c.player.getBlockPos());
   drainSource=null;drainRetry=now+120;
  }
- private boolean gate(MinecraftClient c,Blueprint.Cell cell){return cell.block()==Blocks.OAK_FENCE_GATE&&c.world.getBlockState(cell.pos()).isOf(cell.block());}
+ private boolean gate(MinecraftClient c,Blueprint.Cell cell){return cell.block() instanceof FenceGateBlock&&c.world.getBlockState(cell.pos()).isOf(cell.block());}
  private List<Face> faces(MinecraftClient c,Blueprint.Cell cell){
   if(gate(c,cell)||cart(c,cell))return List.of(new Face(cell.pos(),null));
   var result=new ArrayList<Face>();
   for(var side:List.of(Direction.DOWN,Direction.WEST,Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.UP)){
    if(cell.block()==Blocks.HOPPER&&side!=cell.facing())continue;
    if((cell.block()==Blocks.BAMBOO||cell.block()==Blocks.SUGAR_CANE||cell.block()==Blocks.REDSTONE_WIRE
-        ||cell.block()==Blocks.TORCH||cell.block()==Blocks.STONE_SLAB||cell.block()==Blocks.RAIL)&&side!=Direction.DOWN)continue;
+        ||cell.block() instanceof LanternBlock||cell.block() instanceof TorchBlock||cell.block() instanceof SlabBlock||cell.block()==Blocks.RAIL)&&side!=Direction.DOWN)continue;
    var pos=cell.pos().offset(side);var state=c.world.getBlockState(pos);
    if(state.isReplaceable()||state.getOutlineShape(c.world,pos).isEmpty())continue;
    if(cell.block()==Blocks.WATER&&state.getBlock() instanceof FluidFillable)continue;
@@ -291,7 +451,7 @@ final class BlueprintBuilder {
  }
  private boolean clear(MinecraftClient c,BlockPos pos,int done){
   var state=c.world.getBlockState(pos);
-  if(protectedPosition(c,pos)||!clearable(c,pos,state)){
+  if(protectedPosition(c,pos)||!(clearable(c,pos,state)||serviceCrop(pos,state))){
    farm.buildPause(c,"Нельзя расчистить "+pos.toShortString());return true;
   }
   var hit=WarehouseWalk.visible(c,c.player.getEyePos(),pos);
@@ -345,6 +505,7 @@ final class BlueprintBuilder {
  }
  void tick(MinecraftClient c){
   long now=c.world.getTime();
+  if(recovery.active()){recovery.tick(c,plan,farm);return;}
   if(mining!=null){
    var state=c.world.getBlockState(mining);
    var hit=WarehouseWalk.visible(c,c.player.getEyePos(),mining);
@@ -358,6 +519,9 @@ final class BlueprintBuilder {
   if(water.active()){water.tick(c);return;}
   if(drainSource!=null){drain(c,now);return;}
   if(moving){
+   if(routeTarget!=null&&plan.at(routeTarget)!=null&&done(c,plan.at(routeTarget),c.world.getBlockState(routeTarget))){
+    walk.stop(c);moving=false;approach=null;routeTarget=null;return;
+   }
    var result=walk.tick(c);
    if(result==WarehouseWalk.Result.WALKING)return;
    if(result==WarehouseWalk.Result.BLOCKED){
@@ -391,7 +555,7 @@ final class BlueprintBuilder {
    }
    boolean verified=done(c,target,state);
    if(verified&&cartBed(target)&&now<deadline-15)return;
-   if(verified||target.block()==Blocks.OAK_FENCE_GATE&&state.isOf(target.block())&&!target.matches(state)&&now>=deadline-34){
+   if(verified||target.block() instanceof FenceGateBlock&&state.isOf(target.block())&&!target.matches(state)&&now>=deadline-34){
     if(!access.isEmpty()&&target.equals(access.peek())&&target.matches(state)){
      temporary.put(target.pos(),state);access.remove();
     }
@@ -416,7 +580,7 @@ final class BlueprintBuilder {
    var check=WarehouseWalk.visible(c,c.player.getEyePos(),approach.pos(),approach.side());
    boolean toggle=gate(c,cell);
    if(sneaking&&!c.player.isSneaking()&&now<deadline+6){aimed=hit;return;}
-   if(check!=null&&(!sneaking||c.player.isSneaking())&&(cart(c,cell)||readyToPlace(c.world.getBlockState(cell.pos()),cell))&&(toggle||c.player.getMainHandStack().isOf(needed(c,cell)))){
+   if(check!=null&&dependenciesReady(c,cell)&&(!sneaking||c.player.isSneaking())&&(cart(c,cell)||readyToPlace(c.world.getBlockState(cell.pos()),cell))&&(toggle||c.player.getMainHandStack().isOf(needed(c,cell)))){
     if(cell.block()==Blocks.WATER){
      var ray=c.player.raycast(4.5,1,false);
      if(ray instanceof BlockHitResult b&&ray.getType()==HitResult.Type.BLOCK&&b.getBlockPos().offset(b.getSide()).equals(cell.pos()))
@@ -424,11 +588,14 @@ final class BlueprintBuilder {
     }else{
      placingCart=cart(c,cell);
      if(placingCart){
-      if(done(c,cell,c.world.getBlockState(cell.pos()))){target=null;placingCart=false;return;}
+      if(hasCartEntity(c,cell.pos())){target=null;placingCart=false;return;}
       if(!enclosedRail(c,cell.pos())||confirmedCartUse.contains(cell.pos())){
        deferCart(cell.pos(),confirmedCartUse.contains(cell.pos())?CartBlocker.SPENT:CartBlocker.STOPS,now);
        if(sneaking)c.options.sneakKey.setPressed(false);
        sneaking=false;placingCart=false;target=null;return;
+      }
+      if(!roomOnTrack(c,cell.pos())){
+       deferCart(cell.pos(),CartBlocker.TRAFFIC,now);placingCart=false;target=null;return;
       }
       hadCart=false;cartInventory=c.player.getInventory().count(Items.HOPPER_MINECART);
       cartAttempts.merge(cell.pos(),1,Integer::sum);
@@ -445,10 +612,11 @@ final class BlueprintBuilder {
    sneaking=false;return;
   }
   placingCart=false;
+  if(plan.tracks())updateRepairs(c,now);
   if(plan.design==Blueprint.Design.CANE&&drainUnsafeWater(c,now))return;
   deferredCarts.entrySet().removeIf(entry->settledCart(c,entry.getKey(),now)
       ||entry.getValue()==CartBlocker.STOPS&&enclosedRail(c,entry.getKey())
-      ||entry.getValue()==CartBlocker.SPENT&&cartRetryReady(c,entry.getKey(),now));
+      ||entry.getValue()!=CartBlocker.STOPS&&cartRetryReady(c,entry.getKey(),now));
   var remaining=new ArrayList<Blueprint.Cell>();
   var demand=new HashMap<Item,Integer>();
   for(var cell:plan.cells())if(!done(c,cell,c.world.getBlockState(cell.pos()))){
@@ -456,19 +624,22 @@ final class BlueprintBuilder {
     useDirt.add(cell.pos());
     farm.buildLog("SOIL_LOST "+cell.pos().toShortString()+" replacingWith=minecraft:dirt");
    }
-   if(cartBed(cell)&&deferredCarts.containsKey(cell.pos().down()))useDirt.add(cell.pos());
+
    remaining.add(cell);
    if(!gate(c,cell))demand.merge(needed(c,cell),1,Integer::sum);
-   if(cell.block()==Blocks.RAIL&&!cart(c,cell))demand.merge(Items.HOPPER_MINECART,1,Integer::sum);
+   if(cell.block()==Blocks.RAIL&&!cart(c,cell)&&!hasCartEntity(c,cell.pos()))demand.merge(Items.HOPPER_MINECART,1,Integer::sum);
   }
   int completed=plan.cells().size()-remaining.size();
+  if(serviceAccess(c,now,completed))return;
+  remaining.removeIf(cell->heldOpen(cell.pos()));
+  if(repairPlug!=null){remaining.add(repairPlug);demand.merge(repairPlug.item(),1,Integer::sum);}
   var obstacles=new ArrayList<BlockPos>();
-  for(var p:plan.clearance())if(!readyToPlace(c.world.getBlockState(p),null)&&!preserved(p,c.world.getBlockState(p)))obstacles.add(p);
+  for(var p:plan.clearance())if(!heldOpen(p)&&!readyToPlace(c.world.getBlockState(p),null)&&!preserved(p,c.world.getBlockState(p)))obstacles.add(p);
   for(var cell:remaining)if(!readyToPlace(c.world.getBlockState(cell.pos()),cell)&&cell.block()!=c.world.getBlockState(cell.pos()).getBlock()
       &&!isTransientPiston(c.world.getBlockState(cell.pos())))obstacles.add(cell.pos());
   obstacles.sort(Comparator.comparingDouble(p->p.getSquaredDistance(c.player.getBlockPos())));
   for(var p:obstacles)if(retry.getOrDefault(p,0L)<=now&&clear(c,p,completed))return;
-  if(remaining.isEmpty()&&obstacles.isEmpty()&&access.isEmpty()){
+  if(remaining.isEmpty()&&obstacles.isEmpty()&&access.isEmpty()&&plugs.isEmpty()&&windows.isEmpty()&&shafts.isEmpty()){
    var stairs=new ArrayList<>(temporary.keySet());Collections.reverse(stairs);
    for(var p:stairs){
     if(!temporary.get(p).equals(c.world.getBlockState(p))){temporary.remove(p);continue;}
@@ -493,7 +664,7 @@ final class BlueprintBuilder {
     return;
    }
   }
-  if(remaining.isEmpty())return;
+  if(remaining.isEmpty()){explain(c,"Ожидание восстановления доступа к коллектору",completed);return;}
   int done=completed;
   remaining.sort(Comparator.comparingInt(Blueprint.Cell::phase).thenComparingDouble(cell->cell.pos().getSquaredDistance(c.player.getBlockPos())));
   int phase=remaining.get(0).phase();
@@ -501,8 +672,8 @@ final class BlueprintBuilder {
   Blueprint.Cell missing=null,occupied=null;Face route=null;Blueprint.Cell routeCell=null;
   for(var cell:remaining){
    if(cell.phase()!=phase){
-    if(plan.design!=Blueprint.Design.CANE||!access.isEmpty())break;
-    if(cell.phase()>=70||hasEarlierNearbyWork(cell,remaining))continue;
+    if(!access.isEmpty())break;
+    if(hasEarlierNearbyWork(cell,remaining))continue;
    }
    var p=cell.pos();
    if(!c.world.isChunkLoaded(p)){farm.buildPause(c,"Подойди ближе к "+p.toShortString());return;}
@@ -520,32 +691,15 @@ final class BlueprintBuilder {
      continue;
     }
    }
-   if(cartBed(cell)&&!useDirt.contains(p)&&!done(c,plan.at(p.down()),c.world.getBlockState(p.down())))continue;
+   if(!dependenciesReady(c,cell))continue;
    if(cell.block()==Blocks.RAIL&&!cart(c,cell)&&!c.world.getBlockState(p.down()).isOf(Blocks.HOPPER))continue;
    if(cart(c,cell)){
     // A cart already on the rail may be settling after the server synced entities.
-    if(cartAt(c,p))continue;
-    if(confirmedCartUse.contains(p)){deferCart(p,CartBlocker.SPENT,now);return;}
-    if(!enclosedRail(c,p)){deferCart(p,CartBlocker.STOPS,now);return;}
-    // A previous run may have placed the bed before it detected the missing cart.
-    // Reopen only this blueprint's own bed, then install the cart before rebuilding it.
-    var cover=plan.at(p.up());
-    if(cover!=null&&cover.matches(c.world.getBlockState(p.up()))&&cover.block()==plan.caneSoil()){
-     // Reopen a covered rail only after its entity check has stayed empty.
-     long emptySince=missingCarts.computeIfAbsent(p,key->now);
-     if(now-emptySince<60)continue;
-     boolean wet=false;
-     for(var side:Direction.Type.HORIZONTAL){
-      var neighbor=p.up().offset(side);
-      if(!c.world.getBlockState(neighbor).isOf(Blocks.WATER))continue;
-      wet=true;
-      var source=plan.at(neighbor);
-      if(source!=null&&source.block()==Blocks.WATER&&requestDrain(c,neighbor,p.up(),now))return;
-     }
-     if(wet){deferCart(p,CartBlocker.REJECTED,now);continue;}
-     if(retry.getOrDefault(p.up(),0L)<=now&&clear(c,p.up(),done))return;
-     continue;
-    }
+    if(hasCartEntity(c,p))continue;
+    if(!roomOnTrack(c,p)){deferCart(p,CartBlocker.TRAFFIC,now);continue;}
+    if(confirmedCartUse.contains(p)){deferCart(p,CartBlocker.SPENT,now);continue;}
+    if(!enclosedRail(c,p)){deferCart(p,CartBlocker.STOPS,now);continue;}
+
    }
    boolean toggle=gate(c,cell);int index=slot(c,cell);
    if(!toggle&&index<0){if(missing==null)missing=cell;continue;}

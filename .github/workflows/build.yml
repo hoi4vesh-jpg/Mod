@@ -58,8 +58,40 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  repair-test:
+    name: Survival repair on a partially built cane farm
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v6
+      - run: sudo apt-get update && sudo apt-get install -y xvfb xauth libgl1-mesa-dri libglx-mesa0 libopenal1 libflite1
+      - name: Repair a covered collector using the normal client builder
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          ALSOFT_DRIVERS: 'null'
+        run: |
+          set -euo pipefail
+          mkdir -p run
+          printf 'onboardAccessibility:false\npauseOnLostFocus:false\nrenderDistance:4\nsimulationDistance:5\n' > run/options.txt
+          timeout --kill-after=20s 680s xvfb-run -a ./gradlew --no-daemon runClient -PcraftAssistantRepairTest 2>&1 | tee survival-repair.log
+          grep -F 'CRAFT_ASSISTANT_SURVIVAL_REPAIR_OK' survival-repair.log
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: survival-repair-logs
+          path: |
+            survival-repair.log
+            run/config/craft-assistant-construction.log
+            run/config/craft-assistant-farm.log
+            run/crash-reports/
+
   release:
-    needs: build
+    needs: [build, repair-test]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:

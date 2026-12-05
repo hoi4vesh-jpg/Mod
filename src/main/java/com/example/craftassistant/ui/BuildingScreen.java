@@ -23,6 +23,7 @@ public final class BuildingScreen extends Screen{
  private static final String CONTROLS="←↑↓→ сдвиг  •  PgUp/PgDn высота  •  Z/X поворот  •  M зеркало";
  private int turns;
  private boolean mirrored,longCane=true;
+ private final Map<BuildPalette.Role,Block> palette=new EnumMap<>(BuildPalette.Role.class);
  private Block soil=Blocks.SAND;
  public static void editTick(MinecraftClient c){
   if(worldEditor==null||c.currentScreen!=null||c.player==null)return;
@@ -61,9 +62,10 @@ public final class BuildingScreen extends Screen{
  public BuildingScreen(){super(Text.literal("Строительство"));}
  public static Blueprint overlay(MinecraftClient c){return visible&&scope.equals(StorageConfig.scope(c))?preview:null;}
  private void select(Blueprint.Design next){
-  design=next;layer=offset=turns=0;mirrored=false;longCane=true;soil=Blocks.SAND;modules=1;origin=null;material=Blocks.COBBLESTONE;
+  palette.clear();design=next;layer=offset=turns=0;mirrored=false;longCane=true;soil=Blocks.SAND;modules=1;origin=null;material=Blocks.COBBLESTONE;
   var anchor=CraftAssistantClient.FARM.config().anchor(StorageConfig.scope(client),design);
   if(anchor!=null){
+   palette.putAll(BuildPalette.decode(anchor.palette()));
    origin=anchor.pos();modules=anchor.modules();turns=anchor.turns();mirrored=anchor.mirrored();longCane=anchor.longCane();
    if(anchor.caneSoil()!=null){var soilId=Identifier.tryParse(anchor.caneSoil());if(soilId!=null)soil=Registries.BLOCK.get(soilId);}
    var id=Identifier.tryParse(anchor.material());if(id!=null)material=Registries.BLOCK.get(id);
@@ -82,7 +84,7 @@ public final class BuildingScreen extends Screen{
   }else message="Наведи прицел на блок основания и снова открой меню";
  }
  private void rebuildPreview(){
-  drawing=Blueprint.create(design,modules,material,origin==null?BlockPos.ORIGIN:origin,turns,mirrored,soil,longCane);
+  drawing=Blueprint.create(design,modules,material,origin==null?BlockPos.ORIGIN:origin,turns,mirrored,soil,longCane,palette);
   if(origin!=null){preview=drawing;scope=StorageConfig.scope(client);}
  }
  @Override protected void init(){
@@ -92,7 +94,7 @@ public final class BuildingScreen extends Screen{
    if(preview==null||!scope.equals(StorageConfig.scope(client))){select(design);return;}
   }
   if(origin==null&&preview!=null&&scope.equals(StorageConfig.scope(client))&&message.isEmpty()){
-   design=preview.design;origin=preview.origin;modules=preview.modules;material=preview.material();turns=preview.turns;mirrored=preview.mirrored;longCane=preview.longCane;soil=preview.caneSoil();
+   palette.clear();palette.putAll(preview.palette());design=preview.design;origin=preview.origin;modules=preview.modules;material=preview.material();turns=preview.turns;mirrored=preview.mirrored;longCane=preview.longCane;soil=preview.caneSoil();
   }
   rebuildPreview();
   int half=(w-4)/2,third=(w-8)/3;
@@ -102,13 +104,15 @@ public final class BuildingScreen extends Screen{
   });
   button(design.label+" ▾",left+half+4,0,half,()->{message="Выбран проект";select(switch(design){case BAMBOO->Blueprint.Design.CANE;case CANE->Blueprint.Design.BAMBOO;case HUT->Blueprint.Design.LODGE;case LODGE->Blueprint.Design.HUT;default->design;});});
   button((design.mobs()?"Спавнеры":design==Blueprint.Design.CANE&&longCane?"Длина ×4":"Модули")+"  "+modules+" / "+design.limit(),left,1,half,()->{modules=modules%design.limit()+1;refresh();});
-  button("Блоки • "+material.getName().getString(),left+half+4,1,half,()->client.setScreen(new BuildingBlocksScreen(this,design==Blueprint.Design.CANE,material,soil,(frame,ground)->{
-   material=frame;soil=ground;
+  button("Материалы проекта",left+half+4,1,half,()->client.setScreen(new BuildingBlocksScreen(this,drawing,choices->{
+   palette.clear();palette.putAll(choices);
+   material=choices.getOrDefault(BuildPalette.Role.FRAME,material);
+   soil=choices.getOrDefault(BuildPalette.Role.CANE_SOIL,soil);
   })));
   button("Начало под прицелом",left,2,half,this::anchorHere);
   button("Макет в мире "+(visible?"✓":"—"),left+half+4,2,half,()->{visible=!visible;refresh();});
   button(shopping?"Чертёж по слоям":"Ведомость материалов",left,3,half,()->{shopping=!shopping;offset=0;refresh();});
-  button(shopping?"Следующие материалы":"Слой  "+(layer+1)+"  ›",left+half+4,3,half,()->{if(shopping)offset+=4;else layer=(layer+1)%(design.mobs()?8:design==Blueprint.Design.CANE&&soil!=Blocks.MUD?7:design.plants()?6:5);refresh();});
+  button(shopping?"Следующие материалы":"Слой  "+(layer+1)+"  ›",left+half+4,3,half,()->{if(shopping)offset+=4;else layer=(layer+1)%(design.mobs()?8:drawing.tracks()?7:design.plants()?6:5);refresh();});
   int y=height-25;
   var farm=CraftAssistantClient.FARM;
   int fifth=(w-20)/6;

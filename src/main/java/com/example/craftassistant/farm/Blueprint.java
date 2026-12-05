@@ -22,11 +22,11 @@ public final class Blueprint {
   public boolean matches(BlockState s){
    if(block==Blocks.WATER)return s.isOf(block)&&s.getFluidState().isStill();
    if(block==Blocks.BAMBOO&&s.isOf(Blocks.BAMBOO_SAPLING))return true;
-   if(block instanceof FallingBlock&&s.isOf(Blocks.DIRT))return true;
+   if((block==Blocks.SAND||block==Blocks.RED_SAND)&&s.isOf(Blocks.DIRT))return true;
    if(!s.isOf(block))return false;
-   if(block==Blocks.OAK_FENCE_GATE)return s.get(FenceGateBlock.OPEN);
-   if(block==Blocks.CAMPFIRE)return s.get(CampfireBlock.LIT);
-   if(block==Blocks.STONE_SLAB)return s.get(SlabBlock.TYPE)==net.minecraft.block.enums.SlabType.BOTTOM;
+   if(block instanceof FenceGateBlock)return s.get(FenceGateBlock.OPEN);
+   if(block instanceof CampfireBlock)return s.get(CampfireBlock.LIT);
+   if(block instanceof SlabBlock)return s.get(SlabBlock.TYPE)==net.minecraft.block.enums.SlabType.BOTTOM;
    if(facing==null)return true;
    return block==Blocks.HOPPER?s.get(HopperBlock.FACING)==facing:s.get(FacingBlock.FACING)==facing;
   }
@@ -34,6 +34,12 @@ public final class Blueprint {
  public final Design design;
  public final BlockPos origin;
  public final int modules;
+ // Marker is used only while generating coordinates; it never becomes a cell.
+ private static final Block FRAME=Blocks.STRUCTURE_VOID;
+ private Map<BuildPalette.Role,Block> palette=Map.of();
+ public Map<BuildPalette.Role,Block> palette(){return palette;}
+ public Block selected(BuildPalette.Role role){return palette.getOrDefault(role,role.original);}
+ public boolean tracks(){return design.plants()&&(design==Design.CANE?caneSoil:selected(BuildPalette.Role.BAMBOO_SOIL))!=Blocks.MUD;}
  private final Block frame;
  public int turns;
  public boolean mirrored;
@@ -64,9 +70,17 @@ public final class Blueprint {
   return create(design,count,frame,origin,turns,mirrored,soil,true);
  }
  public static Blueprint create(Design design,int count,Block frame,BlockPos origin,int turns,boolean mirrored,Block soil,boolean longCane){
+  return create(design,count,frame,origin,turns,mirrored,soil,longCane,Map.of());
+ }
+ public static Blueprint create(Design design,int count,Block frame,BlockPos origin,int turns,boolean mirrored,Block soil,boolean longCane,Map<BuildPalette.Role,Block> choices){
   if(count<1||count>design.limit())throw new IllegalArgumentException("Число модулей вне диапазона");
-  var plan=new Blueprint(design,count,frame,origin);
-  plan.turns=Math.floorMod(turns,4);plan.mirrored=mirrored;plan.caneSoil=soil;
+  var materials=new EnumMap<BuildPalette.Role,Block>(BuildPalette.Role.class);
+  materials.put(BuildPalette.Role.FRAME,frame);
+  materials.put(BuildPalette.Role.CANE_SOIL,soil);
+  choices.forEach((role,b)->{if(role.accepts(b))materials.put(role,b);});
+  var plan=new Blueprint(design,count,materials.get(BuildPalette.Role.FRAME),origin);
+  plan.palette=Map.copyOf(materials);
+  plan.turns=Math.floorMod(turns,4);plan.mirrored=mirrored;plan.caneSoil=plan.selected(BuildPalette.Role.CANE_SOIL);
   plan.longCane=longCane;
   if(design==Design.CANE&&longCane)plan.caneRow(count*4);
   else if(design.plants())for(int n=0;n<count;n++)plan.row(n*6);
@@ -78,18 +92,45 @@ public final class Blueprint {
  private void put(int x,int y,int z,Block block){put(x,y,z,block,null,10+y*10);}
  private void put(int x,int y,int z,Block block,Direction facing,int phase){
   var p=position(x,y,z);
+  if(block==FRAME)block=frame;
+  else if(block==Blocks.GLASS)block=selected(BuildPalette.Role.WALL);
+  else if(block==Blocks.BARREL)block=selected(BuildPalette.Role.OUTPUT);
+  else if(block==Blocks.OAK_FENCE_GATE)block=selected(BuildPalette.Role.GATE);
+  else if(block==Blocks.STONE_SLAB)block=selected(BuildPalette.Role.SLAB);
+  else if(block==Blocks.TORCH)block=selected(BuildPalette.Role.LIGHT);
+  else if(block==Blocks.CAMPFIRE)block=selected(BuildPalette.Role.FIRE);
   cells.put(p,new Cell(p,block,direction(facing),phase));
  }
  private void volume(int sx,int sy,int sz,int ex,int ey,int ez){
   for(int x=sx;x<=ex;x++)for(int y=sy;y<=ey;y++)for(int z=sz;z<=ez;z++)clear.add(position(x,y,z));
  }
+ private Block redstoneBacking(){
+  return frame.getDefaultState().isSolidBlock(net.minecraft.world.EmptyBlockView.INSTANCE,BlockPos.ORIGIN)?FRAME:Blocks.COBBLESTONE;
+ }
+ List<BlockPos> cartAccess(BlockPos rail){
+  var column=new ArrayList<BlockPos>();
+  for(int y=1;y<=5;y++){
+   var pos=rail.up(y);
+   if(at(pos)!=null||clear.contains(pos))column.add(pos);
+  }
+  return column;
+ }
+ Set<BlockPos> irrigationBeside(BlockPos rail){
+  var result=new LinkedHashSet<BlockPos>();
+  for(var side:Direction.Type.HORIZONTAL){
+   var pos=rail.up().offset(side);var cell=at(pos);
+   if(cell!=null&&cell.block()==Blocks.WATER)result.add(pos);
+  }
+  return result;
+ }
+ BlockPos serviceWindow(BlockPos rail){return rail.offset(direction(Direction.NORTH));}
  private void row(int start){
-  boolean track=design==Design.CANE&&caneSoil!=Blocks.MUD;
+  boolean track=tracks();
   int lift=track?1:0;
   volume(start,0,0,start+5,5+lift,3);
   for(int i=0;i<6;i++){
    int x=start+i;
-   for(int z=0;z<4;z++)put(x,0,z,frame);
+   for(int z=0;z<4;z++)put(x,0,z,FRAME);
    if(i==0)put(x,0,1,Blocks.BARREL);
    else if(i<5)put(x,0,1,Blocks.HOPPER,Direction.WEST,11+i);
    boolean edge=i==0||i==5;
@@ -97,17 +138,17 @@ public final class Blueprint {
    if(track)put(x,1,0,Blocks.GLASS,null,15);
    if(edge){
     for(int y=1;y<=4+lift;y++)put(x,y,1,Blocks.GLASS,null,y==1+lift&&design==Design.CANE?20:70+y);
-    for(int y=1;y<=1+lift;y++)put(x,y,2,frame,null,20);
+    for(int y=1;y<=1+lift;y++)put(x,y,2,FRAME,null,20);
     if(track)put(x,1,1,Blocks.GLASS,null,15);
     continue;
    }
    if(track)put(x,1,1,Blocks.RAIL,null,17);
-   put(x,1+lift,1,design==Design.CANE?caneSoil:Blocks.MUD,null,20);
-   for(int y=1;y<=1+lift;y++)put(x,y,3,frame,null,20);
-   if(track)put(x,1,2,frame,null,15);
-   put(x,1+lift,2,design==Design.CANE?Blocks.WATER:frame,null,25);
-   put(x,2+lift,2,frame,null,30);put(x,2+lift,3,frame,null,30);
-   put(x,3+lift,2,Blocks.PISTON,Direction.NORTH,40);put(x,3+lift,3,frame,null,40);
+   put(x,1+lift,1,design==Design.CANE?caneSoil:selected(BuildPalette.Role.BAMBOO_SOIL),null,20);
+   for(int y=1;y<=1+lift;y++)put(x,y,3,FRAME,null,20);
+   if(track)put(x,1,2,FRAME,null,15);
+   put(x,1+lift,2,design==Design.CANE?Blocks.WATER:FRAME,null,25);
+   put(x,2+lift,2,FRAME,null,30);put(x,2+lift,3,FRAME,null,30);
+   put(x,3+lift,2,Blocks.PISTON,Direction.NORTH,40);put(x,3+lift,3,redstoneBacking(),null,40);
    put(x,4+lift,2,Blocks.OBSERVER,Direction.NORTH,50);put(x,4+lift,3,Blocks.REDSTONE_WIRE,null,51);
    put(x,2+lift,1,design==Design.CANE?Blocks.SUGAR_CANE:Blocks.BAMBOO,null,55);
    put(x,5+lift,1,Blocks.GLASS,null,80);
@@ -118,7 +159,7 @@ public final class Blueprint {
   int lift=track?1:0,end=track?plants*2:plants+1;
   volume(0,0,0,end,5+lift,3);
   for(int x=0;x<=end;x++){
-   for(int z=0;z<4;z++)put(x,0,z,frame);
+   for(int z=0;z<4;z++)put(x,0,z,FRAME);
    if(x==0)put(x,0,1,Blocks.BARREL);
    else if(x<end)put(x,0,1,Blocks.HOPPER,Direction.WEST,11);
    boolean edge=x==0||x==end,bed=!edge&&(!track||(x&1)!=0);
@@ -126,20 +167,20 @@ public final class Blueprint {
    if(track){
     // Full-height walls enclose each cart on all four sides before a rail or cart is placed.
     put(x,1,0,Blocks.GLASS,null,15);
-    put(x,1,2,frame,null,15);
-    put(x,1,1,bed?Blocks.RAIL:frame,null,bed?17:15);
+    put(x,1,2,FRAME,null,15);
+    put(x,1,1,bed?Blocks.RAIL:FRAME,null,bed?17:15);
    }
-   for(int y=1;y<=1+lift;y++)put(x,y,3,frame,null,20);
+   for(int y=1;y<=1+lift;y++)put(x,y,3,FRAME,null,20);
    if(edge){
     for(int y=1+lift;y<=5+lift;y++)put(x,y,1,Blocks.GLASS,null,y==1+lift?20:70+y);
-    put(x,1+lift,2,frame,null,20);
+    put(x,1+lift,2,FRAME,null,20);
     continue;
    }
    // Use a source at each bed so both survival air updates and server crop checks
    // see irrigation beside the soil, even before water spreads through the channel.
    if(bed)put(x,1+lift,2,Blocks.WATER,null,25);
    if(!bed){
-    put(x,1+lift,1,frame,null,20);
+    put(x,1+lift,1,FRAME,null,20);
     for(int y=2+lift;y<=5+lift;y++)put(x,y,1,Blocks.GLASS,null,74+y);
    }
    else{
@@ -150,8 +191,8 @@ public final class Blueprint {
     put(x,4+lift,2,Blocks.OBSERVER,Direction.NORTH,50);
     put(x,4+lift,3,Blocks.REDSTONE_WIRE,null,51);
    }
-   put(x,2+lift,2,frame,null,30);
-   put(x,2+lift,3,frame,null,30);put(x,3+lift,3,frame,null,40);
+   put(x,2+lift,2,FRAME,null,30);
+   put(x,2+lift,3,FRAME,null,30);put(x,3+lift,3,redstoneBacking(),null,40);
   }
  }
  boolean channel(BlockPos pos){
@@ -191,7 +232,7 @@ public final class Blueprint {
  /** Include both ends and the sides of each legacy straight rail segment. */
  Set<BlockPos> railStops(BlockPos rail){
   var stops=new LinkedHashSet<BlockPos>();
-  if(longCane){
+  if(longCane&&design==Design.CANE){
    for(var side:Direction.Type.HORIZONTAL)stops.add(rail.offset(side));
    return stops;
   }
@@ -210,11 +251,11 @@ public final class Blueprint {
  private void house(int width){
   volume(0,0,0,width-1,4,5);
   for(int x=0;x<width;x++)for(int z=0;z<6;z++){
-   put(x,0,z,frame);put(x,4,z,frame);
+   put(x,0,z,FRAME);put(x,4,z,FRAME);
    if(x!=0&&x!=width-1&&z!=0&&z!=5)continue;
    for(int y=1;y<=3;y++){
     if(x==width/2&&z==0&&y<3)continue;
-    put(x,y,z,y==2&&(x==2||z==2)?Blocks.GLASS:frame);
+    put(x,y,z,y==2&&(x==2||z==2)?Blocks.GLASS:FRAME);
    }
   }
   put(1,1,1,Blocks.TORCH);
@@ -224,34 +265,34 @@ public final class Blueprint {
   // Upper floor sends mobs south into the lowered east/west trench.
   for(int x=0;x<=10;x++)for(int z=0;z<=10;z++){
    boolean edge=x==0||x==10||z==0||z==10;
-   if(z<=8||edge)put(x,3,z,frame);
-   if(z==9&&x!=5)put(x,2,z,frame);
-   if(edge)for(int y=4;y<=6;y++)put(x,y,z,frame,null,60+y);
-   put(x,7,z,frame,null,100);
+   if(z<=8||edge)put(x,3,z,FRAME);
+   if(z==9&&x!=5)put(x,2,z,FRAME);
+   if(edge)for(int y=4;y<=6;y++)put(x,y,z,FRAME,null,60+y);
+   put(x,7,z,FRAME,null,100);
    if(z==1&&x>0&&x<10)put(x,4,z,Blocks.WATER,null,82);
    // Service stairs on the east wall give the builder access to the roof.
-   if(x==10&&z<=6)for(int y=0;y<=z;y++)put(11,y,z,frame);
+   if(x==10&&z<=6)for(int y=0;y<=z;y++)put(11,y,z,FRAME);
    if(edge)for(int y=0;y<3;y++){
     if(x==5&&z==10)continue;
-    put(x,y,z,frame);
+    put(x,y,z,FRAME);
    }
   }
   // Support under the raised floor and a support for floating spawners.
-  for(int y=0;y<3;y++)put(1,y,1,frame);
+  for(int y=0;y<3;y++)put(1,y,1,FRAME);
   for(int x=4;x<=6;x++)for(int y=0;y<3;y++){
-   if(x!=5)put(x,y,9,frame);
-   if(y<=1)put(x,y,8,frame);
+   if(x!=5)put(x,y,9,FRAME);
+   if(y<=1)put(x,y,8,FRAME);
   }
   put(5,0,10,Blocks.BARREL);put(5,0,9,Blocks.HOPPER,Direction.SOUTH,12);
   if(design==Design.LOOT)put(5,1,9,Blocks.CAMPFIRE);
-  put(5,2,10,frame);
+  put(5,2,10,FRAME);
   // Bottom slab at the outside window leaves half a block open for the sword.
   put(5,1,10,Blocks.STONE_SLAB);
   put(5,3,9,Blocks.OAK_FENCE_GATE,null,78);
   put(1,3,9,Blocks.WATER,null,81);put(9,3,9,Blocks.WATER,null,81);
   for(int i=0;i<modules;i++){
    int x=new int[]{5,3,7}[i];
-   put(x,4,4,frame);put(x,5,4,Blocks.SPAWNER,null,80);
+   put(x,4,4,FRAME);put(x,5,4,Blocks.SPAWNER,null,80);
   }
  }
 }

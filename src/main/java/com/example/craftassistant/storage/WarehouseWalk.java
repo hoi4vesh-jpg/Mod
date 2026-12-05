@@ -57,7 +57,10 @@ public final class WarehouseWalk {
             offsets=new Vec3d[]{nearEdge,nearEdge.add(side.getOffsetX()*.1,0,side.getOffsetZ()*.1),
                 nearEdge.add(-side.getOffsetX()*.1,0,-side.getOffsetZ()*.1),new Vec3d(0,-.41,0)};
         }else offsets=new Vec3d[]{Vec3d.ZERO,new Vec3d(.45,0,0),new Vec3d(-.45,0,0),new Vec3d(0,.45,0),
-            new Vec3d(0,-.45,0),new Vec3d(0,0,.45),new Vec3d(0,0,-.45)};
+            new Vec3d(0,-.45,0),new Vec3d(0,0,.45),new Vec3d(0,0,-.45),
+            // Hopper rims and covered rails expose only their corners from a side hatch.
+            new Vec3d(.4,.45,.4),new Vec3d(-.4,.45,.4),new Vec3d(.4,.45,-.4),new Vec3d(-.4,.45,-.4),
+            new Vec3d(.4,-.44,.4),new Vec3d(-.4,-.44,.4),new Vec3d(.4,-.44,-.4),new Vec3d(-.4,-.44,-.4)};
         for(var offset:offsets){
             Vec3d aim=center.add(offset);
             if(eye.squaredDistanceTo(aim)>20.25)continue;

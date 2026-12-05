@@ -6,7 +6,7 @@ plugins {
 }
 
 group = 'com.legend'
-version = '0.1.0-alpha.70'
+version = '0.1.0-alpha.71'
 base { archivesName = 'craft-assistant-mc1.20' }
 
 repositories {
@@ -68,6 +68,34 @@ loom {
             if (project.hasProperty('craftAssistantSmoke')) {
                 vmArg '-Dcraftassistant.ciSmoke=true'
             }
+        }
+    }
+}
+
+// An additional development-only mod prepares and observes a local survival world.
+// Its code and fixture are never packaged into the installable mod.
+if (project.hasProperty('craftAssistantRepairTest')) {
+    sourceSets {
+        repairTest {
+            compileClasspath += sourceSets.main.compileClasspath + sourceSets.main.output
+        }
+    }
+    def fixtureJar = tasks.register('repairScenarioJar', Jar) {
+        archiveBaseName = 'local-repair-scenario'
+        destinationDirectory = layout.buildDirectory.dir('repair-test')
+        from sourceSets.repairTest.output
+    }
+    loom.runs.client {
+        vmArg "-Dfabric.addMods=${fixtureJar.get().archiveFile.get().asFile.absolutePath}"
+        programArgs '--quickPlaySingleplayer', 'RepairFixture'
+    }
+    tasks.named('runClient') {
+        dependsOn fixtureJar
+        doFirst {
+            def save = file('run/saves/RepairFixture')
+            if (save.exists()) throw new GradleException('RepairFixture already exists. Use a fresh test directory.')
+            save.mkdirs()
+            new File(save, 'level.dat').bytes = file('src/repairTest/level.dat.b64').text.trim().decodeBase64()
         }
     }
 }
