@@ -108,6 +108,7 @@ public final class CraftAssistantClient implements ClientModInitializer {
                     QUICK_AUTOMATION.armQuickCraft(client, quickRecipe);
                 }
             }
+            com.example.craftassistant.farm.FarmEdit.tick(client);
             com.example.craftassistant.storage.StorageEdit.tick(client);
             if(FARM.hasJob()) FARM.tick(client);
             else { SORTER.tick(client);

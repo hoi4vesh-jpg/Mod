@@ -11,17 +11,33 @@ import net.minecraft.util.*;
 import net.minecraft.util.math.*;
 import java.util.*;
 public final class FarmEdit {
- public enum Mode{ZONE,HARVEST,SUPPLY}
+ public enum Mode{ZONE,HARVEST,SUPPLY,RESIZE}
  private static Mode mode;private static FarmRules.Crop crop=FarmRules.Crop.CARROT;
  private static String scope="";private static BlockPos first;private static boolean visible=true;
+ private static FarmConfig.Zone resizing;
+ private static final boolean[] pressed=new boolean[6];
  public static boolean active(){return mode!=null;}public static boolean visible(){return visible;}public static void toggle(){visible=!visible;}
- public static void stop(){mode=null;first=null;scope="";}
+ public static void stop(){mode=null;first=null;resizing=null;scope="";java.util.Arrays.fill(pressed,false);}
+ public static void resize(MinecraftClient c,FarmConfig.Zone z){if(c.player==null||FarmAssistant.busyOther()||CraftAssistantClient.FARM.hasJob()||!z.scope().equals(StorageConfig.scope(c)))return;stop();StorageEdit.stop();mode=Mode.RESIZE;crop=z.crop();scope=z.scope();resizing=z;c.setScreen(null);}
+ public static void tick(MinecraftClient c){
+  if(mode!=Mode.RESIZE||resizing==null||c.player==null||!editing(c)||c.currentScreen!=null)return;
+  int[] keys={262,263,265,264,266,267};var forward=c.player.getHorizontalFacing();var dirs=new Direction[]{forward.rotateYClockwise(),forward.rotateYCounterclockwise(),forward,forward.getOpposite(),Direction.UP,Direction.DOWN};
+  for(int i=0;i<keys.length;i++){boolean down=net.minecraft.client.util.InputUtil.isKeyPressed(c.getWindow().getHandle(),keys[i]);if(down&&!pressed[i])adjust(c,dirs[i],net.minecraft.client.gui.screen.Screen.hasShiftDown()?-1:1,net.minecraft.client.gui.screen.Screen.hasControlDown()?5:1);pressed[i]=down;}
+ }
+ private static void adjust(MinecraftClient c,Direction dir,int sign,int step){
+  var z=resizing;int[] a={z.minX(),z.minY(),z.minZ(),z.maxX(),z.maxY(),z.maxZ()};int axis=switch(dir.getAxis()){case X->0;case Y->1;case Z->2;};boolean positive=dir.getDirection()==Direction.AxisDirection.POSITIVE;
+  int i=axis+(positive?3:0),delta=step*sign*(positive?1:-1);a[i]=positive?Math.max(a[axis],a[i]+delta):Math.min(a[axis+3],a[i]+delta);
+  if(a[1]<c.world.getBottomY()||a[4]>=c.world.getTopY()){c.player.sendMessage(Text.literal("[Ферма] Граница за пределами мира"),true);return;}
+  var next=new FarmConfig.Zone(z.scope(),a[0],a[1],a[2],a[3],a[4],a[5],z.crop());
+  if(CraftAssistantClient.FARM.config().resize(z,next))resizing=next;else c.player.sendMessage(Text.literal("[Ферма] Пересечение или превышен лимит зоны"),true);
+ }
  public static void start(MinecraftClient c,Mode m,FarmRules.Crop selected){
   if(c.player==null||StorageConfig.scope(c).isEmpty()||FarmAssistant.busyOther()||CraftAssistantClient.FARM.hasJob())return;
-  StorageEdit.stop();mode=m;crop=selected;scope=StorageConfig.scope(c);first=null;c.setScreen(null);
+  stop();StorageEdit.stop();mode=m;crop=selected;scope=StorageConfig.scope(c);first=null;c.setScreen(null);
  }
  private static boolean editing(MinecraftClient c){return active()&&scope.equals(StorageConfig.scope(c))&&!CraftAssistantClient.FARM.hasJob()&&!FarmAssistant.busyOther();}
- private static BlockPos ground(MinecraftClient c,BlockPos p){
+ private static BlockPos ground(MinecraftClient c,BlockPos p){return ground(c,p,crop);}
+ private static BlockPos ground(MinecraftClient c,BlockPos p,FarmRules.Crop crop){
   if(crop.kind==FarmRules.Kind.COCOA)return p;
   var name=FarmPlanner.id(c.world.getBlockState(p));
   if(name.equals(crop.plant)||name.equals("attached_"+crop.plant)||name.equals(crop.fruit())||crop==FarmRules.Crop.BAMBOO&&name.equals("bamboo_sapling")){
@@ -31,7 +47,7 @@ public final class FarmEdit {
  public static void register(){
   UseBlockCallback.EVENT.register((player,world,hand,hit)->{
    var c=MinecraftClient.getInstance();if(!world.isClient||player!=c.player||!editing(c))return ActionResult.PASS;
-   if(hand!=Hand.MAIN_HAND)return ActionResult.FAIL;
+   if(hand!=Hand.MAIN_HAND||mode==Mode.RESIZE)return ActionResult.FAIL;
    var cfg=CraftAssistantClient.FARM.config();BlockPos pos=hit.getBlockPos();
    if(mode==Mode.ZONE){
     pos=ground(c,pos);
@@ -47,15 +63,19 @@ public final class FarmEdit {
   });
   AttackBlockCallback.EVENT.register((player,world,hand,pos,dir)->{
    var c=MinecraftClient.getInstance();if(!world.isClient||player!=c.player||!editing(c))return ActionResult.PASS;
-   if(hand!=Hand.MAIN_HAND)return ActionResult.FAIL;
+   if(hand!=Hand.MAIN_HAND||mode==Mode.RESIZE)return ActionResult.FAIL;
    var cfg=CraftAssistantClient.FARM.config();
-   if(mode==Mode.ZONE){if(first!=null)first=null;else {cfg.remove(scope,ground(c,pos));if(cfg.zones(scope).stream().noneMatch(z->z.contains(pos)))cfg.remove(scope,pos.down());}}
+   if(mode==Mode.ZONE){if(first!=null)first=null;else {var selected=cfg.zones(scope).stream().filter(z->z.contains(pos)||z.contains(ground(c,pos,z.crop()))).findFirst().orElse(null);if(selected!=null)cfg.remove(selected);}}
    else if(StorageAssistant.container(c,pos)){cfg.removeChest(scope,pos);var other=StorageAssistant.otherChestHalf(c,pos);if(other!=null)cfg.removeChest(scope,other);}
    player.sendMessage(Text.literal("[Ферма] Разметка снята"),true);return ActionResult.FAIL;
   });
   HudRenderCallback.EVENT.register((ctx,tick)->{
    var c=MinecraftClient.getInstance();if(c.player==null)return;var f=CraftAssistantClient.FARM;
-   if(editing(c)){
+   if(editing(c)&&mode==Mode.RESIZE&&resizing!=null){
+    var z=resizing;ctx.fill(5,5,280,42,0xCC172D23);ctx.drawTextWithShadow(c.textRenderer,"ГРАНИЦЫ "+z.crop().label+" • "+(z.maxX()-z.minX()+1)+" × "+(z.maxY()-z.minY()+1)+" × "+(z.maxZ()-z.minZ()+1),8,8,0xFFA8E6A4);
+    ctx.drawTextWithShadow(c.textRenderer,"Стрелки: в стороны | PgUp/PgDn: высота",8,20,0xFFFFFFFF);
+    ctx.drawTextWithShadow(c.textRenderer,"Shift: уменьшить | Ctrl: 5 блоков | F6: выход",8,32,0xFFFFFFFF);
+   }else if(editing(c)){
     ctx.fill(5,5,280,42,0xCC172D23);ctx.drawTextWithShadow(c.textRenderer,"ФЕРМА • "+(mode==Mode.ZONE?crop.label:mode==Mode.SUPPLY?"Семена / инструменты":"Сундуки урожая"),8,8,0xFFA8E6A4);
     ctx.drawTextWithShadow(c.textRenderer,mode==Mode.ZONE?(first==null?"ПКМ — первый угол грунта":"ПКМ — второй угол грунта"):"ПКМ — назначить сундук",8,20,0xFFFFFFFF);
     ctx.drawTextWithShadow(c.textRenderer,"ЛКМ — удалить | F6 — меню | Num1 — выход",8,32,0xFFFFFFFF);
@@ -75,6 +95,7 @@ public final class FarmEdit {
    if(visible||editing(c)){
     for(var z:f.config().zones(sc)){var box=new Box(z.minX(),z.minY(),z.minZ(),z.maxX()+1,z.maxY()+2,z.maxZ()+1);if(box.expand(96).contains(c.player.getPos()))draw(matrices,vertices,box,z.crop().color);}
     for(boolean supply:new boolean[]{false,true})for(var chest:f.config().chests(sc,supply))if(c.player.squaredDistanceTo(Vec3d.ofCenter(chest.pos()))<4096)draw(matrices,vertices,new Box(chest.pos()).expand(.03),supply?0xE2B85A:0x74C46A);
+    if(editing(c)&&resizing!=null){var z=resizing;draw(matrices,vertices,new Box(z.minX(),z.minY(),z.minZ(),z.maxX()+1,z.maxY()+2,z.maxZ()+1).expand(.035),0x88EE78);}
     if(editing(c)&&first!=null){draw(matrices,vertices,new Box(first).expand(.04),crop.color);if(c.crosshairTarget instanceof net.minecraft.util.hit.BlockHitResult hit){var z=FarmConfig.Zone.of(sc,first,ground(c,hit.getBlockPos()),crop);draw(matrices,vertices,new Box(z.minX(),z.minY(),z.minZ(),z.maxX()+1,z.maxY()+2,z.maxZ()+1),crop.color);}}
    }
    for(int i=1;i<route.size();i++){var a=route.get(i-1);var b=route.get(i);int steps=Math.max(1,(int)Math.ceil(a.distanceTo(b)*5));for(int k=0;k<=steps;k++){var v=a.lerp(b,k/(double)steps);draw(matrices,vertices,new Box(v.x-.045,v.y-.025,v.z-.045,v.x+.045,v.y+.025,v.z+.045),0x88EE78);}}

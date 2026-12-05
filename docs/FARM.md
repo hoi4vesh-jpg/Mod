@@ -3,3 +3,6 @@ Minecraft Java 1.20 Fabric client-only. F6 or G → ФЕРМА. Select crop and 
 
 ## alpha.48
 Farm chests are reserved against warehouse sorting. F6 → Настройки → Отчёт фермы shows counts and reasons for skipped cells. Harvest capacity uses actual shared slots and expected secondary drops, conservative estimates for plain crops. The module attempts bounded navigation toward unloaded sections; inaccessible terrain is skipped and reported. All registered crop seeds are reserved, including those for zones not selected in the current job. Tagged drops remain untouched. Existing dry or dark crops are reported; dry planted crops may still grow. Single-pass completion with warnings pauses rather than falsely reporting full success.
+
+## alpha.49
+F6 → Мои зоны → click the zone name to resize in the world: arrow keys expand relative to view, PageUp/PageDown vertical, Shift shrinks and Ctrl changes five blocks. No overlap, invalid height or >262144 cells. F6 exits and saves each change. Farm chest interactions select a safe main hand and reject the learned pickaxe interface; an unexpected menu with an empty cursor is closed and the chest is cooled down. Crafting resource searches also skip farm chests. Manual movement pauses the farmer. Use the same emergency stop and logs as before.

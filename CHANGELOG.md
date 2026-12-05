@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.49 — 2026-12-05
+- Add interactive six-face farm-zone resizing from the zone list. Protect against overlapping areas, invalid height and volume; remove only the explicitly selected zone.
+- Before farm chest interaction select an empty or ordinary hand, reject the learned pickaxe GUI, recover from unexpected empty-cursor menus, and try other chests. Crafting resource scans skip farm-reserved chests too.
+- Pause for manual movement instead of skipping a crop; improve local harvest pickup retry. Add zone geometry tests.
+- Live multiplayer validation required.
+
 ## 0.1.0-alpha.48 — 2026-12-05
 - Harvest capacity estimates use actual stack identity and shared free slots, including secondary drops. Improve seed and hoe supply recovery, alternate chest approaches, pickup positioning and partial exploration of unloaded farm sections.
 - Keep dedicated farm chests out of warehouse operations. Preserve all crop/seed reserves across farm modes; only selected crop products are deposited.

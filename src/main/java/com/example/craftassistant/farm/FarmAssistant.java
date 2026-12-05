@@ -97,6 +97,12 @@ public final class FarmAssistant {
  private BlockHitResult chestHit(MinecraftClient c,BlockPos p){var hit=WarehouseWalk.visible(c,c.player.getEyePos(),p);if(hit!=null)return hit;var other=StorageAssistant.otherChestHalf(c,p);return other==null?null:WarehouseWalk.visible(c,c.player.getEyePos(),other);}
  private boolean visitChest(MinecraftClient c,boolean from,String seedId,boolean tool){
   supply=from;wantedSeed=seedId;needHoe=tool;
+  var hand=c.player.getMainHandStack();
+  if(!hand.isEmpty()&&!plain(hand)){
+   int safe=find(c,ItemStack::isEmpty);if(safe<0)safe=find(c,this::plain);
+   if(safe<0){warn("Нет безопасного предмета в руке для сундука");return false;}
+   if(!select(c,safe)){stage=task!=null?Stage.ACT:Stage.SCAN;return true;}
+  }
   var candidates=config.chests(scope,from).stream().map(FarmConfig.Chest::pos).filter(p->badChests.getOrDefault(p,0L)<=System.currentTimeMillis()&&chestValid(c,p)).sorted(Comparator.comparingDouble(p->c.player.squaredDistanceTo(Vec3d.ofCenter(p)))).toList();
   for(var p:candidates)if(chestHit(c,p)!=null){openChest(c,p);return true;}
   var approaches=new LinkedHashSet<BlockPos>(candidates);for(var p:candidates){var other=StorageAssistant.otherChestHalf(c,p);if(other!=null)approaches.add(other);}
@@ -114,7 +120,8 @@ public final class FarmAssistant {
   delay=4;stage=task!=null?Stage.ACT:Stage.SCAN;
  }
  private boolean validHandler(MinecraftClient c){
-  if(owned==null||c.player.currentScreenHandler!=owned||!(c.currentScreen instanceof GenericContainerScreen)||!(owned instanceof GenericContainerScreenHandler h)||!owned.getCursorStack().isEmpty()||!chestValid(c,chestPos))return false;
+  if(owned==null||c.player.currentScreenHandler!=owned||!(c.currentScreen instanceof GenericContainerScreen screen)||!(owned instanceof GenericContainerScreenHandler h)||!owned.getCursorStack().isEmpty()||!chestValid(c,chestPos))return false;
+  if(CraftAssistantClient.STORE.matchesPickaxeStorage(screen.getTitle().getString(),h.getRows()))return false;
   return h.getRows()==(StorageAssistant.otherChestHalf(c,chestPos)==null?3:6);
  }
  private void transfer(MinecraftClient c){
@@ -210,8 +217,10 @@ public final class FarmAssistant {
   var crop=task.zone().crop();
   var drops=c.world.getEntitiesByClass(ItemEntity.class,new Box(dropPos).expand(2.5,4,2.5),e->e.isAlive()&&plain(e.getStack())&&crop.products().contains(id(e.getStack())));
   var nearest=drops.stream().min(Comparator.comparingDouble(e->e.squaredDistanceTo(c.player))).orElse(null);
-  if(nearest!=null&&nearest.squaredDistanceTo(c.player)>1.0&&timeout-->0&&walk.beginPickup(c,nearest.getBlockPos())){travel=Travel.DROP;stage=Stage.WALK;status="Подбираю урожай";return;}
-  if(nearest!=null&&timeout-->0){delay=5;return;}
+  if(nearest!=null&&timeout>0){timeout--;var p=nearest.getBlockPos();
+   if(nearest.squaredDistanceTo(c.player)>1.0&&(p.getX()!=c.player.getBlockX()||p.getZ()!=c.player.getBlockZ())&&walk.beginPickup(c,p)){travel=Travel.DROP;stage=Stage.WALK;status="Подбираю урожай";return;}
+   delay=5;return;
+  }
   task=FarmPlanner.inspect(c,task.zone(),task.cell(),config.till()).task();
   if(task!=null&&task.action()!=FarmPlanner.Action.PLANT){task=null;}
   stage=task!=null?Stage.ACT:Stage.SCAN;delay=2;
@@ -231,6 +240,7 @@ public final class FarmAssistant {
    case WALK -> {
     var result=walk.tick(c);if(result==WarehouseWalk.Result.WALKING){if(walk.planning())status="Строю маршрут • "+walk.expanded()+" узлов";return;}
     if(result==WarehouseWalk.Result.BLOCKED){log("ROUTE_BLOCKED "+travel+" "+walk.failure());
+     if(walk.failure().contains("вмешательство")){pause(c,"Ручное управление — ферма на паузе");return;}
      if(travel==Travel.TASK){skip(c,"Нет маршрута к грядке");return;}
      if(travel==Travel.CHEST){pause(c,"Нет маршрута к сундуку: "+walk.failure());return;}
      if(travel==Travel.DROP){stage=Stage.PICKUP;timeout=0;return;}
@@ -255,7 +265,11 @@ public final class FarmAssistant {
    case CHEST_OPEN -> {
     var h=c.player.currentScreenHandler;
     if(h!=c.player.playerScreenHandler){
-     owned=h;if(!validHandler(c)){owned=null;pause(c,"Открыто не ожидаемое хранилище");return;}
+     owned=h;if(!validHandler(c)){
+      log("CHEST_WRONG_MENU pos="+chestPos+" handler="+h.getClass().getName());
+      if(!h.getCursorStack().isEmpty()){owned=null;pause(c,"В неожиданном меню предмет на курсоре");return;}
+      c.player.closeHandledScreen();owned=null;closeChest(c,true);warn("Открыто другое меню");return;
+     }
      if(InventorySync.after(h,openSerial)){stage=Stage.CHEST_TRANSFER;return;}
     }
     if(--timeout<=0){closeChest(c,true);warn("Сундук не ответил");}

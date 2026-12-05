@@ -1682,6 +1682,10 @@ public final class CraftAutomation {
                     if (!(block instanceof ChestBlock || block instanceof BarrelBlock || block instanceof ShulkerBoxBlock)) {
                         continue;
                     }
+                    String farmScope=com.example.craftassistant.storage.StorageConfig.scope(client);
+                    var farmConfig=com.example.craftassistant.CraftAssistantClient.FARM.config();
+                    if(farmConfig.reserved(farmScope,pos))continue;
+                    if(block instanceof ChestBlock){var other=com.example.craftassistant.storage.StorageAssistant.otherChestHalf(client,pos);if(other!=null&&farmConfig.reserved(farmScope,other))continue;}
                     if (client.world.getBlockEntity(pos) instanceof Inventory) found.add(pos.toImmutable());
                 }
             }

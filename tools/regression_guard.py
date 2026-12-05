@@ -841,6 +841,9 @@ checks.update({
  "farm harvest uses capacity and reserves dedicated storage": "BatchPacking.fit(held,stored)" in farm and "harvestRoom(c,crop)" in farm and "FARM.config().reserved(scope,other)" in sorter,
  "farm scans unloaded sections and reports growth conditions": "Travel.FRONTIER" in farm and "frontierRetry" in farm and "fieldWarning(c,crop,ground,plant)" in farm_planner,
 })
+checks.update({
+ "farm zone editor and safe chest identity": "matchesPickaxeStorage(screen.getTitle().getString(),h.getRows())" in farm and "CHEST_WRONG_MENU" in farm and "farmConfig.reserved(farmScope,pos)" in automation and (ROOT/"src/test/java/com/example/craftassistant/farm/FarmZoneTest.java").is_file(),
+})
 failed = [name for name, ok in checks.items() if not ok]
 for name, ok in checks.items():
     print(f"[{'PASS' if ok else 'FAIL'}] {name}")

@@ -25,6 +25,8 @@ public final class FarmConfig {
  public List<Chest> chests(String scope,boolean supply){return chests.stream().filter(z->z.scope().equals(scope)&&z.supply()==supply).toList();}
  public boolean add(Zone z){if(z.scope().isEmpty()||z.size()<1||z.size()>262144||zones.stream().anyMatch(z::overlaps))return false;zones.add(z);save();return true;}
  public void remove(String scope,BlockPos pos){zones.removeIf(z->z.scope().equals(scope)&&z.contains(pos));save();}
+ public void remove(Zone z){if(zones.remove(z))save();}
+ public boolean resize(Zone old,Zone next){int i=zones.indexOf(old);if(i<0||!old.scope().equals(next.scope())||old.crop()!=next.crop()||next.size()<1||next.size()>262144)return false;for(int k=0;k<zones.size();k++)if(k!=i&&next.overlaps(zones.get(k)))return false;zones.set(i,next);save();return true;}
  public void chest(String scope,BlockPos pos,boolean supply){if(scope.isEmpty())return;chests.removeIf(c->c.scope().equals(scope)&&c.pos().equals(pos));chests.add(new Chest(scope,pos.getX(),pos.getY(),pos.getZ(),supply));save();}
  public boolean reserved(String scope,BlockPos pos){return chests.stream().anyMatch(c->c.scope().equals(scope)&&c.pos().equals(pos));}
  public void removeChest(String scope,BlockPos pos){chests.removeIf(c->c.scope().equals(scope)&&c.pos().equals(pos));save();}
