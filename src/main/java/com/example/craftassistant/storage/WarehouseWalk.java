@@ -12,6 +12,8 @@ public final class WarehouseWalk {
  public enum Result { WALKING, ARRIVED, BLOCKED }
  private List<Route3D.Point> route=List.of();
  private Route3D.Search search;
+ private BlockPos placement;
+ private boolean crouchEye;
  private boolean frontierSearch,pickupSearch,farmSafe,lowerSide;
  private Direction requiredFace;
  public WarehouseWalk farmSafe(){farmSafe=true;return this;}
@@ -206,6 +208,12 @@ public final class WarehouseWalk {
  public boolean begin(MinecraftClient c,List<BlockPos> targets,Direction face){
   return begin(c,targets,face,false);
  }
+ public boolean beginPlacement(MinecraftClient c,BlockPos support,Direction face,BlockPos placed,boolean crouch){
+  stop(c);
+  if(!ready(c))return false;
+  goals=List.of(support);requiredFace=face;lowerSide=false;frontierSearch=false;pickupSearch=false;
+  placement=placed;crouchEye=crouch;replans=0;startSearch(c);return true;
+ }
  public boolean beginLowerSide(MinecraftClient c,BlockPos target,Direction face){
   return begin(c,List.of(target),face,true);
  }
@@ -271,7 +279,8 @@ public final class WarehouseWalk {
    if(steppingAside){var t=goals.get(0);int dx=p.x()-t.getX(),dz=p.z()-t.getZ();
     return dx*dx+dz*dz>=2&&dx*dx+dz*dz<=9&&Math.abs(height(p)-t.getY())<=2;}
    if(frontierSearch){var target=goals.get(0);return pickupSearch?PickupReach.overlaps(p.x()+.5,height(p),p.z()+.5,pickupPoint.x,pickupPoint.y,pickupPoint.z):dist(p,target)<2;}
-   var eye=new Vec3d(p.x()+.5,height(p)+(lowerSide?1.27:1.62),p.z()+.5);
+   if(placement!=null&&new net.minecraft.util.math.Box(placement).intersects(body(p.x()+.5,height(p),p.z()+.5)))return false;
+   var eye=new Vec3d(p.x()+.5,height(p)+((lowerSide||crouchEye)?1.27:1.62),p.z()+.5);
    return goals.stream().filter(t->eye.squaredDistanceTo(Vec3d.ofCenter(t))<=25).anyMatch(t->visible(c,eye,t,requiredFace,lowerSide)!=null);
   },p->goals.stream().mapToDouble(t->dist(p,t)).min().orElse(0),pickupSearch?(pickupPoint.squaredDistanceTo(c.player.getPos())<=49?96:320):steppingAside||escapingPit?72:10000);
  }
@@ -308,7 +317,7 @@ public final class WarehouseWalk {
   if(route.isEmpty())return blocked(c,"нет маршрута");
   if(c.currentScreen!=null||manualInput(c))return blocked(c,"вмешательство игрока или меню");
   if(--budget<0)return recover(c,"истёк лимит маршрута");
-  if(!frontierSearch&&c.player.isOnGround()&&goals.stream().anyMatch(t->visible(c,c.player.getEyePos().add(0,lowerSide?-.35:0,0),t,requiredFace,lowerSide)!=null)){stop(c);return Result.ARRIVED;}
+  if(!frontierSearch&&c.player.isOnGround()&&(placement==null||!new net.minecraft.util.math.Box(placement).intersects(c.player.getBoundingBox()))&&goals.stream().anyMatch(t->visible(c,c.player.getEyePos().add(0,(lowerSide||crouchEye)?-.35:0,0),t,requiredFace,lowerSide)!=null)){stop(c);return Result.ARRIVED;}
   if(c.player.isOnGround()&&index+1<route.size()){
    int y=route.get(index-1).y();
    for(int k=index+1;k<Math.min(route.size(),index+3);k++){
@@ -365,5 +374,5 @@ public final class WarehouseWalk {
   c.options.forwardKey.setPressed(true);ownsForward=true;return Result.WALKING;
  }
  private void release(MinecraftClient c){if(ownsForward)c.options.forwardKey.setPressed(false);if(ownsJump)c.options.jumpKey.setPressed(false);if(ownsSprint){c.options.sprintKey.setPressed(false);if(c.player!=null)c.player.setSprinting(false);}ownsForward=ownsJump=ownsSprint=false;}
- public void stop(MinecraftClient c){release(c);steppingAside=escapingPit=false;route=List.of();search=null;awaitingGround=false;}
+ public void stop(MinecraftClient c){release(c);placement=null;crouchEye=false;steppingAside=escapingPit=false;route=List.of();search=null;awaitingGround=false;}
 }

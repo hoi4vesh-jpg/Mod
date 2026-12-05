@@ -14,6 +14,19 @@ class BlueprintTest {
   assertEquals(Blocks.RAIL,plan.at(plan.position(1,1,1)).block());
   assertEquals(Blocks.SAND,plan.at(plan.position(1,2,1)).block());
  }
+ @Test void longCaneUsesOneHopperLineAndIsolatesRailsBeforePlacingCarts(){
+  var plan=Blueprint.create(Blueprint.Design.CANE,3,Blocks.STONE,BlockPos.ORIGIN,3,true,Blocks.SAND);
+  assertEquals(1,plan.cells().stream().filter(c->c.block()==Blocks.BARREL).count());
+  assertEquals(12,plan.cells().stream().filter(c->c.block()==Blocks.SUGAR_CANE).count());
+  for(var rail:plan.cells())if(rail.block()==Blocks.RAIL){
+   assertTrue(BlueprintBuilder.enclosedRail(rail.pos(),p->{
+    var wall=plan.at(p);
+    return wall!=null&&wall.phase()<rail.phase()&&(wall.block()==Blocks.GLASS||wall.block()==Blocks.STONE);
+   }));
+  }
+  var previous=Blueprint.create(Blueprint.Design.CANE,3,Blocks.STONE,BlockPos.ORIGIN,0,false,Blocks.SAND,false);
+  assertEquals(3,previous.cells().stream().filter(c->c.block()==Blocks.BARREL).count());
+ }
  @Test void expansionPreservesEveryExistingModule(){
   var small=Blueprint.create(Blueprint.Design.BAMBOO,1,Blocks.STONE,BlockPos.ORIGIN);
   var large=Blueprint.create(Blueprint.Design.BAMBOO,3,Blocks.STONE,BlockPos.ORIGIN);

@@ -23,6 +23,11 @@ final class BlueprintBuilder {
  private BlockState miningState;
  private final Set<Item> triedTools=new HashSet<>();
  private final Map<Face,Long> blocked=new HashMap<>();
+ private static final int CART_SETTLE_TICKS=20;
+ private final Set<BlockPos> confirmedCartUse=new HashSet<>();
+ private final Map<BlockPos,Integer> cartAttempts=new HashMap<>();
+ private boolean placingCart,hadCart;
+ private long cartStable,cartInventory;
  private final Map<BlockPos,Long> retry=new HashMap<>();
  private Blueprint.Cell target;
  private Face approach;
@@ -42,7 +47,7 @@ final class BlueprintBuilder {
        ||config.zones(scope).stream().anyMatch(z->z.contains(p)||z.contains(p.down())))return "Пересечение с выбранной зоной: "+p.toShortString();
    var cell=plan.at(p);var state=c.world.getBlockState(p);
    if(cell!=null&&cell.matches(state))continue;
-   if(cell==null&&(state.isOf(Blocks.WATER)&&plan.design.mobs()||plan.design.plants()&&
+   if(cell==null&&(state.isOf(Blocks.WATER)&&(plan.design.mobs()||plan.channel(p))||plan.design.plants()&&
       (state.isOf(Blocks.BAMBOO)||state.isOf(Blocks.SUGAR_CANE))))continue;
    if(!replaceable(state,cell)&&!clearable(c,p,state))return "Защищённое препятствие "+p.toShortString()+" • "+state.getBlock().getName().getString();
   }
@@ -56,10 +61,26 @@ final class BlueprintBuilder {
   if(cell!=null&&cell.block()==Blocks.OAK_FENCE_GATE&&state.isOf(cell.block()))return true;
   return state.isAir()||state.isOf(Blocks.WATER)&&cell!=null&&cell.block()==Blocks.WATER;
  }
+ boolean canEat(){return mining==null&&!water.active()&&aimed==null&&!waiting&&!sneaking;}
+ void stopWalkingForMeal(MinecraftClient c){
+  if(!moving)return;
+  walk.stop(c);moving=false;approach=null;
+ }
  void interrupt(MinecraftClient c){
   if(sneaking)c.options.sneakKey.setPressed(false);
+  if(placingCart&&waiting&&target!=null&&c.player!=null&&c.world!=null
+      &&(c.player.getInventory().count(Items.HOPPER_MINECART)<cartInventory
+         ||done(c,target,c.world.getBlockState(target.pos()))))confirmedCartUse.add(target.pos());
+  placingCart=false;
   if(mining!=null&&c.interactionManager!=null)c.interactionManager.cancelBlockBreaking();
   mining=null;water.interrupt();walk.stop(c);sneaking=false;moving=false;waiting=false;aimed=null;target=null;approach=null;
+ }
+ static boolean enclosedRail(BlockPos rail,java.util.function.Predicate<BlockPos> wall){
+  for(var direction:Direction.Type.HORIZONTAL)if(!wall.test(rail.offset(direction)))return false;
+  return true;
+ }
+ private boolean enclosedRail(MinecraftClient c,BlockPos rail){
+  return enclosedRail(rail,p->c.world.getBlockState(p).isSideSolidFullSquare(c.world,p,Direction.UP));
  }
  private boolean cart(MinecraftClient c,Blueprint.Cell cell){
   return cell.block()==Blocks.RAIL&&c.world.getBlockState(cell.pos()).isOf(Blocks.RAIL);
@@ -77,7 +98,7 @@ final class BlueprintBuilder {
   for(var side:List.of(Direction.DOWN,Direction.WEST,Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.UP)){
    if(cell.block()==Blocks.HOPPER&&side!=cell.facing())continue;
    if((cell.block()==Blocks.BAMBOO||cell.block()==Blocks.SUGAR_CANE||cell.block()==Blocks.REDSTONE_WIRE
-        ||cell.block()==Blocks.TORCH||cell.block()==Blocks.STONE_SLAB)&&side!=Direction.DOWN)continue;
+        ||cell.block()==Blocks.TORCH||cell.block()==Blocks.STONE_SLAB||cell.block()==Blocks.RAIL)&&side!=Direction.DOWN)continue;
    var pos=cell.pos().offset(side);var state=c.world.getBlockState(pos);
    if(state.isReplaceable()||state.getOutlineShape(c.world,pos).isEmpty())continue;
    if(cell.block()==Blocks.WATER&&state.getBlock() instanceof FluidFillable)continue;
@@ -104,9 +125,9 @@ final class BlueprintBuilder {
   }
   c.player.setYaw(yaw);c.player.setPitch(pitch);
  }
- private boolean preserved(Blueprint.Cell cell,BlockState state){
-  return cell!=null&&cell.matches(state)||cell==null&&(
-      plan.design.mobs()&&state.isOf(Blocks.WATER)||plan.design.plants()&&
+ private boolean preserved(BlockPos pos,BlockState state){
+  return (
+      (plan.design.mobs()||plan.channel(pos))&&state.isOf(Blocks.WATER)||plan.design.plants()&&
       (state.isOf(Blocks.BAMBOO)||state.isOf(Blocks.SUGAR_CANE)||state.isOf(Blocks.PISTON_HEAD)));
  }
  private boolean protectedPosition(MinecraftClient c,BlockPos pos){
@@ -189,12 +210,31 @@ final class BlueprintBuilder {
   }
   if(waiting){
    var state=c.world.getBlockState(target.pos());
+   if(placingCart){
+    var pos=target.pos();
+    boolean onRail=done(c,target,state);
+    if(onRail||c.player.getInventory().count(Items.HOPPER_MINECART)<cartInventory)confirmedCartUse.add(pos);
+    if(onRail){
+     if(!hadCart){hadCart=true;cartStable=now;}
+     if(now-cartStable>=CART_SETTLE_TICKS){waiting=false;placingCart=false;blocked.clear();target=null;return;}
+    }else{
+     hadCart=false;
+    }
+    if(now<deadline)return;
+    placingCart=false;waiting=false;target=null;
+    if(confirmedCartUse.contains(pos)||cartAttempts.getOrDefault(pos,0)>=3){
+     farm.log("BLUEPRINT_CART_UNCONFIRMED "+pos.toShortString());
+     farm.buildPause(c,"Вагонетка не закрепилась • "+pos.toShortString());return;
+    }
+    retry.put(pos,now+100);return;
+   }
    if(done(c,target,state)||target.block()==Blocks.OAK_FENCE_GATE&&state.isOf(target.block())&&!target.matches(state)&&now>=deadline-34){
     if(!access.isEmpty()&&target.equals(access.peek())&&target.matches(state)){
      temporary.put(target.pos(),state);access.remove();
     }
     waiting=false;blocked.clear();target=null;
    }else if(now>=deadline){
+    blocked.put(approach,now+120);
     farm.log("BLUEPRINT_RETRY "+target.pos().toShortString()+" "+target.block());
     retry.put(target.pos(),now+40);waiting=false;target=null;
    }
@@ -205,17 +245,34 @@ final class BlueprintBuilder {
    var cell=target;var hit=aimed;aimed=null;
    var check=WarehouseWalk.visible(c,c.player.getEyePos(),approach.pos(),approach.side());
    boolean toggle=gate(c,cell);
-   if(check!=null&&(cart(c,cell)||replaceable(c.world.getBlockState(cell.pos()),cell))&&(toggle||c.player.getMainHandStack().isOf(needed(c,cell)))){
+   if(sneaking&&!c.player.isSneaking()&&now<deadline+6){aimed=hit;return;}
+   if(check!=null&&(!sneaking||c.player.isSneaking())&&(cart(c,cell)||replaceable(c.world.getBlockState(cell.pos()),cell))&&(toggle||c.player.getMainHandStack().isOf(needed(c,cell)))){
     if(cell.block()==Blocks.WATER){
      var ray=c.player.raycast(4.5,1,false);
      if(ray instanceof BlockHitResult b&&ray.getType()==HitResult.Type.BLOCK&&b.getBlockPos().offset(b.getSide()).equals(cell.pos()))
       c.interactionManager.interactItem(c.player,Hand.MAIN_HAND);
-    }else c.interactionManager.interactBlock(c.player,Hand.MAIN_HAND,check);
-    waiting=true;deadline=now+36;
+    }else{
+     placingCart=cart(c,cell);
+     if(placingCart){
+      if(done(c,cell,c.world.getBlockState(cell.pos()))){target=null;return;}
+      if(!enclosedRail(c,cell.pos())||confirmedCartUse.contains(cell.pos())){
+       farm.buildPause(c,"Проверь упоры и вагонетку • "+cell.pos().toShortString());return;
+      }
+      hadCart=false;cartInventory=c.player.getInventory().count(Items.HOPPER_MINECART);
+      cartAttempts.merge(cell.pos(),1,Integer::sum);
+      farm.log("BLUEPRINT_CART_PLACE "+cell.pos().toShortString()+" attempt="+cartAttempts.get(cell.pos()));
+     }
+     c.interactionManager.interactBlock(c.player,Hand.MAIN_HAND,check);
+    }
+    waiting=true;deadline=now+(placingCart?75:36);
+   }else{
+    farm.log("BLUEPRINT_PLACEMENT_REPOSITION "+cell.pos().toShortString()+" via "+approach);
+    blocked.put(approach,now+80);
    }
    if(sneaking)c.options.sneakKey.setPressed(false);
    sneaking=false;return;
   }
+  placingCart=false;
   var remaining=new ArrayList<Blueprint.Cell>();
   var demand=new HashMap<Item,Integer>();
   for(var cell:plan.cells())if(!done(c,cell,c.world.getBlockState(cell.pos()))){
@@ -225,7 +282,7 @@ final class BlueprintBuilder {
   }
   int completed=plan.cells().size()-remaining.size();
   var obstacles=new ArrayList<BlockPos>();
-  for(var p:plan.clearance())if(!replaceable(c.world.getBlockState(p),null)&&!preserved(null,c.world.getBlockState(p)))obstacles.add(p);
+  for(var p:plan.clearance())if(!replaceable(c.world.getBlockState(p),null)&&!preserved(p,c.world.getBlockState(p)))obstacles.add(p);
   for(var cell:remaining)if(!replaceable(c.world.getBlockState(cell.pos()),cell)&&cell.block()!=c.world.getBlockState(cell.pos()).getBlock())obstacles.add(cell.pos());
   obstacles.sort(Comparator.comparingDouble(p->p.getSquaredDistance(c.player.getBlockPos())));
   for(var p:obstacles)if(retry.getOrDefault(p,0L)<=now&&clear(c,p,completed))return;
@@ -259,12 +316,17 @@ final class BlueprintBuilder {
     continue;
    }
    if(retry.getOrDefault(p,0L)>now)continue;
+   if(cart(c,cell)&&(!enclosedRail(c,p)||confirmedCartUse.contains(p))){
+    farm.buildPause(c,"Проверь упоры и вагонетку на "+p.toShortString());return;
+   }
    boolean toggle=gate(c,cell);int index=slot(c,cell);
    if(!toggle&&index<0){if(missing==null)missing=cell;continue;}
    if(new Box(p).intersects(c.player.getBoundingBox())&&!toggle){occupied=cell;continue;}
    for(var face:faces(c,cell)){
     if(blocked.getOrDefault(face,0L)>now)continue;
-    var hit=WarehouseWalk.visible(c,c.player.getEyePos(),face.pos(),face.side());
+    var look=c.player.getEyePos();
+    if(!toggle&&c.world.getBlockState(face.pos()).hasBlockEntity())look=look.add(0,-.35,0);
+    var hit=c.player.isOnGround()?WarehouseWalk.visible(c,look,face.pos(),face.side()):null;
     if(hit==null){if(route==null){route=face;routeCell=cell;}continue;}
     if(!toggle&&!farm.select(c,index))return;
     target=cell;approach=face;aimed=hit;
@@ -276,7 +338,7 @@ final class BlueprintBuilder {
    }
   }
   if(occupied!=null&&walk.beginStepAside(c,occupied.pos())){moving=true;approach=null;return;}
-  if(route!=null&&walk.begin(c,List.of(route.pos()),route.side())){
+  if(route!=null&&walk.beginPlacement(c,route.pos(),route.side(),routeCell.pos(),!gate(c,routeCell)&&c.world.getBlockState(route.pos()).hasBlockEntity())){
    moving=true;approach=route;farm.buildTarget(routeCell.pos(),route.pos());return;
   }
   if(missing!=null){

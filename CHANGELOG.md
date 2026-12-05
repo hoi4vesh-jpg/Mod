@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.66
+- Add three five-minute farm trials and log crop actions, inventory pickups, planting, storage and active time.
+- Clear spare backpack items into construction storage and prioritize safe, filling food during farm and blueprint tasks.
+- Plan construction approaches with crouched reach and collision clearance. Build cane as a continuous strip with individually enclosed, verified hopper minecarts.
+
+
 ## 0.1.0-alpha.65
 - Build the sand-based sugar cane collector with stationary hopper minecarts on rails over the hopper line.
 

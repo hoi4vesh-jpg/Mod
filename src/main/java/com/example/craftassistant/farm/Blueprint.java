@@ -36,6 +36,7 @@ public final class Blueprint {
  private final Block frame;
  public int turns;
  public boolean mirrored;
+ public boolean longCane;
  private Block caneSoil=Blocks.SAND;
  public Block caneSoil(){return caneSoil;}
  public BlockPos position(int x,int y,int z){
@@ -59,10 +60,15 @@ public final class Blueprint {
   return create(design,count,frame,origin,0,false,Blocks.SAND);
  }
  public static Blueprint create(Design design,int count,Block frame,BlockPos origin,int turns,boolean mirrored,Block soil){
+  return create(design,count,frame,origin,turns,mirrored,soil,true);
+ }
+ public static Blueprint create(Design design,int count,Block frame,BlockPos origin,int turns,boolean mirrored,Block soil,boolean longCane){
   if(count<1||count>design.limit())throw new IllegalArgumentException("Число модулей вне диапазона");
   var plan=new Blueprint(design,count,frame,origin);
   plan.turns=Math.floorMod(turns,4);plan.mirrored=mirrored;plan.caneSoil=soil;
-  if(design.plants())for(int n=0;n<count;n++)plan.row(n*6);
+  plan.longCane=longCane;
+  if(design==Design.CANE&&longCane)plan.caneRow(count*4);
+  else if(design.plants())for(int n=0;n<count;n++)plan.row(n*6);
   else if(design.mobs())plan.chamber();
   else plan.house(design==Design.HUT?5:8);
   plan.clear.removeAll(plan.cells.keySet());
@@ -103,6 +109,48 @@ public final class Blueprint {
    put(x,2+lift,1,design==Design.CANE?Blocks.SUGAR_CANE:Blocks.BAMBOO,null,55);
    put(x,5+lift,1,Blocks.GLASS,null,80);
   }
+ }
+ private void caneRow(int plants){
+  boolean track=caneSoil!=Blocks.MUD;
+  int lift=track?1:0,end=track?plants*2:plants+1;
+  volume(0,0,0,end,5+lift,3);
+  for(int x=0;x<=end;x++){
+   for(int z=0;z<4;z++)put(x,0,z,frame);
+   if(x==0)put(x,0,1,Blocks.BARREL);
+   else if(x<end)put(x,0,1,Blocks.HOPPER,Direction.WEST,11);
+   boolean edge=x==0||x==end,bed=!edge&&(!track||(x&1)!=0);
+   for(int y=1;y<=4+lift;y++)put(x,y,0,Blocks.GLASS,null,70+y);
+   if(track){
+    // Full-height walls enclose each cart on all four sides before a rail or cart is placed.
+    put(x,1,0,Blocks.GLASS,null,15);
+    put(x,1,2,frame,null,15);
+    put(x,1,1,bed?Blocks.RAIL:frame,null,bed?17:15);
+   }
+   for(int y=1;y<=1+lift;y++)put(x,y,3,frame,null,20);
+   if(edge){
+    for(int y=1+lift;y<=5+lift;y++)put(x,y,1,Blocks.GLASS,null,y==1+lift?20:70+y);
+    put(x,1+lift,2,frame,null,20);
+    continue;
+   }
+   if((x-1)%7==0)put(x,1+lift,2,Blocks.WATER,null,25);
+   if(!bed)put(x,1+lift,1,frame,null,20);
+   else{
+    put(x,1+lift,1,caneSoil,null,20);
+    put(x,2+lift,1,Blocks.SUGAR_CANE,null,55);
+    put(x,5+lift,1,Blocks.GLASS,null,80);
+    put(x,3+lift,2,Blocks.PISTON,Direction.NORTH,40);
+    put(x,4+lift,2,Blocks.OBSERVER,Direction.NORTH,50);
+    put(x,4+lift,3,Blocks.REDSTONE_WIRE,null,51);
+   }
+   put(x,2+lift,2,frame,null,30);
+   put(x,2+lift,3,frame,null,30);put(x,3+lift,3,frame,null,40);
+  }
+ }
+ boolean channel(BlockPos pos){
+  if(!longCane||design!=Design.CANE||at(pos)!=null)return false;
+  int y=caneSoil==Blocks.MUD?1:2;
+  for(int x=1;x<(caneSoil==Blocks.MUD?modules*4+1:modules*8);x++)if(position(x,y,2).equals(pos))return true;
+  return false;
  }
  private void house(int width){
   volume(0,0,0,width-1,4,5);

@@ -10,7 +10,7 @@ import net.minecraft.registry.Registries;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 public final class FarmScreen extends Screen{
- private enum Page{MAIN,CROPS,ZONES,FIELD,SIZE,SETTINGS,SUPPLIES,REPORT}
+ private enum Page{MAIN,CROPS,ZONES,FIELD,SIZE,SETTINGS,SUPPLIES,REPORT,TRIALS}
  private Page page=Page.MAIN;private static FarmRules.Crop crop=FarmRules.Crop.CARROT;
  private FarmConfig.Zone field;private boolean choosingCrop;private int dx,dz;
  private int offset;private int x,w,y,step;private String message="";
@@ -59,7 +59,8 @@ public final class FarmScreen extends Screen{
    btn("Запас семян: "+config.reserve(),0,0,2,()->{if(editable()){config.cycleReserve();refresh();}});
    btn("Вспашка: "+(config.till()?"да":"нет"),1,0,2,()->{if(editable()){config.toggleTill();refresh();}});
    btn("Режим: "+(config.continuous()?"непрерывный":"один обход"),2,0,2,()->{if(editable()){config.toggleContinuous();refresh();}});
-   btn("Отчёт фермы",3,0,2,()->page(Page.REPORT));
+   btn("Отчёт фермы",3,0,1,()->page(Page.REPORT));
+   btn("Тест тактик • 5 минут",3,1,1,()->page(Page.TRIALS));
    btn("Зоны: "+(FarmEdit.visible()?"видны":"скрыты"),4,0,2,()->{FarmEdit.toggle();refresh();});
    btn("Снабжение и вода",5,0,2,()->page(Page.SUPPLIES));
    btn("Назад",6,0,2,()->page(Page.MAIN));return;
@@ -79,6 +80,13 @@ public final class FarmScreen extends Screen{
    btn("Андезит",4,0,1,()->setMaterial(net.minecraft.block.Blocks.ANDESITE));
    btn("Камень",4,1,1,()->setMaterial(net.minecraft.block.Blocks.STONE));
    btn("Назад",6,0,2,()->page(Page.MAIN));return;
+  }
+  if(page==Page.TRIALS){
+   var tactics=FarmAssistant.Tactic.values();
+   for(int i=0;i<tactics.length;i++){
+    var tactic=tactics[i];btn(tactic.label,i,0,2,()->{if(editable())farm().startTrial(client,crop,tactic);});
+   }
+   btn("Назад",6,0,2,()->page(Page.SETTINGS));return;
   }
   if(page==Page.REPORT){btn("Назад",6,0,2,()->page(Page.SETTINGS));return;}
   if(page==Page.FIELD){
@@ -115,7 +123,7 @@ public final class FarmScreen extends Screen{
  @Override public void render(DrawContext ctx,int mouseX,int mouseY,float delta){
   renderBackground(ctx);ctx.fill(x-4,5,x+w+4,height-5,0xF017271E);ctx.fill(x-4,5,x+w+4,7,0xFF91D284);
   ctx.drawCenteredTextWithShadow(textRenderer,Text.literal("Фермерство").styled(s->s.withBold(true)),width/2,12,0xFFE0F3DC);
-  String sub=switch(page){case MAIN->"Зоны • урожай • автоматизация";case CROPS->"Выбери культуру";case FIELD->"Культура, очередь и состояние поля";case SIZE->"Размер поля в блоках";case ZONES->"Нажми название — изменить границы";case SETTINGS->"Посадка и режим работы";case SUPPLIES->"Сундуки, вода и материал опор";case REPORT->"Состояние и причины пропусков";};
+  String sub=switch(page){case MAIN->"Зоны • урожай • автоматизация";case CROPS->"Выбери культуру";case FIELD->"Культура, очередь и состояние поля";case SIZE->"Размер поля в блоках";case ZONES->"Нажми название — изменить границы";case SETTINGS->"Посадка и режим работы";case SUPPLIES->"Сундуки, вода и материал опор";case REPORT->"Состояние и причины пропусков";case TRIALS->crop.label+" • 5 минут на выбранную тактику";};
   ctx.drawCenteredTextWithShadow(textRenderer,sub,width/2,25,0xFFA8BEB3);super.render(ctx,mouseX,mouseY,delta);
   if(page==Page.CROPS&&w>=300&&step>=19){int half=(w-6)/2;for(int i=0;i<FarmRules.Crop.values().length;i++){var cr=FarmRules.Crop.values()[i];ctx.drawItem(icon(cr),x+(i%2)*(half+6)+4,y+(i/2)*step);}}
   if(page==Page.MAIN&&w>=300&&step>=19)ctx.drawItem(icon(crop),x+4,y);
@@ -126,7 +134,7 @@ public final class FarmScreen extends Screen{
     ctx.drawTextWithShadow(textRenderer,textRenderer.trimToWidth(entry.getKey()+": "+entry.getValue(),w-10),x+5,lineY,0xFFE7C77A);lineY+=12;
    }
   }
-  String line=message.isBlank()?farm().status():message;ctx.drawCenteredTextWithShadow(textRenderer,textRenderer.trimToWidth(line,w-8),width/2,height-14,0xFFB4DBCC);
+  String line=message.isBlank()?(farm().trialLabel().isBlank()?farm().status():farm().trialLabel()):message;ctx.drawCenteredTextWithShadow(textRenderer,textRenderer.trimToWidth(line,w-8),width/2,height-14,0xFFB4DBCC);
  }
  private void setMaterial(net.minecraft.block.Block block){message=farm().selectStructuralBlock(client,block);refresh();}
  private ItemStack icon(FarmRules.Crop c){return new ItemStack(Registries.ITEM.get(new Identifier("minecraft",c.seed)));}
