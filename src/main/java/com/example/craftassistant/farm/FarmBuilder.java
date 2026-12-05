@@ -32,9 +32,10 @@ final class FarmBuilder {
     private int sneakWait;
     private final Map<BlockPos,Job> pending=new LinkedHashMap<>();
     private boolean scanned;
+    private final Set<BlockPos> steps;
 
-    FarmBuilder(FarmAssistant farm,FarmConfig.Zone zone,WarehouseWalk walk) {
-        this.farm=farm;this.zone=zone;this.walk=walk;
+    FarmBuilder(FarmAssistant farm,FarmConfig.Zone zone,WarehouseWalk walk,List<BlockPos> steps) {
+        this.farm=farm;this.zone=zone;this.walk=walk;this.steps=Set.copyOf(steps);
     }
 
     static String checkSite(MinecraftClient c,FarmConfig.Zone z,FarmConfig config,FarmConfig.Zone replaced) {
@@ -165,7 +166,7 @@ final class FarmBuilder {
         return state.isOf(Blocks.BAMBOO_SAPLING);
     }
 
-    private static String siteError(MinecraftClient c,FarmConfig config,FarmConfig.Zone zone,BlockPos p) {
+    static String siteError(MinecraftClient c,FarmConfig config,FarmConfig.Zone zone,BlockPos p) {
         if (!c.world.isChunkLoaded(p)) return "Подойди ближе: участок не загружен";
         if (!c.world.getWorldBorder().contains(p)) return "Участок выходит за границу мира";
         var s=c.world.getBlockState(p);
@@ -315,22 +316,25 @@ final class FarmBuilder {
             }
             refresh(c,ground);
         }
+        for(var step:steps)refresh(c,step);
         scanned=true;
         return true;
     }
 
     private void refresh(MinecraftClient c,BlockPos ground){
         Job next=null;
-        if(zone.contains(ground))next=nextFor(zone,ground,c.world::getBlockState);
+        if(steps.contains(ground)){
+            if(c.world.getBlockState(ground).isAir())next=new Job(Work.DIRT,ground);
+        }else if(zone.contains(ground))next=nextFor(zone,ground,c.world::getBlockState);
         else for(int h=2;h>=1;h--){
             var pos=ground.up(h);var state=c.world.getBlockState(pos);
-            if(!state.isAir()&&state.getFluidState().isEmpty()){next=new Job(Work.CLEAR,pos);break;}
+            if(!steps.contains(pos)&&!state.isAir()&&state.getFluidState().isEmpty()){next=new Job(Work.CLEAR,pos);break;}
         }
         if(next==null)pending.remove(ground);
         else pending.put(ground,next);
     }
 
-    private BlockPos ground(Job j){return new BlockPos(j.pos().getX(),zone.minY(),j.pos().getZ());}
+    private BlockPos ground(Job j){return steps.contains(j.pos())?j.pos():new BlockPos(j.pos().getX(),zone.minY(),j.pos().getZ());}
 
     private void plan(MinecraftClient c) {
         if((!scanned||pending.isEmpty())&&!scanSite(c))return;
@@ -343,7 +347,7 @@ final class FarmBuilder {
             checkedMaterials=true;
         }
 
-        jobs.sort(Comparator.comparingInt((Job j)->phase(j.work()))
+        jobs.sort(Comparator.comparingInt((Job j)->steps.contains(j.pos())?-1:phase(j.work()))
                 .thenComparingDouble(j->c.player.squaredDistanceTo(Vec3d.ofCenter(j.pos()))));
         Job routeJob=null,occupied=null;Approach routeApproach=null;
         for (var candidate:jobs) {
@@ -399,11 +403,13 @@ final class FarmBuilder {
             }
         }
         String error=siteError(c,farm.config(),zone,job.pos());
+        if(steps.contains(job.pos())&&(!c.world.getBlockState(job.pos().up()).isAir()
+                ||!c.world.getBlockState(job.pos().up(2)).isAir()))error="Проход над ступенью перекрыт";
         if(!error.isEmpty()){farm.buildPause(c,error);return;}
         int index=slot(c,job);
         if (index<0) {
             String missing=materials(c,zone).shortage(stock(c));
-            farm.buildPause(c,missing.isEmpty()?"Нужен инструмент: "+(job.work()==Work.TILL?"мотыга":c.world.getBlockState(job.pos()).getBlock().getName().getString())
+            farm.buildPause(c,steps.contains(job.pos())?"Нужна земля для ступеней":missing.isEmpty()?"Нужен инструмент: "+(job.work()==Work.TILL?"мотыга":c.world.getBlockState(job.pos()).getBlock().getName().getString())
                     :"Нужно добавить: "+missing);
             return;
         }

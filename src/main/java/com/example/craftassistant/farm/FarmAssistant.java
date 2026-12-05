@@ -149,7 +149,7 @@ public final class FarmAssistant {
 
  public String proposeFloor(MinecraftClient c,FarmConfig.Zone field,boolean above){
   if(hasJob()||busyOther()||c.player==null||c.world==null)return "Заверши текущую задачу";
-  String reason="Нет готовой площадки со ступенчатым подходом";
+  String reason="Нет площадки с опорой и местом для ступеней";
   for(int height=5;height<=9;height++){
    int y=field.minY()+(above?height:-height);
    if(y-1<c.world.getBottomY()||y+3>=c.world.getTopY())continue;
@@ -157,14 +157,17 @@ public final class FarmAssistant {
    var plan=FarmLayout.plan(selection);
    if(plan.beds()==0||protectedExpansion(c,null,plan.zone()))continue;
    if(!FarmBuilder.checkSite(c,plan.zone(),config,null).isEmpty())continue;
-   if(!supportedFloor(c,plan.zone())||!hasSteps(c,field,y))continue;
+   if(!supportedFloor(c,plan.zone()))continue;
+   var steps=planSteps(c,field,y);
+   if(steps.isEmpty())continue;
+   long missing=steps.stream().filter(pos->c.world.getBlockState(pos).isAir()).count();
    c.setScreen(new net.minecraft.client.gui.screen.ConfirmScreen(ok->{
     c.setScreen(null);
     if(!ok){c.setScreen(new com.example.craftassistant.ui.FarmScreen());return;}
-    String error=startBuild(c,plan,null);
+    String error=startBuild(c,plan,null,steps);
     if(!error.isEmpty())c.player.sendMessage(Text.literal("[Ферма] "+error),false);
    },Text.literal("Добавить этаж на Y="+y+"?"),
-     Text.literal(layoutSummary(plan)+" • подход по существующим ступеням"),Text.literal("Построить"),Text.literal("Отмена")));
+     Text.literal(layoutSummary(plan)+" • блоков земли для ступеней: "+missing),Text.literal("Построить"),Text.literal("Отмена")));
    return "";
   }
   return reason;
@@ -177,7 +180,7 @@ public final class FarmAssistant {
   return true;
  }
 
- private static boolean hasSteps(MinecraftClient c,FarmConfig.Zone field,int y){
+ private List<BlockPos> planSteps(MinecraftClient c,FarmConfig.Zone field,int y){
   int delta=Integer.signum(y-field.minY()),rise=Math.abs(y-field.minY());
   for(var direction:Direction.Type.HORIZONTAL){
    int span=direction.getAxis()==Direction.Axis.X?FarmLayout.length(field):FarmLayout.width(field);
@@ -186,24 +189,33 @@ public final class FarmAssistant {
     int z=direction.getAxis()==Direction.Axis.Z?(direction==Direction.SOUTH?field.maxZ()+1:field.minZ()-1):field.minZ()+offset;
     var start=new BlockPos(x,field.minY(),z);
     for(var sideways:List.of(direction.rotateYClockwise(),direction.rotateYCounterclockwise())){
-     boolean usable=true;
+     var steps=new ArrayList<BlockPos>();
      for(int step=0;step<=rise;step++){
       var p=start.offset(sideways,step).up(step*delta);
       var landing=c.world.getBlockState(p);
-      if(!c.world.isChunkLoaded(p)||!(landing.isSideSolidFullSquare(c.world,p,Direction.UP)||landing.getBlock() instanceof StairsBlock)
-          ||!c.world.getBlockState(p.up()).isAir()||!c.world.getBlockState(p.up(2)).isAir()){usable=false;break;}
+      if(!c.world.isChunkLoaded(p)||config.zones(field.scope()).stream().anyMatch(zone->zone.contains(p))
+          ||!FarmBuilder.siteError(c,config,field,p).isEmpty()
+          ||!c.world.getBlockState(p.up()).isAir()||!c.world.getBlockState(p.up(2)).isAir())break;
+      boolean solid=landing.isSideSolidFullSquare(c.world,p,Direction.UP)||landing.getBlock() instanceof StairsBlock;
+      boolean placeable=step>0&&step<rise&&landing.isAir()
+          &&c.world.getBlockState(p.down()).isSideSolidFullSquare(c.world,p.down(),Direction.UP);
+      if(!solid&&!placeable)break;
+      steps.add(p);
      }
-     if(usable&&field.contains(start.offset(sideways,rise).offset(direction.getOpposite())))return true;
+     if(steps.size()==rise+1&&field.contains(start.offset(sideways,rise).offset(direction.getOpposite())))return List.copyOf(steps);
     }
    }
   }
-  return false;
+  return List.of();
  }
  public String rebuild(MinecraftClient c,FarmConfig.Zone target,FarmConfig.Zone previous){
   if(target.size()<1||target.size()>262144)return "Слишком большая площадь";
   return startBuild(c,FarmLayout.plan(target),previous);
  }
  private String startBuild(MinecraftClient c,FarmLayout.Plan plan,FarmConfig.Zone previous){
+  return startBuild(c,plan,previous,List.of());
+ }
+ private String startBuild(MinecraftClient c,FarmLayout.Plan plan,FarmConfig.Zone previous,List<BlockPos> steps){
   var z=plan.zone();
   if(hasJob()||busyOther()||c.player==null||c.world==null||c.player.currentScreenHandler!=c.player.playerScreenHandler
       ||!z.scope().equals(StorageConfig.scope(c)))return "Сначала заверши другую задачу";
@@ -212,7 +224,7 @@ public final class FarmAssistant {
   if(!error.isEmpty())return error;
   FarmEdit.stop();StorageEdit.stop();world=c.world;scope=z.scope();originalSlot=c.player.getInventory().selectedSlot;
   replacing=previous;buildTarget(null,null);zones=List.of(z);
-  builder=new FarmBuilder(this,z,walk);active=true;paused=false;stage=Stage.SCAN;task=null;
+  builder=new FarmBuilder(this,z,walk,steps);active=true;paused=false;stage=Stage.SCAN;task=null;
   warnings.clear();lastWarnings=Map.of();checked=0;total=z.floorSize();harvested=planted=tilled=stored=collected=0;
   delay=0;c.setScreen(null);status="Проверяю стройплощадку";log("BUILD_START "+z+" "+layoutSummary(plan));
   c.player.sendMessage(Text.literal("[Ферма] "+layoutSummary(plan)),false);

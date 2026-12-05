@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.0-alpha.56
+- Plan supported dirt steps for existing upper and lower platforms. Preserve the step route while clearing the field perimeter.
+
 ## 0.1.0-alpha.55
 - Harvest before searching empty beds for planting routes, follow merged crop drops and show the current work target and approach.
 - Adjust field priorities while paused, protect adjacent crops during expansions, and check accessible existing platforms for additional levels.
