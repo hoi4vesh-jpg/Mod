@@ -61,16 +61,25 @@ final class BlueprintBuilder {
   if(mining!=null&&c.interactionManager!=null)c.interactionManager.cancelBlockBreaking();
   mining=null;water.interrupt();walk.stop(c);sneaking=false;moving=false;waiting=false;aimed=null;target=null;approach=null;
  }
+ private boolean cart(MinecraftClient c,Blueprint.Cell cell){
+  return cell.block()==Blocks.RAIL&&c.world.getBlockState(cell.pos()).isOf(Blocks.RAIL);
+ }
+ private boolean done(MinecraftClient c,Blueprint.Cell cell,BlockState state){
+  if(!cell.matches(state))return false;
+  return cell.block()!=Blocks.RAIL||!c.world.getEntitiesByClass(net.minecraft.entity.vehicle.HopperMinecartEntity.class,
+      new Box(cell.pos()).contract(.2),entity->entity.isAlive()&&entity.getBlockPos().equals(cell.pos())).isEmpty();
+ }
+ private Item needed(MinecraftClient c,Blueprint.Cell cell){return cart(c,cell)?Items.HOPPER_MINECART:cell.item();}
  private boolean gate(MinecraftClient c,Blueprint.Cell cell){return cell.block()==Blocks.OAK_FENCE_GATE&&c.world.getBlockState(cell.pos()).isOf(cell.block());}
  private List<Face> faces(MinecraftClient c,Blueprint.Cell cell){
-  if(gate(c,cell))return List.of(new Face(cell.pos(),null));
+  if(gate(c,cell)||cart(c,cell))return List.of(new Face(cell.pos(),null));
   var result=new ArrayList<Face>();
   for(var side:List.of(Direction.DOWN,Direction.WEST,Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.UP)){
    if(cell.block()==Blocks.HOPPER&&side!=cell.facing())continue;
    if((cell.block()==Blocks.BAMBOO||cell.block()==Blocks.SUGAR_CANE||cell.block()==Blocks.REDSTONE_WIRE
         ||cell.block()==Blocks.TORCH||cell.block()==Blocks.STONE_SLAB)&&side!=Direction.DOWN)continue;
    var pos=cell.pos().offset(side);var state=c.world.getBlockState(pos);
-   if(state.isReplaceable()||state.getCollisionShape(c.world,pos).isEmpty())continue;
+   if(state.isReplaceable()||state.getOutlineShape(c.world,pos).isEmpty())continue;
    if(cell.block()==Blocks.WATER&&state.getBlock() instanceof FluidFillable)continue;
    result.add(new Face(pos,side.getOpposite()));
   }
@@ -78,7 +87,7 @@ final class BlueprintBuilder {
  }
  private int slot(MinecraftClient c,Blueprint.Cell cell){
   var inv=c.player.getInventory();
-  for(int n=0;n<36;n++){int i=(inv.selectedSlot+n)%36;if(inv.getStack(i).isOf(cell.item()))return i;}
+  for(int n=0;n<36;n++){int i=(inv.selectedSlot+n)%36;if(inv.getStack(i).isOf(needed(c,cell)))return i;}
   return -1;
  }
  private void aim(MinecraftClient c,Blueprint.Cell cell,BlockHitResult hit){
@@ -180,7 +189,7 @@ final class BlueprintBuilder {
   }
   if(waiting){
    var state=c.world.getBlockState(target.pos());
-   if(target.matches(state)||target.block()==Blocks.OAK_FENCE_GATE&&state.isOf(target.block())&&!target.matches(state)&&now>=deadline-34){
+   if(done(c,target,state)||target.block()==Blocks.OAK_FENCE_GATE&&state.isOf(target.block())&&!target.matches(state)&&now>=deadline-34){
     if(!access.isEmpty()&&target.equals(access.peek())&&target.matches(state)){
      temporary.put(target.pos(),state);access.remove();
     }
@@ -196,7 +205,7 @@ final class BlueprintBuilder {
    var cell=target;var hit=aimed;aimed=null;
    var check=WarehouseWalk.visible(c,c.player.getEyePos(),approach.pos(),approach.side());
    boolean toggle=gate(c,cell);
-   if(check!=null&&replaceable(c.world.getBlockState(cell.pos()),cell)&&(toggle||c.player.getMainHandStack().isOf(cell.item()))){
+   if(check!=null&&(cart(c,cell)||replaceable(c.world.getBlockState(cell.pos()),cell))&&(toggle||c.player.getMainHandStack().isOf(needed(c,cell)))){
     if(cell.block()==Blocks.WATER){
      var ray=c.player.raycast(4.5,1,false);
      if(ray instanceof BlockHitResult b&&ray.getType()==HitResult.Type.BLOCK&&b.getBlockPos().offset(b.getSide()).equals(cell.pos()))
@@ -209,9 +218,10 @@ final class BlueprintBuilder {
   }
   var remaining=new ArrayList<Blueprint.Cell>();
   var demand=new HashMap<Item,Integer>();
-  for(var cell:plan.cells())if(!cell.matches(c.world.getBlockState(cell.pos()))){
+  for(var cell:plan.cells())if(!done(c,cell,c.world.getBlockState(cell.pos()))){
    remaining.add(cell);
-   if(!gate(c,cell))demand.merge(cell.item(),1,Integer::sum);
+   if(!gate(c,cell))demand.merge(needed(c,cell),1,Integer::sum);
+   if(cell.block()==Blocks.RAIL&&!cart(c,cell))demand.merge(Items.HOPPER_MINECART,1,Integer::sum);
   }
   int completed=plan.cells().size()-remaining.size();
   var obstacles=new ArrayList<BlockPos>();
@@ -244,7 +254,7 @@ final class BlueprintBuilder {
    if(cell.phase()!=phase)break;
    var p=cell.pos();
    if(!c.world.isChunkLoaded(p)){farm.buildPause(c,"Подойди ближе к "+p.toShortString());return;}
-   if(!replaceable(c.world.getBlockState(p),cell)){
+   if(!cart(c,cell)&&!replaceable(c.world.getBlockState(p),cell)){
     if(retry.getOrDefault(p,0L)<=now&&clear(c,p,done))return;
     continue;
    }
@@ -277,7 +287,7 @@ final class BlueprintBuilder {
     if(farm.fetchConstruction(c,s->demand.getOrDefault(s.getItem(),0)>c.player.getInventory().count(s.getItem())
         ||useSource&&s.isOf(Items.BUCKET)&&c.player.getInventory().count(Items.BUCKET)==0))return;
    }
-   farm.buildTarget(missing.pos(),null);farm.buildStatus("Нужно: "+missing.item().getName().getString()+" ×"+demand.getOrDefault(missing.item(),1),done);
+   farm.buildTarget(missing.pos(),null);farm.buildStatus("Нужно: "+needed(c,missing).getName().getString()+" ×"+demand.getOrDefault(needed(c,missing),1),done);
   }else if(access.isEmpty()&&makeAccess(c,remaining.get(0).pos()))return;
   else farm.buildStatus("Ищу подход • "+remaining.get(0).pos().toShortString(),done);
  }

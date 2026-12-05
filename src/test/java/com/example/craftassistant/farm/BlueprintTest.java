@@ -11,7 +11,8 @@ class BlueprintTest {
   var plan=Blueprint.create(Blueprint.Design.CANE,1,Blocks.STONE,BlockPos.ORIGIN,1,true,Blocks.SAND);
   var hopper=plan.at(plan.position(1,0,1));
   assertEquals(plan.position(0,0,1),hopper.pos().offset(hopper.facing()));
-  assertEquals(Blocks.SAND,plan.at(plan.position(1,1,1)).block());
+  assertEquals(Blocks.RAIL,plan.at(plan.position(1,1,1)).block());
+  assertEquals(Blocks.SAND,plan.at(plan.position(1,2,1)).block());
  }
  @Test void expansionPreservesEveryExistingModule(){
   var small=Blueprint.create(Blueprint.Design.BAMBOO,1,Blocks.STONE,BlockPos.ORIGIN);

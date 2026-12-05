@@ -77,32 +77,31 @@ public final class Blueprint {
   for(int x=sx;x<=ex;x++)for(int y=sy;y<=ey;y++)for(int z=sz;z<=ez;z++)clear.add(position(x,y,z));
  }
  private void row(int start){
-  volume(start,0,0,start+5,5,3);
+  boolean track=design==Design.CANE&&caneSoil!=Blocks.MUD;
+  int lift=track?1:0;
+  volume(start,0,0,start+5,5+lift,3);
   for(int i=0;i<6;i++){
    int x=start+i;
    for(int z=0;z<4;z++)put(x,0,z,frame);
-   if(i==0){put(x,0,1,Blocks.BARREL); }
+   if(i==0)put(x,0,1,Blocks.BARREL);
    else if(i<5)put(x,0,1,Blocks.HOPPER,Direction.WEST,11+i);
    boolean edge=i==0||i==5;
-   for(int y=1;y<=4;y++)put(x,y,0,Blocks.GLASS,null,70+y);
-   if(design==Design.CANE&&caneSoil!=Blocks.MUD&&!edge){
-    cells.remove(position(x,1,0));
-    put(x,1,-1,Blocks.GLASS,null,77);put(x,2,-1,Blocks.GLASS,null,77);
-   }
+   for(int y=1;y<=4+lift;y++)put(x,y,0,Blocks.GLASS,null,70+y);
    if(edge){
-    for(int y=1;y<=4;y++)put(x,y,1,Blocks.GLASS,null,70+y);
-    put(x,1,2,frame);
+    for(int y=1;y<=4+lift;y++)put(x,y,1,Blocks.GLASS,null,70+y);
+    for(int y=1;y<=1+lift;y++)put(x,y,2,frame);
     continue;
    }
-   if(design==Design.CANE&&caneSoil!=Blocks.MUD)put(x,0,0,Blocks.HOPPER,Direction.SOUTH,16);
-   put(x,1,1,design==Design.CANE?caneSoil:Blocks.MUD);
-   put(x,1,3,frame);
-   put(x,1,2,design==Design.CANE?Blocks.WATER:frame,null,25);
-   put(x,2,2,frame);put(x,2,3,frame);
-   put(x,3,2,Blocks.PISTON,Direction.NORTH,40);put(x,3,3,frame);
-   put(x,4,2,Blocks.OBSERVER,Direction.NORTH,50);put(x,4,3,Blocks.REDSTONE_WIRE,null,51);
-   put(x,2,1,design==Design.CANE?Blocks.SUGAR_CANE:Blocks.BAMBOO,null,55);
-   put(x,5,1,Blocks.GLASS,null,80);
+   if(track)put(x,1,1,Blocks.RAIL,null,17);
+   put(x,1+lift,1,design==Design.CANE?caneSoil:Blocks.MUD,null,20);
+   for(int y=1;y<=1+lift;y++)put(x,y,3,frame,null,20);
+   if(track)put(x,1,2,frame,null,20);
+   put(x,1+lift,2,design==Design.CANE?Blocks.WATER:frame,null,25);
+   put(x,2+lift,2,frame,null,30);put(x,2+lift,3,frame,null,30);
+   put(x,3+lift,2,Blocks.PISTON,Direction.NORTH,40);put(x,3+lift,3,frame,null,40);
+   put(x,4+lift,2,Blocks.OBSERVER,Direction.NORTH,50);put(x,4+lift,3,Blocks.REDSTONE_WIRE,null,51);
+   put(x,2+lift,1,design==Design.CANE?Blocks.SUGAR_CANE:Blocks.BAMBOO,null,55);
+   put(x,5+lift,1,Blocks.GLASS,null,80);
   }
  }
  private void house(int width){

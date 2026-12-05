@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.65
+- Build the sand-based sugar cane collector with stationary hopper minecarts on rails over the hopper line.
+
+
 ## 0.1.0-alpha.64
 - Clear build footprints and reachable underground obstructions, request appropriate tools, and add removable steps when a higher block has no approach.
 - Add movable and rotatable translucent previews, a searchable block picker, and separate construction controls.

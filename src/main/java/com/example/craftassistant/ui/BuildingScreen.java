@@ -108,7 +108,7 @@ public final class BuildingScreen extends Screen{
   button("Начало под прицелом",left,2,half,this::anchorHere);
   button("Макет в мире "+(visible?"✓":"—"),left+half+4,2,half,()->{visible=!visible;refresh();});
   button(shopping?"Чертёж по слоям":"Ведомость материалов",left,3,half,()->{shopping=!shopping;offset=0;refresh();});
-  button(shopping?"Следующие материалы":"Слой  "+(layer+1)+"  ›",left+half+4,3,half,()->{if(shopping)offset+=4;else layer=(layer+1)%(design.mobs()?8:design.plants()?6:5);refresh();});
+  button(shopping?"Следующие материалы":"Слой  "+(layer+1)+"  ›",left+half+4,3,half,()->{if(shopping)offset+=4;else layer=(layer+1)%(design.mobs()?8:design==Blueprint.Design.CANE&&soil!=Blocks.MUD?7:design.plants()?6:5);refresh();});
   int y=height-25;
   var farm=CraftAssistantClient.FARM;
   int fifth=(w-20)/6;
@@ -136,7 +136,10 @@ public final class BuildingScreen extends Screen{
   int top=26+4*step,bottom=height-42;
   if(shopping){
    var counts=new LinkedHashMap<net.minecraft.item.Item,Integer>();
-   for(var cell:plan.cells())counts.merge(cell.item(),1,Integer::sum);
+   for(var cell:plan.cells()){
+    counts.merge(cell.item(),1,Integer::sum);
+    if(cell.block()==Blocks.RAIL)counts.merge(net.minecraft.item.Items.HOPPER_MINECART,1,Integer::sum);
+   }
    var goods=new ArrayList<>(counts.entrySet());if(offset>=goods.size())offset=0;
    for(int i=offset;i<Math.min(offset+4,goods.size());i++)ctx.drawTextWithShadow(textRenderer,goods.get(i).getKey().getName().getString()+" ×"+goods.get(i).getValue(),left+8,top+(i-offset)*11,0xFFE6DFCF);
   }else{
