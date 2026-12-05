@@ -13,7 +13,7 @@ import java.util.*;
 
 /** One player interaction at a time; each planning pass reads the actual construction site. */
 final class FarmBuilder {
-    enum Work { CLEAR, DIRT, SAND, SOUL_SAND, LOG, WATER, LIGHT, TILL, FENCE, ROOF }
+    enum Work { CLEAR, SEAL, DIRT, SAND, SOUL_SAND, LOG, WATER, LIGHT, TILL, FENCE, ROOF }
     record Job(Work work, BlockPos pos) {}
     private record Approach(BlockPos support, Direction face) {}
     private final FarmAssistant farm;
@@ -32,6 +32,14 @@ final class FarmBuilder {
     private int sneakWait;
     private final Map<BlockPos,Job> pending=new LinkedHashMap<>();
     private boolean scanned;
+    private final Map<Job,Integer> retries=new HashMap<>();
+    private final Map<Job,Long> cooldowns=new HashMap<>();
+    private final Set<BlockPos> lavaCaps=new HashSet<>();
+    private long supplyRetry;
+    private BlockPos waterSource;
+    private long waterDeadline,waterRetry,pitRetry;
+    private boolean walkingForWater,aimingForWater,escapingPit;
+    void deferSupplies(MinecraftClient c){supplyRetry=c.world.getTime()+200;}
     private final Set<BlockPos> steps;
 
     FarmBuilder(FarmAssistant farm,FarmConfig.Zone zone,WarehouseWalk walk,List<BlockPos> steps) {
@@ -64,13 +72,13 @@ final class FarmBuilder {
     void interrupt(MinecraftClient c) {
         walk.stop(c);releaseSneak(c);
         if (c.interactionManager!=null && job!=null && job.work()==Work.CLEAR) c.interactionManager.cancelBlockBreaking();
-        walking=checking=aimed=false;job=null;unreachable.clear();checkedMaterials=false;pending.clear();scanned=false;
+        walking=checking=aimed=walkingForWater=aimingForWater=escapingPit=false;waterSource=null;job=null;unreachable.clear();checkedMaterials=false;pending.clear();scanned=false;
     }
 
     private FarmLayout.Cell role(BlockPos p) {return FarmLayout.cell(zone,p);}
     private static boolean waterSource(BlockState s) {return s.isOf(Blocks.WATER) && s.getFluidState().isStill();}
     private static boolean baseSoil(BlockState s) {return s.isOf(Blocks.DIRT) || s.isOf(Blocks.GRASS_BLOCK);}
-    private static boolean replaceableFluid(BlockState s) {return s.isAir() || s.isOf(Blocks.WATER);}
+    private static boolean replaceableFluid(BlockState s) {return s.isAir() || s.isOf(Blocks.WATER)||s.isOf(Blocks.LAVA);}
 
     private static Work groundWork(FarmConfig.Zone z,FarmLayout.Cell cell) {
         if(cell==FarmLayout.Cell.BED && z.crop()==FarmRules.Crop.CACTUS)return Work.SAND;
@@ -127,6 +135,7 @@ final class FarmBuilder {
         boolean column=cell==FarmLayout.Cell.BED&&crop.kind==FarmRules.Kind.COLUMN&&ready;
         for (int h=headroom(zone,ground);h>=1;h--) {
             var p=ground.up(h);var s=block.apply(p);var id=FarmPlanner.id(s);
+            if(s.isOf(Blocks.LAVA))return new Job(Work.SEAL,p);
             if (s.isAir() || existingCrop(zone,p,s,block)) continue;
             if (cell==FarmLayout.Cell.POST && h<=2 && fence(s))continue;
             if (h==2 && roof(zone,cell) && closedRoof(s))continue;
@@ -138,6 +147,7 @@ final class FarmBuilder {
             if (h>=2 && column && id.equals(crop.plant))continue;
             return new Job(Work.CLEAR,p);
         }
+        if(soil.isOf(Blocks.LAVA))return new Job(Work.SEAL,ground);
         if (irrigation(cell)) {
             var under=ground.down();
             if (!replaceableFluid(soil)) return new Job(Work.CLEAR,ground);
@@ -179,7 +189,7 @@ final class FarmBuilder {
         }
         if (s.hasBlockEntity() || config.reserved(zone.scope(),p)
                 || CraftAssistantClient.SORTER.config().excluded(zone.scope(),p)) return "Защищённый блок: "+p.toShortString();
-        if (!s.getFluidState().isEmpty() && !s.getFluidState().isIn(FluidTags.WATER)) return "Опасная жидкость: "+p.toShortString();
+        if (!s.getFluidState().isEmpty() && !s.getFluidState().isIn(FluidTags.WATER) && !s.isOf(Blocks.LAVA)) return "Опасная жидкость: "+p.toShortString();
         return "";
     }
 
@@ -208,7 +218,7 @@ final class FarmBuilder {
         var s=c.world.getBlockState(j.pos());
         return switch(j.work()) {
             case CLEAR -> s.isAir() || (j.pos().getY()<=zone.minY() && s.isOf(Blocks.WATER));
-            case DIRT -> s.isOf(Blocks.DIRT);
+            case DIRT, SEAL -> s.isOf(Blocks.DIRT);
             case SAND -> s.isOf(Blocks.SAND);
             case SOUL_SAND -> s.isOf(Blocks.SOUL_SAND);
             case LOG -> s.isOf(Blocks.JUNGLE_LOG);
@@ -225,27 +235,31 @@ final class FarmBuilder {
                 .allMatch(k->Set.of("Damage","Enchantments","RepairCost").contains(k));
     }
 
-    private int slot(MinecraftClient c,Job j) {
+    private static boolean usable(Job j,BlockState state,ItemStack s,boolean hand){
+        if(s.isDamageable()&&s.getMaxDamage()-s.getDamage()<2)return false;
+        if(!ordinary(s)&&!(j.work()==Work.CLEAR&&s.getItem() instanceof MiningToolItem))return false;
+        return switch(j.work()){
+            case CLEAR -> s.isEmpty()?hand:(s.isSuitableFor(state)||s.getItem() instanceof MiningToolItem&&s.getMiningSpeedMultiplier(state)>1);
+            case TILL -> s.getItem() instanceof HoeItem;
+            case WATER -> s.isOf(Items.WATER_BUCKET);
+            case DIRT,SEAL -> s.isOf(Items.DIRT);
+            case SAND -> s.isOf(Items.SAND);
+            case SOUL_SAND -> s.isOf(Items.SOUL_SAND);
+            case LOG -> s.isOf(Items.JUNGLE_LOG);
+            case LIGHT -> s.isOf(Items.TORCH);
+            case FENCE -> family(s)==Items.OAK_FENCE;
+            case ROOF -> family(s)==Items.OAK_TRAPDOOR;
+        };
+    }
+
+    private int slot(MinecraftClient c,Job j,boolean hand){
         var inv=c.player.getInventory();var state=c.world.getBlockState(j.pos());
         int best=-1;float speed=-1;
-        for (int n=0;n<36;n++) {
+        for(int n=0;n<36;n++){
             int i=(inv.selectedSlot+n)%36;var s=inv.getStack(i);
-            if (!(ordinary(s)||j.work()==Work.CLEAR&&s.getItem() instanceof MiningToolItem) || s.isDamageable() && s.getMaxDamage()-s.getDamage()<2) continue;
-            boolean usable=switch(j.work()) {
-                case CLEAR -> !state.isToolRequired() || s.isSuitableFor(state);
-                case TILL -> s.getItem() instanceof HoeItem;
-                case WATER -> s.isOf(Items.WATER_BUCKET);
-                case DIRT -> s.isOf(Items.DIRT);
-                case SAND -> s.isOf(Items.SAND);
-                case SOUL_SAND -> s.isOf(Items.SOUL_SAND);
-                case LOG -> s.isOf(Items.JUNGLE_LOG);
-                case LIGHT -> s.isOf(Items.TORCH);
-                case FENCE -> family(s)==Items.OAK_FENCE;
-                case ROOF -> family(s)==Items.OAK_TRAPDOOR;
-            };
-            if (!usable) continue;
+            if(!usable(j,state,s,hand))continue;
             float score=j.work()==Work.CLEAR?s.getMiningSpeedMultiplier(state):1;
-            if (score>speed) {speed=score;best=i;}
+            if(score>speed){speed=score;best=i;}
         }
         return best;
     }
@@ -298,13 +312,7 @@ final class FarmBuilder {
     private boolean scanSite(MinecraftClient c) {
         pending.clear();
         for (int i=0;i<zone.floorSize();i++) {
-            var p=zone.cell(i);var role=role(p);
-            if(irrigation(role)||groundWork(zone,role)==Work.SAND) {
-                var bottom=c.world.getBlockState(p.down());
-                if(!replaceableFluid(bottom)&&!bottom.isSideSolidFullSquare(c.world,p.down(),Direction.UP)) {
-                    farm.buildPause(c,"Нужна сплошная опора под "+p.toShortString());return false;
-                }
-            }
+            var p=zone.cell(i);
             refresh(c,p);
         }
         for(int x=zone.minX()-1;x<=zone.maxX()+1;x++)for(int z=zone.minZ()-1;z<=zone.maxZ()+1;z++){
@@ -325,10 +333,21 @@ final class FarmBuilder {
         Job next=null;
         if(steps.contains(ground)){
             if(c.world.getBlockState(ground).isAir())next=new Job(Work.DIRT,ground);
-        }else if(zone.contains(ground))next=nextFor(zone,ground,c.world::getBlockState);
-        else for(int h=2;h>=1;h--){
+        }else if(zone.contains(ground)){
+            next=nextFor(zone,ground,pos->lavaCaps.contains(pos)&&pos.getY()>zone.minY()
+                    &&c.world.getBlockState(pos).isOf(Blocks.DIRT)?Blocks.AIR.getDefaultState():c.world.getBlockState(pos));
+        }else for(int h=2;h>=0;h--){
             var pos=ground.up(h);var state=c.world.getBlockState(pos);
-            if(!steps.contains(pos)&&!state.isAir()&&state.getFluidState().isEmpty()){next=new Job(Work.CLEAR,pos);break;}
+            if(state.isOf(Blocks.LAVA)){next=new Job(Work.SEAL,pos);break;}
+            if(h>0&&!steps.contains(pos)&&!lavaCaps.contains(pos)&&!state.isAir()&&state.getFluidState().isEmpty()){next=new Job(Work.CLEAR,pos);break;}
+        }
+        if((next!=null&&(next.work()==Work.DIRT||next.work()==Work.SAND||next.work()==Work.SOUL_SAND)
+                ||next==null&&!zone.contains(ground)&&!steps.contains(ground)&&c.world.getBlockState(ground).isAir())){
+            var top=next==null?ground:next.pos();
+            var foot=top.down();int depth=1;
+            while(depth<=4&&c.world.isChunkLoaded(foot)&&replaceableFluid(c.world.getBlockState(foot))){foot=foot.down();depth++;}
+            if(depth>1&&depth<=5&&c.world.isChunkLoaded(foot)
+                    &&c.world.getBlockState(foot).isSideSolidFullSquare(c.world,foot,Direction.UP))next=new Job(Work.DIRT,foot.up());
         }
         if(next==null)pending.remove(ground);
         else pending.put(ground,next);
@@ -351,6 +370,7 @@ final class FarmBuilder {
                 .thenComparingDouble(j->c.player.squaredDistanceTo(Vec3d.ofCenter(j.pos()))));
         Job routeJob=null,occupied=null;Approach routeApproach=null;
         for (var candidate:jobs) {
+            if(cooldowns.getOrDefault(candidate,0L)>c.world.getTime())continue;
             var options=approaches(c,candidate);
             if (options.isEmpty()) continue;
             if (candidate.work()!=Work.CLEAR&&candidate.work()!=Work.LIGHT&&candidate.work()!=Work.TILL &&
@@ -377,17 +397,19 @@ final class FarmBuilder {
                 walking=true;farm.buildStatus("Иду к "+job.pos().toShortString(),completed);return;
             }
         }
+        if(jobs.stream().anyMatch(j->cooldowns.getOrDefault(j,0L)>c.world.getTime()))return;
         Job blocked=jobs.get(0);
         farm.buildTarget(blocked.pos(),null);
+        if(c.world.getTime()>=pitRetry&&walk.beginPitEscape(c)){escapingPit=true;farm.buildStatus("Выхожу из ямы",completed);return;}
         farm.buildPause(c,"Нет подхода: "+describe(blocked.work())+" "+blocked.pos().toShortString());
     }
 
     private static int phase(Work w) {
-        return switch(w) {case CLEAR->0;case DIRT,SAND,SOUL_SAND->1;case WATER->2;case LIGHT,LOG,FENCE->3;case TILL->4;case ROOF->5;};
+        return switch(w) {case SEAL->-2;case CLEAR->0;case DIRT,SAND,SOUL_SAND->1;case WATER->2;case LIGHT,LOG,FENCE->3;case TILL->4;case ROOF->5;};
     }
 
     private static String describe(Work w) {
-        return switch(w) {case CLEAR->"Расчищаю участок";case DIRT,SAND,SOUL_SAND->"Укладываю грунт";case LOG->"Ставлю опору для какао";case WATER->"Ставлю источник воды";
+        return switch(w) {case SEAL->"Закрываю лаву";case CLEAR->"Расчищаю участок";case DIRT,SAND,SOUL_SAND->"Укладываю грунт";case LOG->"Ставлю опору для какао";case WATER->"Ставлю источник воды";
             case LIGHT->"Устанавливаю факел";case TILL->"Вспахиваю грядку";
             case FENCE->"Ставлю опору над ягодами";case ROOF->"Закрываю ягодный ряд люками";};
     }
@@ -406,7 +428,16 @@ final class FarmBuilder {
         if(steps.contains(job.pos())&&(!c.world.getBlockState(job.pos().up()).isAir()
                 ||!c.world.getBlockState(job.pos().up(2)).isAir()))error="Проход над ступенью перекрыт";
         if(!error.isEmpty()){farm.buildPause(c,error);return;}
-        int index=slot(c,job);
+        int index=slot(c,job,false);
+        if(index<0&&job.work()==Work.WATER&&beginWaterRefill(c))return;
+        if(index<0&&c.world.getTime()>=supplyRetry){
+            var needed=job;var state=c.world.getBlockState(job.pos());
+            if(farm.fetchConstruction(c,stack->usable(needed,state,stack,false)))return;
+        }
+        if(index<0&&job.work()==Work.CLEAR)index=slot(c,job,true);
+        if(index<0&&job.work()==Work.CLEAR){
+            for(int i=0;i<36;i++){var stack=c.player.getInventory().getStack(i);if(!stack.isDamageable()&&ordinary(stack)){index=i;break;}}
+        }
         if (index<0) {
             String missing=materials(c,zone).shortage(stock(c));
             farm.buildPause(c,steps.contains(job.pos())?"Нужна земля для ступеней":missing.isEmpty()?"Нужен инструмент: "+(job.work()==Work.TILL?"мотыга":c.world.getBlockState(job.pos()).getBlock().getName().getString())
@@ -414,6 +445,7 @@ final class FarmBuilder {
             return;
         }
         if (!farm.select(c,index)) {job=null;return;}
+        if(job.work()==Work.SEAL)lavaCaps.add(job.pos());
         before=c.world.getBlockState(job.pos());stable=0;began=c.world.getTime();
         if (job.work()==Work.WATER) {
             var d=hit.getPos().subtract(c.player.getEyePos());
@@ -454,7 +486,83 @@ final class FarmBuilder {
         releaseSneak(c);deadline=50;checking=true;
     }
 
+    private static boolean renewable(MinecraftClient c,BlockPos p){
+        if(!c.world.isChunkLoaded(p)||!waterSource(c.world.getBlockState(p)))return false;
+        var below=p.down();
+        if(!c.world.getBlockState(below).isSideSolidFullSquare(c.world,below,Direction.UP)
+                &&!waterSource(c.world.getBlockState(below)))return false;
+        int neighbors=0;
+        for(var d:Direction.Type.HORIZONTAL)if(waterSource(c.world.getBlockState(p.offset(d))))neighbors++;
+        return neighbors>=2;
+    }
+
+    private boolean beginWaterRefill(MinecraftClient c){
+        if(c.world.getTime()<waterRetry)return false;
+        int index=-1;
+        for(int i=0;i<36;i++)if(c.player.getInventory().getStack(i).isOf(Items.BUCKET)){index=i;break;}
+        if(index<0)return false;
+        var candidates=new ArrayList<BlockPos>();
+        for(var area:farm.config().water(zone.scope()))for(int i=0;i<area.size();i++){
+            var p=area.cell(i);if(renewable(c,p))candidates.add(p);
+        }
+        if(candidates.isEmpty())return false;
+        candidates.sort(Comparator.comparingDouble(p->c.player.squaredDistanceTo(Vec3d.ofCenter(p))));
+        waterSource=candidates.get(0);
+        if(!farm.select(c,index)){waterSource=null;return true;}
+        if(c.player.squaredDistanceTo(Vec3d.ofCenter(waterSource))>16){
+            if(!walk.beginToward(c,waterSource)){waterSource=null;return false;}
+            walkingForWater=true;
+        }else aimingForWater=true;
+        farm.buildStatus("Набираю воду",0);
+        return true;
+    }
+
+    private void refill(MinecraftClient c){
+        if(walkingForWater){
+            var result=walk.tick(c);
+            if(result==WarehouseWalk.Result.WALKING)return;
+            walkingForWater=false;
+            if(result==WarehouseWalk.Result.ARRIVED)aimingForWater=true;
+            else{waterSource=null;waterRetry=c.world.getTime()+100;}
+            return;
+        }
+        if(aimingForWater){
+            var eye=c.player.getEyePos();
+            var point=Vec3d.ofCenter(waterSource).add(0,.35,0);
+            var ray=c.world.raycast(new net.minecraft.world.RaycastContext(eye,point,net.minecraft.world.RaycastContext.ShapeType.OUTLINE,
+                    net.minecraft.world.RaycastContext.FluidHandling.SOURCE_ONLY,c.player));
+            if(ray.getBlockPos().equals(waterSource)&&renewable(c,waterSource)&&c.player.getMainHandStack().isOf(Items.BUCKET)){
+                var d=point.subtract(eye);
+                c.player.setYaw((float)Math.toDegrees(Math.atan2(-d.x,d.z)));
+                c.player.setPitch((float)-Math.toDegrees(Math.atan2(d.y,Math.hypot(d.x,d.z))));
+                waterDeadline=-1;
+            }else{waterSource=null;waterRetry=c.world.getTime()+100;}
+            aimingForWater=false;return;
+        }
+        if(waterDeadline==-1){
+            var eye=c.player.getEyePos();
+            var ray=c.world.raycast(new net.minecraft.world.RaycastContext(eye,eye.add(c.player.getRotationVec(1).multiply(4.5)),
+                    net.minecraft.world.RaycastContext.ShapeType.OUTLINE,net.minecraft.world.RaycastContext.FluidHandling.SOURCE_ONLY,c.player));
+            if(ray.getBlockPos().equals(waterSource)&&renewable(c,waterSource)&&c.player.getMainHandStack().isOf(Items.BUCKET)){
+                c.interactionManager.interactItem(c.player,Hand.MAIN_HAND);
+                waterDeadline=c.world.getTime()+45;
+            }else{waterSource=null;waterRetry=c.world.getTime()+100;}
+            return;
+        }
+        if(c.player.getMainHandStack().isOf(Items.WATER_BUCKET)){waterSource=null;return;}
+        if(c.world.getTime()>=waterDeadline){farm.log("BUILD_WATER_RETRY "+waterSource);waterSource=null;waterRetry=c.world.getTime()+100;}
+    }
+
     void tick(MinecraftClient c) {
+        if(waterSource!=null){refill(c);return;}
+        if(escapingPit){
+            var result=walk.tick(c);
+            if(result!=WarehouseWalk.Result.WALKING){
+                escapingPit=false;pitRetry=c.world.getTime()+100;
+                if(result==WarehouseWalk.Result.ARRIVED)unreachable.clear();
+            }
+            return;
+        }
         if(roofSneak){placeRoof(c);return;}
         if (walking) {
             var result=walk.tick(c);
@@ -463,6 +571,7 @@ final class FarmBuilder {
                 if (walk.failure().contains("вмешательство")) {farm.buildPause(c,"Ручное управление");return;}
                 farm.log("BUILD_ROUTE_BLOCKED "+job+" approach="+attempt.approach()+" reason="+walk.failure());
                 unreachable.add(attempt);
+                if(c.world.getTime()>=pitRetry&&walk.beginPitEscape(c)){escapingPit=true;farm.buildStatus("Выхожу из ямы",0);}
             }
             walking=false;job=null;return;
         }
@@ -483,12 +592,20 @@ final class FarmBuilder {
             if (++stable>=2) {
                 farm.log("BUILD_ACTION "+job.work()+" "+job.pos().toShortString()+" ticks="+(c.world.getTime()-began));
                 if (job.work()==Work.CLEAR) c.interactionManager.cancelBlockBreaking();
+                retries.remove(job);cooldowns.remove(job);
                 refresh(c,ground(job));checking=false;job=null;unreachable.clear();
             }
             return;
         }
         stable=0;
-        if (--deadline<=0) {farm.buildPause(c,"Сервер не подтвердил действие: "+job.pos().toShortString());return;}
+        if (--deadline<=0) {
+            int attempt=retries.merge(job,1,Integer::sum);
+            int wait=Math.min(200,20*attempt);
+            farm.log("BUILD_RETRY "+job+" attempt="+attempt+" cooldown="+wait);
+            if(job.work()==Work.CLEAR)c.interactionManager.cancelBlockBreaking();
+            cooldowns.put(job,c.world.getTime()+wait);
+            unreachable.clear();checking=false;job=null;return;
+        }
         if (job.work()!=Work.CLEAR) return;
         var state=c.world.getBlockState(job.pos());
         var hit=WarehouseWalk.visible(c,c.player.getEyePos(),job.pos());

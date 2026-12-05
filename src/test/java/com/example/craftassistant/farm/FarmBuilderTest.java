@@ -18,6 +18,14 @@ class FarmBuilderTest {
     }
     private void set(BlockPos p, Block block) {blocks.put(p,block.getDefaultState());}
 
+    @Test void lavaIsSealedWithMaterialInsteadOfMined() {
+        var p=zone.cell(0);
+        set(p,Blocks.LAVA);
+        assertEquals(new FarmBuilder.Job(FarmBuilder.Work.SEAL,p),next(p));
+        set(p.up(2),Blocks.LAVA);
+        assertEquals(new FarmBuilder.Job(FarmBuilder.Work.SEAL,p.up(2)),next(p));
+    }
+
     @Test void expansionRecognizesUnregisteredPlants() {
         assertTrue(FarmBuilder.isCrop(Blocks.POTATOES.getDefaultState()));
         assertTrue(FarmBuilder.isCrop(Blocks.ATTACHED_MELON_STEM.getDefaultState()));

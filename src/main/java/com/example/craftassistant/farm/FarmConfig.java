@@ -21,11 +21,16 @@ public final class FarmConfig {
   public boolean overlaps(Zone z){return scope.equals(z.scope)&&minX<=z.maxX&&maxX>=z.minX&&minY<=z.maxY&&maxY>=z.minY&&minZ<=z.maxZ&&maxZ>=z.minZ;}
   public BlockPos cell(long index){int w=maxX-minX+1,l=maxZ-minZ+1;int x=(int)(index%w),z=(int)((index/w)%l),y=(int)(index/((long)w*l));return new BlockPos(minX+(z%2==0?x:w-1-x),minY+y,minZ+z);}
  }
- public record Chest(String scope,int x,int y,int z,boolean supply){public BlockPos pos(){return new BlockPos(x,y,z);}}
- private record Data(List<Zone> zones,List<Chest> chests,int reserve,boolean till,boolean continuous,List<Zone> disabled,List<FarmRules.Crop> priorities){}
+ public record Chest(String scope,int x,int y,int z,boolean supply,boolean construction){public BlockPos pos(){return new BlockPos(x,y,z);}}
+ private record Data(List<Zone> zones,List<Chest> chests,int reserve,boolean till,boolean continuous,List<Zone> disabled,List<FarmRules.Crop> priorities,List<Zone> water){}
  private final Path path=FabricLoader.getInstance().getConfigDir().resolve("craft-assistant-farm.json");
  private final Gson gson=new GsonBuilder().setPrettyPrinting().create();
  private final List<Zone> zones=new ArrayList<>();private final List<Chest> chests=new ArrayList<>();
+ private final List<Zone> water=new ArrayList<>();
+ public List<Zone> water(String scope){return water.stream().filter(z->z.scope().equals(scope)).toList();}
+ public boolean addWater(Zone z){if(z.size()<1||z.size()>4096)return false;water.add(z);save();return true;}
+ public void removeWater(String scope,BlockPos p){water.removeIf(z->z.scope().equals(scope)&&z.contains(p));save();}
+ public List<Chest> construction(String scope){return chests.stream().filter(c->c.scope().equals(scope)&&c.construction()).toList();}
  private long fieldRevision;
  public long fieldRevision(){return fieldRevision;}
  private final List<Zone> disabled=new ArrayList<>();
@@ -35,15 +40,16 @@ public final class FarmConfig {
  public int priority(FarmRules.Crop crop){return priorities.indexOf(crop);}
  public void promote(FarmRules.Crop crop){priorities.remove(crop);priorities.add(0,crop);save();}
  private int reserve=32;private boolean till=true,continuous=true;
- public void load(){try{if(Files.isRegularFile(path)){var data=gson.fromJson(Files.readString(path),Data.class);if(data!=null){if(data.disabled()!=null)disabled.addAll(data.disabled());if(data.priorities()!=null){var order=new LinkedHashSet<>(data.priorities());order.remove(null);order.addAll(priorities);priorities.clear();priorities.addAll(order);}if(data.zones()!=null)zones.addAll(data.zones());if(data.chests()!=null)chests.addAll(data.chests());reserve=Math.max(1,Math.min(64,data.reserve()));till=data.till();continuous=data.continuous();}}}catch(Exception e){org.slf4j.LoggerFactory.getLogger("Craft Assistant").warn("Farm config load",e);}}
- private void save(){fieldRevision++;try{Files.createDirectories(path.getParent());var tmp=path.resolveSibling(path.getFileName()+".tmp");Files.writeString(tmp,gson.toJson(new Data(zones,chests,reserve,till,continuous,disabled,priorities)));Files.move(tmp,path,StandardCopyOption.REPLACE_EXISTING);}catch(Exception e){org.slf4j.LoggerFactory.getLogger("Craft Assistant").warn("Farm config save",e);}}
+ public void load(){try{if(Files.isRegularFile(path)){var data=gson.fromJson(Files.readString(path),Data.class);if(data!=null){if(data.water()!=null)water.addAll(data.water());if(data.disabled()!=null)disabled.addAll(data.disabled());if(data.priorities()!=null){var order=new LinkedHashSet<>(data.priorities());order.remove(null);order.addAll(priorities);priorities.clear();priorities.addAll(order);}if(data.zones()!=null)zones.addAll(data.zones());if(data.chests()!=null)chests.addAll(data.chests());reserve=Math.max(1,Math.min(64,data.reserve()));till=data.till();continuous=data.continuous();}}}catch(Exception e){org.slf4j.LoggerFactory.getLogger("Craft Assistant").warn("Farm config load",e);}}
+ private void save(){fieldRevision++;try{Files.createDirectories(path.getParent());var tmp=path.resolveSibling(path.getFileName()+".tmp");Files.writeString(tmp,gson.toJson(new Data(zones,chests,reserve,till,continuous,disabled,priorities,water)));Files.move(tmp,path,StandardCopyOption.REPLACE_EXISTING);}catch(Exception e){org.slf4j.LoggerFactory.getLogger("Craft Assistant").warn("Farm config save",e);}}
  public List<Zone> zones(String scope){return zones.stream().filter(z->z.scope().equals(scope)).toList();}
- public List<Chest> chests(String scope,boolean supply){return chests.stream().filter(z->z.scope().equals(scope)&&z.supply()==supply).toList();}
+ public List<Chest> chests(String scope,boolean supply){return chests.stream().filter(z->z.scope().equals(scope)&&!z.construction()&&z.supply()==supply).toList();}
  public boolean add(Zone z){if(z.scope().isEmpty()||z.size()<1||z.size()>262144||zones.stream().anyMatch(z::overlaps))return false;zones.add(z);save();return true;}
  public void remove(String scope,BlockPos pos){zones.removeIf(z->z.scope().equals(scope)&&z.contains(pos));save();}
  public void remove(Zone z){if(zones.remove(z)){disabled.remove(z);save();}}
  public boolean resize(Zone old,Zone next){int i=zones.indexOf(old);if(i<0||!old.scope().equals(next.scope())||next.size()<1||next.size()>262144)return false;for(int k=0;k<zones.size();k++)if(k!=i&&next.overlaps(zones.get(k)))return false;if(disabled.remove(old))disabled.add(next);zones.set(i,next);save();return true;}
- public void chest(String scope,BlockPos pos,boolean supply){if(scope.isEmpty())return;chests.removeIf(c->c.scope().equals(scope)&&c.pos().equals(pos));chests.add(new Chest(scope,pos.getX(),pos.getY(),pos.getZ(),supply));save();}
+ public void chest(String scope,BlockPos pos,boolean supply){chest(scope,pos,supply,false);}
+ public void chest(String scope,BlockPos pos,boolean supply,boolean construction){if(scope.isEmpty())return;chests.removeIf(c->c.scope().equals(scope)&&c.pos().equals(pos));chests.add(new Chest(scope,pos.getX(),pos.getY(),pos.getZ(),supply,construction));save();}
  public boolean reserved(String scope,BlockPos pos){return chests.stream().anyMatch(c->c.scope().equals(scope)&&c.pos().equals(pos));}
  public void removeChest(String scope,BlockPos pos){chests.removeIf(c->c.scope().equals(scope)&&c.pos().equals(pos));save();}
  public int reserve(){return reserve;} public void cycleReserve(){reserve=reserve==16?32:reserve==32?64:16;save();}

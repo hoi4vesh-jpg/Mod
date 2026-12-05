@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-alpha.57
+- Recover from shallow pits, stabilize construction footings, cap exposed lava within the work area, and retry unconfirmed build actions.
+- Assign construction chests and renewable water zones, replenish tools and supplies, and work barehanded when suitable tools are unavailable.
+- Label farms during resizing, expose new floor controls on the field screen, and check nearby crops during travel.
+
 ## 0.1.0-alpha.56
 - Plan supported dirt steps for existing upper and lower platforms. Preserve the step route while clearing the field perimeter.
 

@@ -11,7 +11,7 @@ import net.minecraft.util.*;
 import net.minecraft.util.math.*;
 import java.util.*;
 public final class FarmEdit {
- public enum Mode{ZONE,HARVEST,SUPPLY,RESIZE,BUILD}
+ public enum Mode{ZONE,HARVEST,SUPPLY,RESIZE,BUILD,MATERIALS,WATER}
  private static Mode mode;private static FarmRules.Crop crop=FarmRules.Crop.CARROT;
  private static String scope="";private static BlockPos first;private static boolean visible=true;
  private static FarmConfig.Zone resizing,buildSelection;
@@ -69,6 +69,13 @@ public final class FarmEdit {
     }
     return ActionResult.FAIL;
    }
+   if(mode==Mode.WATER){
+    if(c.world.getFluidState(pos.up()).isIn(net.minecraft.registry.tag.FluidTags.WATER))pos=pos.up();
+    if(first==null){first=pos.toImmutable();player.sendMessage(Text.literal("Выбери второй угол водозабора"),true);}
+    else {boolean ok=cfg.addWater(FarmConfig.Zone.of(scope,first,pos,crop));first=null;
+     player.sendMessage(Text.literal(ok?"Водозабор сохранён":"Водозабор слишком большой"),true);}
+    return ActionResult.FAIL;
+   }
    if(mode==Mode.ZONE){
     pos=ground(c,pos);
     if(first==null){first=pos.toImmutable();player.sendMessage(Text.literal("[Ферма] Первый угол. Выбери второй угол грунта."),true);}
@@ -76,8 +83,8 @@ public final class FarmEdit {
    }else if(StorageAssistant.container(c,pos)&&(world.getBlockState(pos).getBlock() instanceof ChestBlock||world.getBlockState(pos).getBlock() instanceof BarrelBlock)){
     var other=StorageAssistant.otherChestHalf(c,pos);
     if(CraftAssistantClient.SORTER.config().excluded(scope,pos)||other!=null&&CraftAssistantClient.SORTER.config().excluded(scope,other)){player.sendMessage(Text.literal("[Ферма] Сундук защищён складом"),true);return ActionResult.FAIL;}
-    cfg.chest(scope,pos,mode==Mode.SUPPLY);if(other!=null)cfg.chest(scope,other,mode==Mode.SUPPLY);
-    player.sendMessage(Text.literal("[Ферма] Назначено: "+(mode==Mode.SUPPLY?"Семена и инструменты":"Урожай")),true);
+    cfg.chest(scope,pos,mode==Mode.SUPPLY,mode==Mode.MATERIALS);if(other!=null)cfg.chest(scope,other,mode==Mode.SUPPLY,mode==Mode.MATERIALS);
+    player.sendMessage(Text.literal("[Ферма] Назначено: "+(mode==Mode.MATERIALS?"Стройматериалы":mode==Mode.SUPPLY?"Семена и инструменты":"Урожай")),true);
    }
    return ActionResult.FAIL;
   });
@@ -85,6 +92,7 @@ public final class FarmEdit {
    var c=MinecraftClient.getInstance();if(!world.isClient||player!=c.player||!editing(c))return ActionResult.PASS;
    if(hand!=Hand.MAIN_HAND||mode==Mode.RESIZE)return ActionResult.FAIL;
    var cfg=CraftAssistantClient.FARM.config();
+   if(mode==Mode.WATER){if(first!=null)first=null;else cfg.removeWater(scope,pos.up());cfg.removeWater(scope,pos);return ActionResult.FAIL;}
    if(mode==Mode.BUILD){first=null;buildSelection=null;return ActionResult.FAIL;}
    if(mode==Mode.ZONE){if(first!=null)first=null;else {var selected=cfg.zones(scope).stream().filter(z->z.contains(pos)||z.contains(ground(c,pos,z.crop()))).findFirst().orElse(null);if(selected!=null)cfg.remove(selected);}}
    else if(StorageAssistant.container(c,pos)){cfg.removeChest(scope,pos);var other=StorageAssistant.otherChestHalf(c,pos);if(other!=null)cfg.removeChest(scope,other);}
@@ -102,8 +110,8 @@ public final class FarmEdit {
     ctx.drawTextWithShadow(c.textRenderer,first==null?"ПКМ — угол на уровне грунта":"ПКМ — второй угол участка",8,20,0xFFFFFFFF);
     ctx.drawTextWithShadow(c.textRenderer,"ЛКМ — сбросить угол • F6 — меню",8,32,0xFFFFFFFF);
    }else if(editing(c)){
-    ctx.fill(5,5,280,42,0xCC172D23);ctx.drawTextWithShadow(c.textRenderer,"ФЕРМА • "+(mode==Mode.ZONE?crop.label:mode==Mode.SUPPLY?"Семена / инструменты":"Сундуки урожая"),8,8,0xFFA8E6A4);
-    ctx.drawTextWithShadow(c.textRenderer,mode==Mode.ZONE?(first==null?"ПКМ — первый угол грунта":"ПКМ — второй угол грунта"):"ПКМ — назначить сундук",8,20,0xFFFFFFFF);
+    ctx.fill(5,5,280,42,0xCC172D23);ctx.drawTextWithShadow(c.textRenderer,"ФЕРМА • "+(mode==Mode.WATER?"Водозабор":mode==Mode.MATERIALS?"Стройматериалы":mode==Mode.ZONE?crop.label:mode==Mode.SUPPLY?"Семена / инструменты":"Сундуки урожая"),8,8,0xFFA8E6A4);
+    ctx.drawTextWithShadow(c.textRenderer,(mode==Mode.ZONE||mode==Mode.WATER)?(first==null?"ПКМ — первый угол грунта":"ПКМ — второй угол грунта"):"ПКМ — назначить сундук",8,20,0xFFFFFFFF);
     ctx.drawTextWithShadow(c.textRenderer,"ЛКМ — удалить | F6 — меню | Num1 — выход",8,32,0xFFFFFFFF);
    }else if(f.hasJob()){
     int width=Math.min(270,c.getWindow().getScaledWidth()-12);ctx.fill(5,5,5+width,49,0xCC172D23);
@@ -119,7 +127,17 @@ public final class FarmEdit {
    var matrices=context.matrixStack();var cam=context.camera().getPos();matrices.push();matrices.translate(-cam.x,-cam.y,-cam.z);
    var vertices=context.consumers().getBuffer(RenderLayer.getLines());String sc=StorageConfig.scope(c);
    if(visible||editing(c)){
-    for(var z:f.config().zones(sc)){var box=new Box(z.minX(),z.minY(),z.minZ(),z.maxX()+1,z.maxY()+2,z.maxZ()+1);if(box.expand(96).contains(c.player.getPos()))draw(matrices,vertices,box,z.crop().color);}
+    int number=0;
+    for(var z:f.config().zones(sc)){number++;var box=new Box(z.minX(),z.minY(),z.minZ(),z.maxX()+1,z.maxY()+2,z.maxZ()+1);if(box.expand(96).contains(c.player.getPos()))draw(matrices,vertices,box,z.crop().color);
+     if(mode==Mode.RESIZE&&editing(c)&&box.expand(48).contains(c.player.getPos())){
+      String label=Integer.toString(number);
+      matrices.push();matrices.translate(box.getCenter().x,box.maxY+.35,box.getCenter().z);
+      matrices.multiply(context.camera().getRotation());matrices.scale(-.032f,-.032f,.032f);
+      c.textRenderer.draw(label,-c.textRenderer.getWidth(label)/2f,0,z.equals(resizing)?0xFFFFD66E:0xBFFFFFFF,true,
+       matrices.peek().getPositionMatrix(),context.consumers(),net.minecraft.client.font.TextRenderer.TextLayerType.SEE_THROUGH,0x35000000,15728880);
+      matrices.pop();
+     }
+    }
     for(boolean supply:new boolean[]{false,true})for(var chest:f.config().chests(sc,supply))if(c.player.squaredDistanceTo(Vec3d.ofCenter(chest.pos()))<4096)draw(matrices,vertices,new Box(chest.pos()).expand(.03),supply?0xE2B85A:0x74C46A);
     if(editing(c)&&resizing!=null){var z=resizing;draw(matrices,vertices,new Box(z.minX(),z.minY(),z.minZ(),z.maxX()+1,z.maxY()+2,z.maxZ()+1).expand(.035),0x88EE78);}
     if(editing(c)&&first!=null){draw(matrices,vertices,new Box(first).expand(.04),crop.color);if(c.crosshairTarget instanceof net.minecraft.util.hit.BlockHitResult hit){var z=FarmConfig.Zone.of(sc,first,mode==Mode.BUILD?hit.getBlockPos():ground(c,hit.getBlockPos()),crop);draw(matrices,vertices,new Box(z.minX(),z.minY(),z.minZ(),z.maxX()+1,z.maxY()+2,z.maxZ()+1),crop.color);}}

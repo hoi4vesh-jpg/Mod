@@ -133,7 +133,7 @@ public final class WarehouseWalk {
   double rise=height(to)-height(from),dx=to.x()-from.x(),dz=to.z()-from.z();
   boolean gap=Math.abs(dx)+Math.abs(dz)==2&&(dx==0||dz==0);
   boolean channel=waterChannel(c,from,to);
-  if(farmSafe&&!channel&&(gap||rise>.6||rise<-.6)&&(onFarmland(c,from)||onFarmland(c,to)))return false;
+  if(farmSafe&&!escapingPit&&!channel&&(gap||rise>.6||rise<-.6)&&(onFarmland(c,from)||onFarmland(c,to)))return false;
   if(dx==0&&dz==0)return climbable(c,from)||climbable(c,to);
   // A new planting or manual move can leave the player inside a bush. Only step onto a safe adjacent aisle.
   boolean berryExit=farmSafe&&Math.abs(dx)+Math.abs(dz)==1&&Math.abs(rise)<=.125
@@ -208,7 +208,26 @@ public final class WarehouseWalk {
   stop(c);if(!ready(c)){failure="ожидание свободного управления или опоры";return false;}
   goals=List.of(target);frontierSearch=true;pickupSearch=false;requiredFace=null;replans=0;startSearch(c);return true;
  }
- private boolean steppingAside;
+ private boolean steppingAside,escapingPit;
+ public boolean beginPitEscape(MinecraftClient c){
+  if(!farmSafe||!ready(c))return false;
+  var start=origin(c);
+  resetSearch(c);
+  int banks=0,open=0;
+  for(var direction:Direction.Type.HORIZONTAL){
+   int x=start.x()+direction.getOffsetX(),z=start.z()+direction.getOffsetZ();
+   for(int y:levels(c,x,z,start.y())){
+    var point=new Route3D.Point(x,y,z);
+    if(!safe(c,point))continue;
+    int rise=y-start.y();
+    if(Math.abs(rise)<=2)open++;
+    if(rise>=12&&rise<=16)banks++;
+   }
+  }
+  if(banks==0||open>1)return false;
+  stop(c);escapingPit=true;frontierSearch=true;pickupSearch=false;
+  goals=List.of(pos(start));requiredFace=null;replans=0;startSearch(c);return true;
+ }
  public boolean beginStepAside(MinecraftClient c,BlockPos occupied){
   stop(c);if(!ready(c))return false;
   goals=List.of(occupied);frontierSearch=true;pickupSearch=false;steppingAside=true;requiredFace=null;replans=0;
@@ -238,12 +257,13 @@ public final class WarehouseWalk {
   var start=origin(c);searchOrigin=start;settleTicks=0;awaitingGround=false;
   search=new Route3D.Search(start,p->edges(c,p),p->{
    if(p.equals(start))return false;
+   if(escapingPit)return p.y()-start.y()>=12;
    if(steppingAside){var t=goals.get(0);int dx=p.x()-t.getX(),dz=p.z()-t.getZ();
     return dx*dx+dz*dz>=2&&dx*dx+dz*dz<=9&&Math.abs(height(p)-t.getY())<=2;}
    if(frontierSearch){var target=goals.get(0);return pickupSearch?PickupReach.overlaps(p.x()+.5,height(p),p.z()+.5,pickupPoint.x,pickupPoint.y,pickupPoint.z):dist(p,target)<2;}
    var eye=new Vec3d(p.x()+.5,height(p)+(lowerSide?1.27:1.62),p.z()+.5);
    return goals.stream().filter(t->eye.squaredDistanceTo(Vec3d.ofCenter(t))<=25).anyMatch(t->visible(c,eye,t,requiredFace,lowerSide)!=null);
-  },p->goals.stream().mapToDouble(t->dist(p,t)).min().orElse(0),pickupSearch?(pickupPoint.squaredDistanceTo(c.player.getPos())<=49?96:320):steppingAside?72:10000);
+  },p->goals.stream().mapToDouble(t->dist(p,t)).min().orElse(0),pickupSearch?(pickupPoint.squaredDistanceTo(c.player.getPos())<=49?96:320):steppingAside||escapingPit?72:10000);
  }
  private Result recover(MinecraftClient c,String why){
   failure=why;
@@ -271,7 +291,7 @@ public final class WarehouseWalk {
    if(result==Route3D.State.SEARCHING)return Result.WALKING;
    int examined=search.expanded();route=search.result();search=null;
    lastPlan="result="+result+" nodes="+examined+" targets="+goals.size()+" steps="+route.size()+" start="+searchOrigin;
-   if(result!=Route3D.State.FOUND&&(!frontierSearch||pickupSearch||steppingAside)){route=List.of();}
+   if(result!=Route3D.State.FOUND&&(!frontierSearch||pickupSearch||steppingAside||escapingPit)){route=List.of();}
    if(!prepare())return blocked(c,"поиск "+result+" узлов="+examined+" целей="+goals.size());
    return Result.WALKING;
   }
@@ -332,5 +352,5 @@ public final class WarehouseWalk {
   c.options.forwardKey.setPressed(true);ownsForward=true;return Result.WALKING;
  }
  private void release(MinecraftClient c){if(ownsForward)c.options.forwardKey.setPressed(false);if(ownsJump)c.options.jumpKey.setPressed(false);if(ownsSprint){c.options.sprintKey.setPressed(false);if(c.player!=null)c.player.setSprinting(false);}ownsForward=ownsJump=ownsSprint=false;}
- public void stop(MinecraftClient c){release(c);steppingAside=false;route=List.of();search=null;awaitingGround=false;}
+ public void stop(MinecraftClient c){release(c);steppingAside=escapingPit=false;route=List.of();search=null;awaitingGround=false;}
 }

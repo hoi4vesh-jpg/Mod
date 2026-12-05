@@ -59,6 +59,8 @@ public final class FarmScreen extends Screen{
    btn("Режим: "+(config.continuous()?"непрерывный":"один обход"),2,0,2,()->{if(editable()){config.toggleContinuous();refresh();}});
    btn("Отчёт фермы",3,0,2,()->page(Page.REPORT));
    btn("Зоны: "+(FarmEdit.visible()?"видны":"скрыты"),4,0,2,()->{FarmEdit.toggle();refresh();});
+   btn("Стройматериалы",5,0,1,()->edit(FarmEdit.Mode.MATERIALS));
+   btn("Водозабор",5,1,1,()->edit(FarmEdit.Mode.WATER));
    btn("Назад",6,0,2,()->page(Page.MAIN));return;
   }
   if(page==Page.REPORT){btn("Назад",6,0,2,()->page(Page.SETTINGS));return;}
@@ -67,6 +69,8 @@ public final class FarmScreen extends Screen{
    btn(config.enabled(field)?"Поле включено":"Поле выключено",1,0,2,()->{config.toggle(field);refresh();});
    btn("Приоритет культуры: "+(config.priority(field.crop())+1)+" • поднять на первое",2,0,2,()->{config.promote(field.crop());refresh();});
    btn("Размер и перестройка",3,0,2,()->{dx=dz=0;page(Page.SIZE);});
+   btn("Этаж выше",4,0,1,()->message=farm().proposeFloor(client,field,true));
+   btn("Этаж ниже",4,1,1,()->message=farm().proposeFloor(client,field,false));
    btn("Назад",6,0,2,()->page(Page.ZONES));return;
   }
   if(page==Page.SIZE){
@@ -85,7 +89,7 @@ public final class FarmScreen extends Screen{
   var zones=config.zones(scope);offset=Math.max(0,Math.min(offset,Math.max(0,zones.size()-1)));
   for(int i=0;i<Math.min(5,zones.size()-offset);i++){
    var z=zones.get(offset+i);int row=i;
-   btn(z.crop().label+(z.built()?" • "+(z.maxX()-z.minX()+1)+"×"+(z.maxZ()-z.minZ()+1):" • границы"),row,0,1,()->{if(farm().canEditFields()){field=z;page(Page.FIELD);}else message="Сначала нажми «Стоп»";});
+   btn("№"+(offset+i+1)+" "+z.crop().label+(z.built()?" • "+(z.maxX()-z.minX()+1)+"×"+(z.maxZ()-z.minZ()+1):" • границы"),row,0,1,()->{if(farm().canEditFields()){field=z;page(Page.FIELD);}else message="Сначала нажми «Стоп»";});
    btn("Удалить",row,1,1,()->{if(editable()){config.remove(z);refresh();}});
   }
   btn("‹",5,0,1,()->{offset=Math.max(0,offset-5);refresh();});btn("›",5,1,1,()->{offset=Math.min(Math.max(0,zones.size()-1),offset+5);refresh();});btn("Назад",6,0,2,()->page(Page.MAIN));
