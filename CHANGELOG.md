@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.69
+- Continue startup inventory cleanup across construction chests and use all enabled zones in every farm trial.
+- Maintain farm motion across nearby waypoints and start sprinting on safe flat sections sooner.
+- Resume cane blueprints from existing blocks and carts, build legacy track stops early, and defer failed cart cells while independent work continues.
+
+
 ## 0.1.0-alpha.68
 - Partition the upper cane beds with glass to keep harvested items above their collectors.
 

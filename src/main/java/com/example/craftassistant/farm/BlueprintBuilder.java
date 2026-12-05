@@ -25,6 +25,7 @@ final class BlueprintBuilder {
  private final Map<Face,Long> blocked=new HashMap<>();
  private static final int CART_SETTLE_TICKS=20;
  private final Set<BlockPos> confirmedCartUse=new HashSet<>();
+ private final Map<BlockPos,String> deferredCarts=new LinkedHashMap<>();
  private final Map<BlockPos,Integer> cartAttempts=new HashMap<>();
  private boolean placingCart,hadCart;
  private long cartStable,cartInventory;
@@ -47,11 +48,15 @@ final class BlueprintBuilder {
        ||config.zones(scope).stream().anyMatch(z->z.contains(p)||z.contains(p.down())))return "Пересечение с выбранной зоной: "+p.toShortString();
    var cell=plan.at(p);var state=c.world.getBlockState(p);
    if(cell!=null&&cell.matches(state))continue;
+   if(isTransientPiston(state))continue;
    if(cell==null&&(state.isOf(Blocks.WATER)&&(plan.design.mobs()||plan.channel(p))||plan.design.plants()&&
       (state.isOf(Blocks.BAMBOO)||state.isOf(Blocks.SUGAR_CANE))))continue;
    if(!replaceable(state,cell)&&!clearable(c,p,state))return "Защищённое препятствие "+p.toShortString()+" • "+state.getBlock().getName().getString();
   }
   return "";
+ }
+ private static boolean isTransientPiston(BlockState state){
+  return state.isOf(Blocks.MOVING_PISTON)||state.isOf(Blocks.PISTON_HEAD);
  }
  private static boolean clearable(MinecraftClient c,BlockPos pos,BlockState state){
   return !state.hasBlockEntity()&&state.getFluidState().isEmpty()
@@ -80,15 +85,30 @@ final class BlueprintBuilder {
   return true;
  }
  private boolean enclosedRail(MinecraftClient c,BlockPos rail){
-  return enclosedRail(rail,p->c.world.getBlockState(p).isSideSolidFullSquare(c.world,p,Direction.UP));
+  return plan.railStops(rail).stream()
+      .allMatch(p->c.world.getBlockState(p).isSideSolidFullSquare(c.world,p,Direction.UP));
  }
  private boolean cart(MinecraftClient c,Blueprint.Cell cell){
   return cell.block()==Blocks.RAIL&&c.world.getBlockState(cell.pos()).isOf(Blocks.RAIL);
  }
  private boolean done(MinecraftClient c,Blueprint.Cell cell,BlockState state){
   if(!cell.matches(state))return false;
-  return cell.block()!=Blocks.RAIL||!c.world.getEntitiesByClass(net.minecraft.entity.vehicle.HopperMinecartEntity.class,
-      new Box(cell.pos()).contract(.2),entity->entity.isAlive()&&entity.getBlockPos().equals(cell.pos())).isEmpty();
+  return cell.block()!=Blocks.RAIL||cartAt(c,cell.pos());
+ }
+ static boolean cartOnRail(BlockPos rail,Vec3d entity){
+  return (int)Math.floor(entity.x)==rail.getX()&&(int)Math.floor(entity.z)==rail.getZ()
+      &&Math.abs(entity.y-rail.getY())<.65;
+ }
+ private boolean cartAt(MinecraftClient c,BlockPos rail){
+  return !c.world.getEntitiesByClass(net.minecraft.entity.vehicle.HopperMinecartEntity.class,
+      new Box(rail).expand(.2,.6,.2),entity->entity.isAlive()&&cartOnRail(rail,entity.getPos())).isEmpty();
+ }
+ private void deferCart(BlockPos rail,String reason){
+  if(deferredCarts.putIfAbsent(rail,reason)==null)farm.log("BLUEPRINT_CART_DEFER "+rail.toShortString()+" reason="+reason);
+ }
+ private boolean dependsOnCart(Blueprint.Cell cell){
+  var position=cell.pos();
+  return deferredCarts.keySet().stream().anyMatch(rail->position.getX()==rail.getX()&&position.getZ()==rail.getZ()&&position.getY()>=rail.getY());
  }
  private Item needed(MinecraftClient c,Blueprint.Cell cell){return cart(c,cell)?Items.HOPPER_MINECART:cell.item();}
  private boolean gate(MinecraftClient c,Blueprint.Cell cell){return cell.block()==Blocks.OAK_FENCE_GATE&&c.world.getBlockState(cell.pos()).isOf(cell.block());}
@@ -224,7 +244,7 @@ final class BlueprintBuilder {
     placingCart=false;waiting=false;target=null;
     if(confirmedCartUse.contains(pos)||cartAttempts.getOrDefault(pos,0)>=3){
      farm.log("BLUEPRINT_CART_UNCONFIRMED "+pos.toShortString());
-     farm.buildPause(c,"Вагонетка не закрепилась • "+pos.toShortString());return;
+     deferCart(pos,"Сервер не подтвердил устойчивую вагонетку");return;
     }
     retry.put(pos,now+100);return;
    }
@@ -254,9 +274,11 @@ final class BlueprintBuilder {
     }else{
      placingCart=cart(c,cell);
      if(placingCart){
-      if(done(c,cell,c.world.getBlockState(cell.pos()))){target=null;return;}
+      if(done(c,cell,c.world.getBlockState(cell.pos()))){target=null;placingCart=false;return;}
       if(!enclosedRail(c,cell.pos())||confirmedCartUse.contains(cell.pos())){
-       farm.buildPause(c,"Проверь упоры и вагонетку • "+cell.pos().toShortString());return;
+       deferCart(cell.pos(),confirmedCartUse.contains(cell.pos())?"Вагонетка уже была взята":"Отсутствуют упоры");
+       if(sneaking)c.options.sneakKey.setPressed(false);
+       sneaking=false;placingCart=false;target=null;return;
       }
       hadCart=false;cartInventory=c.player.getInventory().count(Items.HOPPER_MINECART);
       cartAttempts.merge(cell.pos(),1,Integer::sum);
@@ -273,6 +295,8 @@ final class BlueprintBuilder {
    sneaking=false;return;
   }
   placingCart=false;
+  deferredCarts.entrySet().removeIf(entry->cartAt(c,entry.getKey())
+      ||entry.getValue().equals("Отсутствуют упоры")&&enclosedRail(c,entry.getKey()));
   var remaining=new ArrayList<Blueprint.Cell>();
   var demand=new HashMap<Item,Integer>();
   for(var cell:plan.cells())if(!done(c,cell,c.world.getBlockState(cell.pos()))){
@@ -283,7 +307,8 @@ final class BlueprintBuilder {
   int completed=plan.cells().size()-remaining.size();
   var obstacles=new ArrayList<BlockPos>();
   for(var p:plan.clearance())if(!replaceable(c.world.getBlockState(p),null)&&!preserved(p,c.world.getBlockState(p)))obstacles.add(p);
-  for(var cell:remaining)if(!replaceable(c.world.getBlockState(cell.pos()),cell)&&cell.block()!=c.world.getBlockState(cell.pos()).getBlock())obstacles.add(cell.pos());
+  for(var cell:remaining)if(!replaceable(c.world.getBlockState(cell.pos()),cell)&&cell.block()!=c.world.getBlockState(cell.pos()).getBlock()
+      &&!isTransientPiston(c.world.getBlockState(cell.pos())))obstacles.add(cell.pos());
   obstacles.sort(Comparator.comparingDouble(p->p.getSquaredDistance(c.player.getBlockPos())));
   for(var p:obstacles)if(retry.getOrDefault(p,0L)<=now&&clear(c,p,completed))return;
   if(remaining.isEmpty()&&obstacles.isEmpty()&&access.isEmpty()){
@@ -302,6 +327,15 @@ final class BlueprintBuilder {
   if(!access.isEmpty()){
    remaining.clear();remaining.add(access.peek());demand.merge(plan.material().asItem(),access.size(),Integer::sum);
   }
+  if(!deferredCarts.isEmpty()){
+   remaining.removeIf(this::dependsOnCart);
+   if(remaining.isEmpty()&&access.isEmpty()){
+    var issue=deferredCarts.entrySet().iterator().next();
+    farm.buildTarget(issue.getKey(),null);
+    farm.buildStatus(issue.getValue()+" • "+issue.getKey().toShortString()+" • остальные работы завершены",completed);
+    return;
+   }
+  }
   if(remaining.isEmpty())return;
   int done=completed;
   remaining.sort(Comparator.comparingInt(Blueprint.Cell::phase).thenComparingDouble(cell->cell.pos().getSquaredDistance(c.player.getBlockPos())));
@@ -311,13 +345,21 @@ final class BlueprintBuilder {
    if(cell.phase()!=phase)break;
    var p=cell.pos();
    if(!c.world.isChunkLoaded(p)){farm.buildPause(c,"Подойди ближе к "+p.toShortString());return;}
+   if(isTransientPiston(c.world.getBlockState(p)))continue;
    if(!cart(c,cell)&&!replaceable(c.world.getBlockState(p),cell)){
     if(retry.getOrDefault(p,0L)<=now&&clear(c,p,done))return;
     continue;
    }
    if(retry.getOrDefault(p,0L)>now)continue;
-   if(cart(c,cell)&&(!enclosedRail(c,p)||confirmedCartUse.contains(p))){
-    farm.buildPause(c,"Проверь упоры и вагонетку на "+p.toShortString());return;
+   if(cart(c,cell)){
+    if(confirmedCartUse.contains(p)){deferCart(p,"Вагонетка уже была взята");return;}
+    if(!enclosedRail(c,p)){deferCart(p,"Отсутствуют упоры");return;}
+    // A previous run may have placed the bed before it detected the missing cart.
+    // Reopen only this blueprint's own bed, then install the cart before rebuilding it.
+    var cover=plan.at(p.up());
+    if(cover!=null&&cover.matches(c.world.getBlockState(p.up()))&&cover.block()==plan.caneSoil()){
+     if(retry.getOrDefault(p.up(),0L)<=now&&clear(c,p.up(),done))return;
+    }
    }
    boolean toggle=gate(c,cell);int index=slot(c,cell);
    if(!toggle&&index<0){if(missing==null)missing=cell;continue;}

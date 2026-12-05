@@ -852,6 +852,15 @@ checks["farm releases movement before selecting food and holds use until cleanup
     and meal.index("walk.stop(c)") < meal.index("!select(c,food)") < meal.index("interactItem(c.player,hand)")
     and "if(eating){eat(c);return;}" in farm
 )
+checks["farm cleanup preserves the chest route until all destinations have been tried"] = (
+    "if(clearBackpack&&retry&&find" in farm
+    and "FARM_BACKPACK_NEXT" in farm and "FARM_BACKPACK_NO_DESTINATION" in farm
+    and "if(clearBackpack&&(stage==Stage.SCAN||stage==Stage.ACT))" in farm
+)
+checks["farm trials include all enabled crop zones"] = (
+    "start(c,null);" in farm[farm.index("public void startTrial"):farm.index(" private List<FarmRules.Crop> trialCrops")]
+    and '" crops="+trialCrops()' in farm
+)
 failed = [name for name, ok in checks.items() if not ok]
 for name, ok in checks.items():
     print(f"[{'PASS' if ok else 'FAIL'}] {name}")

@@ -29,6 +29,20 @@ class BlueprintTest {
   var previous=Blueprint.create(Blueprint.Design.CANE,3,Blocks.STONE,BlockPos.ORIGIN,0,false,Blocks.SAND,false);
   assertEquals(3,previous.cells().stream().filter(c->c.block()==Blocks.BARREL).count());
  }
+ @Test void legacyModuleBuildsAllTrackStopsBeforeMissingCarts(){
+  var plan=Blueprint.create(Blueprint.Design.CANE,2,Blocks.STONE,BlockPos.ORIGIN,1,true,Blocks.SAND,false);
+  var rail=plan.at(plan.position(2,1,1));
+  assertTrue(plan.railStops(rail.pos()).contains(plan.position(0,1,1)));
+  assertTrue(plan.railStops(rail.pos()).contains(plan.position(5,1,1)));
+  assertEquals(10,plan.railStops(rail.pos()).size());
+  for(var stop:plan.railStops(rail.pos()))assertTrue(plan.at(stop).phase()<rail.phase());
+ }
+ @Test void existingCartCanBeOffCenterWithoutBelongingToNeighboringRail(){
+  var rail=new BlockPos(-2,6,12);
+  assertTrue(BlueprintBuilder.cartOnRail(rail,new Vec3d(-1.9,6.45,12.1)));
+  assertFalse(BlueprintBuilder.cartOnRail(rail,new Vec3d(-1,6.1,12.1)));
+  assertFalse(BlueprintBuilder.cartOnRail(rail,new Vec3d(-1.9,7.1,12.1)));
+ }
  @Test void expansionPreservesEveryExistingModule(){
   var small=Blueprint.create(Blueprint.Design.BAMBOO,1,Blocks.STONE,BlockPos.ORIGIN);
   var large=Blueprint.create(Blueprint.Design.BAMBOO,3,Blocks.STONE,BlockPos.ORIGIN);

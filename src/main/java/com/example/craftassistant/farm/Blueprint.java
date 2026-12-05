@@ -93,15 +93,17 @@ public final class Blueprint {
    else if(i<5)put(x,0,1,Blocks.HOPPER,Direction.WEST,11+i);
    boolean edge=i==0||i==5;
    for(int y=1;y<=4+lift;y++)put(x,y,0,Blocks.GLASS,null,70+y);
+   if(track)put(x,1,0,Blocks.GLASS,null,15);
    if(edge){
     for(int y=1;y<=4+lift;y++)put(x,y,1,Blocks.GLASS,null,70+y);
     for(int y=1;y<=1+lift;y++)put(x,y,2,frame);
+    if(track)put(x,1,1,Blocks.GLASS,null,15);
     continue;
    }
    if(track)put(x,1,1,Blocks.RAIL,null,17);
    put(x,1+lift,1,design==Design.CANE?caneSoil:Blocks.MUD,null,20);
    for(int y=1;y<=1+lift;y++)put(x,y,3,frame,null,20);
-   if(track)put(x,1,2,frame,null,20);
+   if(track)put(x,1,2,frame,null,15);
    put(x,1+lift,2,design==Design.CANE?Blocks.WATER:frame,null,25);
    put(x,2+lift,2,frame,null,30);put(x,2+lift,3,frame,null,30);
    put(x,3+lift,2,Blocks.PISTON,Direction.NORTH,40);put(x,3+lift,3,frame,null,40);
@@ -156,6 +158,25 @@ public final class Blueprint {
   int y=caneSoil==Blocks.MUD?1:2;
   for(int x=1;x<(caneSoil==Blocks.MUD?modules*4+1:modules*8);x++)if(position(x,y,2).equals(pos))return true;
   return false;
+ }
+ /** Include both ends and the sides of each legacy straight rail segment. */
+ Set<BlockPos> railStops(BlockPos rail){
+  var stops=new LinkedHashSet<BlockPos>();
+  if(longCane){
+   for(var side:Direction.Type.HORIZONTAL)stops.add(rail.offset(side));
+   return stops;
+  }
+  var forward=direction(Direction.EAST);
+  for(var end:List.of(forward,forward.getOpposite())){
+   var p=rail;
+   while(at(p)!=null&&at(p).block()==Blocks.RAIL){
+    stops.add(p.offset(forward.rotateYClockwise()));
+    stops.add(p.offset(forward.rotateYCounterclockwise()));
+    p=p.offset(end);
+   }
+   stops.add(p);
+  }
+  return stops;
  }
  private void house(int width){
   volume(0,0,0,width-1,4,5);

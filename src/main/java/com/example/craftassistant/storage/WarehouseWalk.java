@@ -291,7 +291,7 @@ public final class WarehouseWalk {
   return blocked(c,why);
  }
  private boolean prepare(){if(route.size()<2){route=List.of();return false;}index=1;budget=route.size()*40+40;stalled=0;lastDistance=Double.MAX_VALUE;return true;}
- public boolean manualInput(MinecraftClient c){return c.options.backKey.isPressed()||c.options.leftKey.isPressed()||c.options.rightKey.isPressed()||(!ownsJump&&c.options.jumpKey.isPressed())||c.options.sneakKey.isPressed()||(!ownsSprint&&c.options.sprintKey.isPressed());}
+ public boolean manualInput(MinecraftClient c){return c.options.backKey.isPressed()||c.options.leftKey.isPressed()||c.options.rightKey.isPressed()||(!ownsJump&&c.options.jumpKey.isPressed())||c.options.sneakKey.isPressed();}
  public Result tick(MinecraftClient c){
   if(c.player==null||c.world==null)return blocked(c,"нет мира");
   if(awaitingGround){
@@ -338,7 +338,14 @@ public final class WarehouseWalk {
    if(index>=route.size()){stop(c);return Result.ARRIVED;}
    var following=route.get(index);
    boolean straight=next.y()==prev.y()&&following.y()==next.y()&&following.x()-next.x()==next.x()-prev.x()&&following.z()-next.z()==next.z()-prev.z();
-   if(!straight)release(c);return Result.WALKING;
+   if(!farmSafe){
+    if(!straight)release(c);
+    return Result.WALKING;
+   }
+   prev=next;next=following;
+   if(!safe(c,next)||!transition(c,prev,next))return recover(c,"препятствие у "+pos(next).toShortString());
+   dx=next.x()+.5-c.player.getX();dz=next.z()+.5-c.player.getZ();distance=Math.hypot(dx,dz);
+   vertical=next.x()==prev.x()&&next.z()==prev.z();
   }
   double progress=distance+Math.abs(height(next)-c.player.getY())*.35;
   if(progress+.012<lastDistance){lastDistance=progress;stalled=0;}else if(++stalled>45)return recover(c,"нет движения к "+pos(next).toShortString());
@@ -365,12 +372,16 @@ public final class WarehouseWalk {
   jump=jump&&Math.abs(delta)<20&&!waterChannel(c,prev,next);
   c.options.jumpKey.setPressed(jump);ownsJump=jump;
   boolean sprint=false;
-  if(!ascend&&!slippery(c,next)&&!slippery(c,prev)&&next.y()==prev.y()&&index+2<route.size()&&distance>.45&&c.player.getHungerManager().getFoodLevel()>6){
+  if(farmSafe){
+   sprint=!ascend&&!gap&&!pickupSearch&&!steppingAside&&!escapingPit&&next.y()==prev.y()
+       &&!slippery(c,next)&&!slippery(c,prev)&&Math.abs(delta)<35
+       &&c.player.getHungerManager().getFoodLevel()>6&&(index+1<route.size()||distance>.75);
+  }else if(!ascend&&!slippery(c,next)&&!slippery(c,prev)&&next.y()==prev.y()&&index+2<route.size()&&distance>.45&&c.player.getHungerManager().getFoodLevel()>6){
    var a=route.get(index+1);var b=route.get(index+2);
    sprint=a.y()==next.y()&&b.y()==next.y()&&a.x()-next.x()==next.x()-prev.x()&&a.z()-next.z()==next.z()-prev.z()&&b.x()-a.x()==a.x()-next.x()&&b.z()-a.z()==a.z()-next.z();
   }
-  c.options.sprintKey.setPressed(sprint);ownsSprint=sprint;
-  if(!sprint)c.player.setSprinting(false);
+  if(sprint){c.options.sprintKey.setPressed(true);ownsSprint=true;}
+  else if(ownsSprint){c.options.sprintKey.setPressed(false);ownsSprint=false;c.player.setSprinting(false);}
   c.options.forwardKey.setPressed(true);ownsForward=true;return Result.WALKING;
  }
  private void release(MinecraftClient c){if(ownsForward)c.options.forwardKey.setPressed(false);if(ownsJump)c.options.jumpKey.setPressed(false);if(ownsSprint){c.options.sprintKey.setPressed(false);if(c.player!=null)c.player.setSprinting(false);}ownsForward=ownsJump=ownsSprint=false;}
