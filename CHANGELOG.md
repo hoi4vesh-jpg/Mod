@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.50 — 2026-12-05
+- Group harvest pickups, approach reachable drops from the bank with a bounded local search, and choose nearby visible crops within spatial tiles.
+- Add farm water escape and a selectable 9×9 irrigated, lit field builder with checked block interactions, protected containers and resource-aware resume.
+
 ## 0.1.0-alpha.49 — 2026-12-05
 - Add interactive six-face farm-zone resizing from the zone list. Protect against overlapping areas, invalid height and volume; remove only the explicitly selected zone.
 - Before farm chest interaction select an empty or ordinary hand, reject the learned pickaxe GUI, recover from unexpected empty-cursor menus, and try other chests. Crafting resource scans skip farm-reserved chests too.

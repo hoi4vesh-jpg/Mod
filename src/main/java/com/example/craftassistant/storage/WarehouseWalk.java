@@ -93,16 +93,31 @@ public final class WarehouseWalk {
   return b==Blocks.ICE||b==Blocks.PACKED_ICE||b==Blocks.BLUE_ICE||b==Blocks.FROSTED_ICE||b==Blocks.SLIME_BLOCK;
  }
  private boolean onFarmland(MinecraftClient c,Route3D.Point p){return c.world.getBlockState(BlockPos.ofFloored(p.x()+.5,height(p)-.08,p.z()+.5)).isOf(Blocks.FARMLAND);}
+ // A single open irrigation channel can be crossed by wading between two safe banks.
+ private boolean waterChannel(MinecraftClient c,Route3D.Point from,Route3D.Point to){
+  int dx=to.x()-from.x(),dz=to.z()-from.z();
+  if(!farmSafe||Math.abs(dx)+Math.abs(dz)!=2||dx!=0&&dz!=0||Math.abs(to.y()-from.y())>2)return false;
+  var middle=BlockPos.ofFloored(from.x()+dx*.5+.5,Math.min(height(from),height(to))-.1,from.z()+dz*.5+.5);
+  var state=c.world.getBlockState(middle);
+  return state.isOf(Blocks.WATER)&&c.world.getBlockState(middle.up()).getCollisionShape(c.world,middle.up()).isEmpty();
+ }
+ public BlockPos intendedBank(MinecraftClient c){
+  if(index<=0||index>=route.size())return null;
+  var next=route.get(index);
+  return waterChannel(c,route.get(index-1),next)?pos(next):null;
+ }
  private boolean transition(MinecraftClient c,Route3D.Point from,Route3D.Point to){
   double rise=height(to)-height(from),dx=to.x()-from.x(),dz=to.z()-from.z();
   boolean gap=Math.abs(dx)+Math.abs(dz)==2&&(dx==0||dz==0);
-  if(farmSafe&&(gap||rise>.6||rise<-.6)&&(onFarmland(c,from)||onFarmland(c,to)))return false;
+  boolean channel=waterChannel(c,from,to);
+  if(farmSafe&&!channel&&(gap||rise>.6||rise<-.6)&&(onFarmland(c,from)||onFarmland(c,to)))return false;
   if(dx==0&&dz==0)return climbable(c,from)||climbable(c,to);
   for(double f:new double[]{0,.25,.5,.75,1}){
    double x=from.x()+.5+dx*f,z=from.z()+.5+dz*f;
    double y=Math.max(height(from),height(to));
+   if(channel)y=Math.ceil(y);
    if(gap||rise>.6)y+=Math.sin(Math.PI*f)*.30;
-   if(gap&&f>0&&f<1&&hazardous(c,BlockPos.ofFloored(x,height(from)-.05,z)))return false;
+   if(gap&&!channel&&f>0&&f<1&&hazardous(c,BlockPos.ofFloored(x,height(from)-.05,z)))return false;
    if(!clear(c,x,y,z))return false;
   }
   return true;
@@ -130,8 +145,9 @@ public final class WarehouseWalk {
   for(var d:dirs){
    boolean diagonal=d[0]!=0&&d[1]!=0,gap=Math.abs(d[0])+Math.abs(d[1])==2&&!diagonal;
    for(int y:levels(c,p.x()+d[0],p.z()+d[1],p.y())){
-    int dy=y-p.y();if(dy>16||dy< -24||diagonal&&Math.abs(dy)>8||gap&&dy!=0)continue;
+    int dy=y-p.y();if(dy>16||dy< -24||diagonal&&Math.abs(dy)>8||gap&&dy!=0&&(!farmSafe||Math.abs(dy)>2))continue;
     var next=new Route3D.Point(p.x()+d[0],y,p.z()+d[1]);
+    if(gap&&dy!=0&&!waterChannel(c,p,next))continue;
     if(gap&&safeCache.computeIfAbsent(new Route3D.Point(p.x()+d[0]/2,p.y(),p.z()+d[1]/2),k->safe(c,k)))continue;
     if(safeCache.computeIfAbsent(next,k->safe(c,k))&&transition(c,p,next))
       out.add(new Route3D.Edge(next,(gap?4.5:diagonal?1.42:1)+Math.abs(dy)*.10+(dy>9?.6:0)+(slippery(c,next)?1:0)));
@@ -156,27 +172,38 @@ public final class WarehouseWalk {
   stop(c);if(!ready(c)){failure="ожидание свободного управления или опоры";return false;}
   goals=List.of(target);frontierSearch=true;pickupSearch=false;requiredFace=null;replans=0;startSearch(c);return true;
  }
- public boolean beginPickup(MinecraftClient c,BlockPos target){
-  stop(c);if(!ready(c))return false;goals=List.of(target);frontierSearch=true;pickupSearch=true;requiredFace=null;replans=0;startSearch(c);return true;
+ private boolean steppingAside;
+ public boolean beginStepAside(MinecraftClient c,BlockPos occupied){
+  stop(c);if(!ready(c))return false;
+  goals=List.of(occupied);frontierSearch=true;pickupSearch=false;steppingAside=true;requiredFace=null;replans=0;
+  startSearch(c);return true;
+ }
+ private Vec3d pickupPoint;
+ public boolean beginPickup(MinecraftClient c,Vec3d point){
+  stop(c);if(!ready(c)||point.squaredDistanceTo(c.player.getPos())>144)return false;
+  pickupPoint=point;goals=List.of(BlockPos.ofFloored(point));frontierSearch=true;pickupSearch=true;
+  requiredFace=null;replans=0;startSearch(c);return true;
  }
  private void startSearch(MinecraftClient c){
   resetSearch(c);release(c);route=List.of();
   var start=origin(c);searchOrigin=start;settleTicks=0;awaitingGround=false;
   search=new Route3D.Search(start,p->edges(c,p),p->{
    if(p.equals(start))return false;
-   if(frontierSearch){var target=goals.get(0);return pickupSearch?p.x()==target.getX()&&p.z()==target.getZ()&&Math.abs(height(p)-target.getY())<=1.5:dist(p,target)<2;}
+   if(steppingAside){var t=goals.get(0);int dx=p.x()-t.getX(),dz=p.z()-t.getZ();
+    return dx*dx+dz*dz>=2&&dx*dx+dz*dz<=9&&Math.abs(height(p)-t.getY())<=2;}
+   if(frontierSearch){var target=goals.get(0);return pickupSearch?PickupReach.overlaps(p.x()+.5,height(p),p.z()+.5,pickupPoint.x,pickupPoint.y,pickupPoint.z):dist(p,target)<2;}
    var eye=new Vec3d(p.x()+.5,height(p)+1.62,p.z()+.5);
    return goals.stream().filter(t->eye.squaredDistanceTo(Vec3d.ofCenter(t))<=25).anyMatch(t->visible(c,eye,t,requiredFace)!=null);
-  },p->goals.stream().mapToDouble(t->dist(p,t)).min().orElse(0),10000);
+  },p->goals.stream().mapToDouble(t->dist(p,t)).min().orElse(0),pickupSearch||steppingAside?72:10000);
  }
  private Result recover(MinecraftClient c,String why){
   failure=why;
   if(index>0&&index<route.size())blockedEdges.put(new FailedEdge(route.get(index-1),route.get(index)),System.currentTimeMillis()+30000);
-  if(++replans<=4){release(c);route=List.of();if(ready(c))startSearch(c);else{search=null;awaitingGround=true;settleTicks=0;}return Result.WALKING;}
+  if(++replans<=(pickupSearch?0:4)){release(c);route=List.of();if(ready(c))startSearch(c);else{search=null;awaitingGround=true;settleTicks=0;}return Result.WALKING;}
   return blocked(c,why);
  }
  private boolean prepare(){if(route.size()<2){route=List.of();return false;}index=1;budget=route.size()*40+40;stalled=0;lastDistance=Double.MAX_VALUE;return true;}
- private boolean manualInput(MinecraftClient c){return c.options.backKey.isPressed()||c.options.leftKey.isPressed()||c.options.rightKey.isPressed()||(!ownsJump&&c.options.jumpKey.isPressed())||c.options.sneakKey.isPressed()||(!ownsSprint&&c.options.sprintKey.isPressed());}
+ public boolean manualInput(MinecraftClient c){return c.options.backKey.isPressed()||c.options.leftKey.isPressed()||c.options.rightKey.isPressed()||(!ownsJump&&c.options.jumpKey.isPressed())||c.options.sneakKey.isPressed()||(!ownsSprint&&c.options.sprintKey.isPressed());}
  public Result tick(MinecraftClient c){
   if(c.player==null||c.world==null)return blocked(c,"нет мира");
   if(awaitingGround){
@@ -195,7 +222,7 @@ public final class WarehouseWalk {
    if(result==Route3D.State.SEARCHING)return Result.WALKING;
    int examined=search.expanded();route=search.result();search=null;
    lastPlan="result="+result+" nodes="+examined+" targets="+goals.size()+" steps="+route.size()+" start="+searchOrigin;
-   if(result!=Route3D.State.FOUND&&(!frontierSearch||pickupSearch)){route=List.of();}
+   if(result!=Route3D.State.FOUND&&(!frontierSearch||pickupSearch||steppingAside)){route=List.of();}
    if(!prepare())return blocked(c,"поиск "+result+" узлов="+examined+" целей="+goals.size());
    return Result.WALKING;
   }
@@ -244,7 +271,7 @@ public final class WarehouseWalk {
   boolean ascend=next.y()>prev.y();
   boolean gap=Math.abs(next.x()-prev.x())+Math.abs(next.z()-prev.z())==2&&(next.x()==prev.x()||next.z()==prev.z());
   boolean jump=(gap&&distance<1.9||next.y()-prev.y()>9&&c.player.getY()<height(next)-.2&&distance<1.55)&&c.player.isOnGround();
-  jump=jump&&Math.abs(delta)<20;
+  jump=jump&&Math.abs(delta)<20&&!waterChannel(c,prev,next);
   c.options.jumpKey.setPressed(jump);ownsJump=jump;
   boolean sprint=false;
   if(!farmSafe&&!ascend&&!slippery(c,next)&&!slippery(c,prev)&&next.y()==prev.y()&&index+2<route.size()&&distance>.45&&c.player.getHungerManager().getFoodLevel()>6){
@@ -256,5 +283,5 @@ public final class WarehouseWalk {
   c.options.forwardKey.setPressed(true);ownsForward=true;return Result.WALKING;
  }
  private void release(MinecraftClient c){if(ownsForward)c.options.forwardKey.setPressed(false);if(ownsJump)c.options.jumpKey.setPressed(false);if(ownsSprint){c.options.sprintKey.setPressed(false);if(c.player!=null)c.player.setSprinting(false);}ownsForward=ownsJump=ownsSprint=false;}
- public void stop(MinecraftClient c){release(c);route=List.of();search=null;awaitingGround=false;}
+ public void stop(MinecraftClient c){release(c);steppingAside=false;route=List.of();search=null;awaitingGround=false;}
 }

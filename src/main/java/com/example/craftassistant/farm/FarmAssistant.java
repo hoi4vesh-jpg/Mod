@@ -19,6 +19,14 @@ import java.util.*;
 public final class FarmAssistant {
  private enum Stage{SCAN,ACT,WALK,BREAK,VERIFY,PICKUP,CHEST_OPEN,CHEST_TRANSFER,CHEST_WAIT,REST}
  private enum Travel{TASK,CHEST,DROP,FRONTIER}
+ private final FarmWaterExit swim=new FarmWaterExit();
+ private FarmSweep sweep;
+ private int tileCursor;
+ private final List<FarmPlanner.Task> readyTasks=new ArrayList<>();
+ private final Map<BlockPos,FarmRules.Crop> cutSites=new LinkedHashMap<>();
+ private final Map<BlockPos,Long> missedDrops=new HashMap<>();
+ private int pickupTrips;
+ private FarmBuilder builder;
  private final FarmConfig config=new FarmConfig();
  private final WarehouseWalk walk=new WarehouseWalk().farmSafe();
  private List<FarmConfig.Zone> zones=List.of();
@@ -31,7 +39,7 @@ public final class FarmAssistant {
  private boolean active,paused,supply,needHoe;private String scope="",status="Ожидание",wantedSeed="";
  private Object world;private Stage stage=Stage.SCAN;private Travel travel;
  private int zoneIndex,delay,timeout,stable,harvested,planted,tilled,stored,originalSlot,scanPass,unloaded;
- private long cellIndex,checked,total,openSerial,before;
+ private long checked,total,openSerial,before;
  private FarmPlanner.Task task;private BlockPos verifyPos,chestPos,dropPos;private BlockState oldState;
  private ScreenHandler owned;private ItemStack pending=ItemStack.EMPTY;private int pendingSlot;
  public FarmConfig config(){return config;}public boolean active(){return active;}public boolean hasJob(){return active||paused;}public boolean paused(){return paused;}
@@ -43,21 +51,43 @@ public final class FarmAssistant {
   if(c.player==null||c.world==null||busyOther()||StorageConfig.scope(c).isEmpty())return;
   if(hasJob()){resume(c);return;}
   if(c.player.currentScreenHandler!=c.player.playerScreenHandler)return;
-  zones=config.zones(StorageConfig.scope(c)).stream().filter(z->only==null||z.crop()==only).filter(z->z.size()>0&&z.size()<=262144).toList();
+  zones=config.zones(StorageConfig.scope(c)).stream().filter(z->only==null||z.crop()==only).filter(z->z.size()>0&&z.size()<=262144).sorted(Comparator.comparingDouble(z->zoneDistance(c,z))).toList();
   if(zones.isEmpty()){status="Нет выбранных зон";return;}
   scope=StorageConfig.scope(c);world=c.world;products.clear();seeds.clear();
   for(var z:zones)products.addAll(z.crop().products());
   for(var z:config.zones(scope))seeds.add(z.crop().seed);
-  total=zones.stream().mapToLong(FarmConfig.Zone::size).sum();checked=cellIndex=0;zoneIndex=0;harvested=planted=tilled=stored=scanPass=unloaded=0;warnings.clear();lastWarnings=Map.of();frontierRetry.clear();frontier=null;blocked.clear();badChests.clear();task=null;
-  originalSlot=c.player.getInventory().selectedSlot;active=true;paused=false;stage=Stage.SCAN;delay=0;FarmEdit.stop();StorageEdit.stop();c.setScreen(null);status="Проверяю грядки";log("START zones="+zones.size()+" cells="+total);
+  total=zones.stream().mapToLong(FarmConfig.Zone::size).sum();checked=0;zoneIndex=0;harvested=planted=tilled=stored=scanPass=unloaded=0;warnings.clear();lastWarnings=Map.of();frontierRetry.clear();frontier=null;blocked.clear();badChests.clear();task=null;
+  sweep=null;readyTasks.clear();cutSites.clear();missedDrops.clear();pickupTrips=0;originalSlot=c.player.getInventory().selectedSlot;active=true;paused=false;stage=Stage.SCAN;delay=0;FarmEdit.stop();StorageEdit.stop();c.setScreen(null);status="Проверяю грядки";log("START zones="+zones.size()+" cells="+total);
+ }
+ private static double zoneDistance(MinecraftClient c,FarmConfig.Zone z){
+  double dx=c.player.getX()-MathHelper.clamp(c.player.getX(),z.minX(),z.maxX()+1.);
+  double dz=c.player.getZ()-MathHelper.clamp(c.player.getZ(),z.minZ(),z.maxZ()+1.);
+  double dy=c.player.getY()-MathHelper.clamp(c.player.getY(),z.minY(),z.maxY()+1.);
+  return dx*dx+dy*dy+dz*dz;
+ }
+ public String startBuild(MinecraftClient c,FarmConfig.Zone z){
+  if(hasJob()||busyOther()||c.player==null||c.world==null||c.player.currentScreenHandler!=c.player.playerScreenHandler||!z.scope().equals(StorageConfig.scope(c)))return "Сначала заверши другую задачу";
+  String error=FarmBuilder.checkSite(c,z,config);
+  if(!error.isEmpty())return error;
+  FarmEdit.stop();StorageEdit.stop();world=c.world;scope=z.scope();originalSlot=c.player.getInventory().selectedSlot;
+  builder=new FarmBuilder(this,z,walk);active=true;paused=false;stage=Stage.SCAN;task=null;zones=List.of(z);
+  warnings.clear();lastWarnings=Map.of();checked=0;total=81;harvested=planted=tilled=stored=0;
+  delay=0;c.setScreen(null);status="Проверяю стройплощадку";log("BUILD_START "+z);return "";
+ }
+ void buildStatus(String label,int done){status=label;checked=done;}
+ void buildPause(MinecraftClient c,String why){pause(c,why);}
+ void buildDone(MinecraftClient c,FarmConfig.Zone z){
+  if(!config.zones(scope).contains(z)&&!config.add(z)){pause(c,"Не удалось зарегистрировать зону");return;}
+  stop(c);status="Пашня готова: 76 грядок, вода и 4 факела";log("BUILD_DONE "+z);
+  c.player.sendMessage(Text.literal("[Ферма] "+status+" • F6 — начать посадку"),false);
  }
  public void resume(MinecraftClient c){
   if(!hasJob()||busyOther()||c.player==null||c.world!=world||!scope.equals(StorageConfig.scope(c))||c.player.currentScreenHandler!=c.player.playerScreenHandler)return;
   if(active){c.setScreen(null);return;}
   paused=false;active=true;badChests.clear();blocked.clear();frontierRetry.clear();stage=task!=null?Stage.ACT:Stage.SCAN;delay=2;c.setScreen(null);status="Продолжаю";
  }
- private void release(MinecraftClient c){walk.stop(c);if(c.interactionManager!=null)c.interactionManager.cancelBlockBreaking();if(c.player!=null&&owned!=null&&c.player.currentScreenHandler==owned&&owned.getCursorStack().isEmpty())c.player.closeHandledScreen();owned=null;}
- public void stop(MinecraftClient c){if(!hasJob())return;release(c);if(c.player!=null&&c.world==world)c.player.getInventory().selectedSlot=originalSlot;active=paused=false;task=null;status="Остановлено";log("STOP harvested="+harvested+" planted="+planted+" stored="+stored);}
+ private void release(MinecraftClient c){if(builder!=null)builder.interrupt(c);swim.stop(c);walk.stop(c);if(c.interactionManager!=null)c.interactionManager.cancelBlockBreaking();if(c.player!=null&&owned!=null&&c.player.currentScreenHandler==owned&&owned.getCursorStack().isEmpty())c.player.closeHandledScreen();owned=null;}
+ public void stop(MinecraftClient c){if(!hasJob())return;release(c);if(c.player!=null&&c.world==world)c.player.getInventory().selectedSlot=originalSlot;active=paused=false;builder=null;task=null;status="Остановлено";log("STOP harvested="+harvested+" planted="+planted+" stored="+stored);}
  private void pause(MinecraftClient c,String why){release(c);active=false;paused=true;status=why;log("PAUSE "+why);if(c.player!=null)c.player.sendMessage(Text.literal("[Ферма] "+why+" · F6 — продолжить"),false);}
  private void warn(String reason){if(!reason.isBlank())warnings.merge(reason,1,Integer::sum);}
  private void log(String s){try{var dir=net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir();java.nio.file.Files.createDirectories(dir);com.example.craftassistant.diagnostics.DiagnosticTrace.append(dir.resolve("craft-assistant-farm.log"),java.time.LocalDateTime.now()+" "+s+"\n",2L*1024*1024);}catch(Exception e){org.slf4j.LoggerFactory.getLogger("Craft Assistant").warn("Farm diagnostic",e);}}
@@ -69,7 +99,7 @@ public final class FarmAssistant {
  private long count(MinecraftClient c,ItemStack wanted){long n=0;for(int i=0;i<36;i++)if(ItemStack.canCombine(c.player.getInventory().getStack(i),wanted))n+=c.player.getInventory().getStack(i).getCount();return n;}
  private int free(MinecraftClient c){int n=0;for(int i=0;i<36;i++)if(c.player.getInventory().getStack(i).isEmpty())n++;return n;}
  private int find(MinecraftClient c,java.util.function.Predicate<ItemStack> test){for(int i=0;i<36;i++)if(test.test(c.player.getInventory().getStack(i)))return i;return -1;}
- private boolean select(MinecraftClient c,int index){
+ boolean select(MinecraftClient c,int index){
   if(index<0)return false;var inv=c.player.getInventory();
   if(index<9){inv.selectedSlot=index;return true;}
   if(c.player.currentScreenHandler!=c.player.playerScreenHandler)return false;
@@ -147,24 +177,43 @@ public final class FarmAssistant {
   for(int n=0;n<48;n++){
    if(zoneIndex>=zones.size()){
     if(surplus(c)&&visitChest(c,false,"",false))return;
-    if(!config.continuous()){if(unloaded>0||!warnings.isEmpty()){zoneIndex=0;cellIndex=checked=0;unloaded=0;lastWarnings=Map.copyOf(warnings);pause(c,"Обход завершён с замечаниями: "+warnings);warnings.clear();return;}stop(c);status="Обход завершён";return;}
-    lastWarnings=Map.copyOf(warnings);scanPass++;log("PASS "+scanPass+" warnings="+warnings+" harvested="+harvested+" planted="+planted);zoneIndex=0;cellIndex=checked=0;unloaded=0;warnings.clear();stage=Stage.REST;delay=100;status="Ожидаю роста • новый обход через 5 сек";return;
+    if(!config.continuous()){if(unloaded>0||!warnings.isEmpty()){zoneIndex=0;checked=0;unloaded=0;lastWarnings=Map.copyOf(warnings);pause(c,"Обход завершён с замечаниями: "+warnings);warnings.clear();return;}stop(c);status="Обход завершён";return;}
+    lastWarnings=Map.copyOf(warnings);scanPass++;log("PASS "+scanPass+" warnings="+warnings+" harvested="+harvested+" planted="+planted);zoneIndex=0;checked=0;unloaded=0;warnings.clear();stage=Stage.REST;delay=100;status="Ожидаю роста • новый обход через 5 сек";return;
    }
    var z=zones.get(zoneIndex);
-   if(cellIndex>=z.size()){zoneIndex++;cellIndex=0;continue;}
-   BlockPos cell=z.cell(cellIndex++);checked++;
+   if(sweep==null){sweep=new FarmSweep(z,c.player.getBlockPos());tileCursor=0;}
+   if(tileCursor>=sweep.cells().size()){
+    if(!readyTasks.isEmpty()){
+     task=nearestTask(c);stage=Stage.ACT;return;
+    }
+    if(!cutSites.isEmpty()){startPickup();return;}
+    if(!sweep.nextTile(c.player.getBlockPos())){zoneIndex++;sweep=null;continue;}
+    tileCursor=0;
+   }
+   BlockPos cell=sweep.cells().get(tileCursor++);checked++;
    if(!c.world.isChunkLoaded(cell)){
     long key=net.minecraft.util.math.ChunkPos.toLong(cell.getX()>>4,cell.getZ()>>4);
     if(frontierRetry.getOrDefault(key,0L)<=System.currentTimeMillis()&&walk.canStart(c)&&walk.beginToward(c,cell)){
-     frontier=cell;cellIndex--;checked--;travel=Travel.FRONTIER;stage=Stage.WALK;status="Исследую следующий участок фермы";return;
+     frontier=cell;tileCursor--;checked--;travel=Travel.FRONTIER;stage=Stage.WALK;status="Исследую следующий участок фермы";return;
     }
     unloaded++;warn("Незагруженные участки");continue;
    }
    if(blocked.getOrDefault(cell,0L)>System.currentTimeMillis())continue;
    var check=FarmPlanner.inspect(c,z,cell,config.till());warn(check.warning());
-   if(check.task()!=null){task=check.task();stage=Stage.ACT;return;}
+   if(check.task()!=null)readyTasks.add(check.task());
   }
   status="Проверяю грядки "+checked+"/"+total;
+ }
+ private FarmPlanner.Task nearestTask(MinecraftClient c){
+  var eye=c.player.getEyePos();
+  readyTasks.sort(Comparator.comparingDouble(t->eye.squaredDistanceTo(Vec3d.ofCenter(t.target()))));
+  for(int i=0;i<readyTasks.size();i++){
+   var candidate=readyTasks.get(i);
+   if(eye.squaredDistanceTo(Vec3d.ofCenter(candidate.target()))>25)break;
+   var face=candidate.action()==FarmPlanner.Action.TILL||candidate.action()==FarmPlanner.Action.PLANT?candidate.face():null;
+   if(WarehouseWalk.visible(c,eye,candidate.target(),face)!=null)return readyTasks.remove(i);
+  }
+  return readyTasks.remove(0);
  }
  private void skip(MinecraftClient c,String reason){warn(reason);if(task!=null)blocked.put(task.cell(),System.currentTimeMillis()+10000);task=null;stage=Stage.SCAN;delay=2;}
  private void act(MinecraftClient c){
@@ -196,7 +245,7 @@ public final class FarmAssistant {
   if(task.action()==FarmPlanner.Action.BREAK){
    c.interactionManager.attackBlock(task.target(),hit.getSide());c.player.swingHand(Hand.MAIN_HAND);stage=Stage.BREAK;
   }else{c.interactionManager.interactBlock(c.player,Hand.MAIN_HAND,hit);c.player.swingHand(Hand.MAIN_HAND);stage=Stage.VERIFY;}
-  delay=3;status=switch(task.action()){case TILL->"Вспахиваю";case PLANT->"Сажаю "+crop.label;default->"Собираю "+crop.label;};
+  delay=task.action()==FarmPlanner.Action.BREAK?0:2;status=switch(task.action()){case TILL->"Вспахиваю";case PLANT->"Сажаю "+crop.label;default->"Собираю "+crop.label;};
  }
  private boolean changed(MinecraftClient c){
   var s=c.world.getBlockState(verifyPos);if(s.equals(oldState))return false;
@@ -211,28 +260,58 @@ public final class FarmAssistant {
   log("ACTION "+task.action()+" "+task.zone().crop()+" "+verifyPos);
   if(task.action()==FarmPlanner.Action.TILL){tilled++;task=FarmPlanner.inspect(c,task.zone(),task.cell(),config.till()).task();stage=task!=null?Stage.ACT:Stage.SCAN;return;}
   if(task.action()==FarmPlanner.Action.PLANT){planted++;task=null;stage=Stage.SCAN;return;}
-  harvested++;dropPos=verifyPos;stage=Stage.PICKUP;delay=8;timeout=3;
+  harvested++;
+  cutSites.put(verifyPos,task.zone().crop());
+  var next=FarmPlanner.inspect(c,task.zone(),task.cell(),config.till()).task();
+  task=next!=null&&next.action()==FarmPlanner.Action.PLANT?next:null;
+  if(task!=null)stage=Stage.ACT;
+  else if(cutSites.size()>=8)startPickup();
+  else stage=Stage.SCAN;
  }
+ private void startPickup(){stage=Stage.PICKUP;pickupTrips=0;delay=1;}
  private void pickup(MinecraftClient c){
-  var crop=task.zone().crop();
-  var drops=c.world.getEntitiesByClass(ItemEntity.class,new Box(dropPos).expand(2.5,4,2.5),e->e.isAlive()&&plain(e.getStack())&&crop.products().contains(id(e.getStack())));
+  long now=c.world.getTime();
+  missedDrops.entrySet().removeIf(e->e.getValue()<=now);
+  var drops=c.world.getEntitiesByClass(ItemEntity.class,c.player.getBoundingBox().expand(12,5,12),e->{
+   if(!e.isAlive()||!plain(e.getStack())||missedDrops.containsKey(e.getBlockPos()))return false;
+   var at=e.getPos();var here=c.player.getPos();
+   if(PickupReach.overlaps(here.x,here.y,here.z,at.x,at.y,at.z))return false;
+   var item=id(e.getStack());
+   for(var cut:cutSites.entrySet()){
+    if(cut.getValue().products().contains(item)&&new Box(cut.getKey()).expand(2.5,4,2.5).contains(at))return true;
+   }
+   return false;
+  });
   var nearest=drops.stream().min(Comparator.comparingDouble(e->e.squaredDistanceTo(c.player))).orElse(null);
-  if(nearest!=null&&timeout>0){timeout--;var p=nearest.getBlockPos();
-   if(nearest.squaredDistanceTo(c.player)>1.0&&(p.getX()!=c.player.getBlockX()||p.getZ()!=c.player.getBlockZ())&&walk.beginPickup(c,p)){travel=Travel.DROP;stage=Stage.WALK;status="Подбираю урожай";return;}
-   delay=5;return;
+  if(pickupTrips<3&&nearest!=null&&walk.beginPickup(c,nearest.getPos())){
+   pickupTrips++;dropPos=nearest.getBlockPos();travel=Travel.DROP;stage=Stage.WALK;status="Подбираю урожай рядом";return;
   }
-  task=FarmPlanner.inspect(c,task.zone(),task.cell(),config.till()).task();
-  if(task!=null&&task.action()!=FarmPlanner.Action.PLANT){task=null;}
-  stage=task!=null?Stage.ACT:Stage.SCAN;delay=2;
+  cutSites.clear();stage=Stage.SCAN;
  }
  public void tick(MinecraftClient c){
   if(!hasJob())return;
   if(c.player==null||c.world!=world||!scope.equals(StorageConfig.scope(c))){stop(c);return;}
   if(!active)return;
   if(c.currentScreen instanceof GameMenuScreen){c.setScreen(null);return;}
-  if(c.currentScreen instanceof com.example.craftassistant.ui.FarmScreen){if(stage==Stage.WALK){walk.stop(c);stage=task!=null?Stage.ACT:Stage.SCAN;}else if(stage==Stage.BREAK){c.interactionManager.cancelBlockBreaking();stage=Stage.ACT;}return;}
+  if(c.currentScreen instanceof com.example.craftassistant.ui.FarmScreen){swim.stop(c);if(builder!=null){builder.interrupt(c);return;}if(stage==Stage.WALK){walk.stop(c);stage=task!=null?Stage.ACT:Stage.SCAN;}else if(stage==Stage.BREAK){c.interactionManager.cancelBlockBreaking();stage=Stage.ACT;}return;}
   if(c.currentScreen!=null&&stage!=Stage.CHEST_OPEN&&stage!=Stage.CHEST_TRANSFER&&stage!=Stage.CHEST_WAIT){pause(c,"Открыто другое меню");return;}
+  if(c.currentScreen==null&&(swim.active()||c.player.isTouchingWater())){
+   if(!swim.active()){
+    swim.prefer(walk.intendedBank(c));
+    if(builder!=null)builder.interrupt(c);
+    walk.stop(c);
+    if(stage==Stage.WALK)stage=travel==Travel.DROP?Stage.PICKUP:task!=null?Stage.ACT:Stage.SCAN;
+    if(stage==Stage.BREAK){c.interactionManager.cancelBlockBreaking();stage=Stage.ACT;}
+   }
+   switch(swim.tick(c)){
+    case MANUAL -> {pause(c,"Ручное управление в воде");return;}
+    case BLOCKED -> {pause(c,"Не нашёл доступный берег");return;}
+    case SWIMMING -> {status="Выплываю на берег";return;}
+    case DRY -> {}
+   }
+  }
   if(delay>0){delay--;return;}
+  if(builder!=null){builder.tick(c);return;}
   switch(stage){
    case SCAN -> scan(c);
    case ACT -> act(c);
@@ -243,11 +322,11 @@ public final class FarmAssistant {
      if(walk.failure().contains("вмешательство")){pause(c,"Ручное управление — ферма на паузе");return;}
      if(travel==Travel.TASK){skip(c,"Нет маршрута к грядке");return;}
      if(travel==Travel.CHEST){pause(c,"Нет маршрута к сундуку: "+walk.failure());return;}
-     if(travel==Travel.DROP){stage=Stage.PICKUP;timeout=0;return;}
+     if(travel==Travel.DROP){missedDrops.put(dropPos,c.world.getTime()+600);stage=Stage.PICKUP;return;}
     }
     if(travel==Travel.FRONTIER){if(frontier!=null&&!c.world.isChunkLoaded(frontier)){long key=net.minecraft.util.math.ChunkPos.toLong(frontier.getX()>>4,frontier.getZ()>>4);frontierRetry.put(key,System.currentTimeMillis()+30000);warn("Нет прохода к незагруженному участку");}frontier=null;stage=Stage.SCAN;delay=3;}
     else if(travel==Travel.CHEST){if(!visitChest(c,supply,wantedSeed,needHoe))pause(c,"Сундук недоступен");}
-    else if(travel==Travel.DROP){stage=Stage.PICKUP;delay=5;}
+    else if(travel==Travel.DROP){missedDrops.put(dropPos,c.world.getTime()+40);stage=Stage.PICKUP;delay=2;}
     else stage=Stage.ACT;
    }
    case BREAK -> {
@@ -258,7 +337,7 @@ public final class FarmAssistant {
     c.interactionManager.updateBlockBreakingProgress(task.target(),hit.getSide());
    }
    case VERIFY -> {
-    if(changed(c)){if(++stable>=4)completeAction(c);}
+    if(changed(c)){if(++stable>=(task.action()==FarmPlanner.Action.BREAK?2:4))completeAction(c);}
     else {stable=0;if(--timeout<=0)skip(c,"Действие не подтверждено");}
    }
    case PICKUP -> pickup(c);

@@ -11,7 +11,7 @@ import net.minecraft.util.*;
 import net.minecraft.util.math.*;
 import java.util.*;
 public final class FarmEdit {
- public enum Mode{ZONE,HARVEST,SUPPLY,RESIZE}
+ public enum Mode{ZONE,HARVEST,SUPPLY,RESIZE,BUILD}
  private static Mode mode;private static FarmRules.Crop crop=FarmRules.Crop.CARROT;
  private static String scope="";private static BlockPos first;private static boolean visible=true;
  private static FarmConfig.Zone resizing;
@@ -49,6 +49,15 @@ public final class FarmEdit {
    var c=MinecraftClient.getInstance();if(!world.isClient||player!=c.player||!editing(c))return ActionResult.PASS;
    if(hand!=Hand.MAIN_HAND||mode==Mode.RESIZE)return ActionResult.FAIL;
    var cfg=CraftAssistantClient.FARM.config();BlockPos pos=hit.getBlockPos();
+   if(mode==Mode.BUILD){
+    if(first==null){first=pos.toImmutable();player.sendMessage(Text.literal("[Ферма] Теперь противоположный угол 9×9 на том же уровне. ПКМ начнёт расчистку."),false);}
+    else {
+     var z=FarmConfig.Zone.of(scope,first,pos,crop);
+     String error=CraftAssistantClient.FARM.startBuild(c,z);
+     if(!error.isEmpty()) player.sendMessage(Text.literal("[Ферма] "+error+" • ЛКМ — выбрать заново"),false);
+    }
+    return ActionResult.FAIL;
+   }
    if(mode==Mode.ZONE){
     pos=ground(c,pos);
     if(first==null){first=pos.toImmutable();player.sendMessage(Text.literal("[Ферма] Первый угол. Выбери второй угол грунта."),true);}
@@ -65,6 +74,7 @@ public final class FarmEdit {
    var c=MinecraftClient.getInstance();if(!world.isClient||player!=c.player||!editing(c))return ActionResult.PASS;
    if(hand!=Hand.MAIN_HAND||mode==Mode.RESIZE)return ActionResult.FAIL;
    var cfg=CraftAssistantClient.FARM.config();
+   if(mode==Mode.BUILD){first=null;return ActionResult.FAIL;}
    if(mode==Mode.ZONE){if(first!=null)first=null;else {var selected=cfg.zones(scope).stream().filter(z->z.contains(pos)||z.contains(ground(c,pos,z.crop()))).findFirst().orElse(null);if(selected!=null)cfg.remove(selected);}}
    else if(StorageAssistant.container(c,pos)){cfg.removeChest(scope,pos);var other=StorageAssistant.otherChestHalf(c,pos);if(other!=null)cfg.removeChest(scope,other);}
    player.sendMessage(Text.literal("[Ферма] Разметка снята"),true);return ActionResult.FAIL;
@@ -75,6 +85,11 @@ public final class FarmEdit {
     var z=resizing;ctx.fill(5,5,280,42,0xCC172D23);ctx.drawTextWithShadow(c.textRenderer,"ГРАНИЦЫ "+z.crop().label+" • "+(z.maxX()-z.minX()+1)+" × "+(z.maxY()-z.minY()+1)+" × "+(z.maxZ()-z.minZ()+1),8,8,0xFFA8E6A4);
     ctx.drawTextWithShadow(c.textRenderer,"Стрелки: в стороны | PgUp/PgDn: высота",8,20,0xFFFFFFFF);
     ctx.drawTextWithShadow(c.textRenderer,"Shift: уменьшить | Ctrl: 5 блоков | F6: выход",8,32,0xFFFFFFFF);
+   }else if(editing(c)&&mode==Mode.BUILD){
+    ctx.fill(5,5,320,43,0xCC172D23);
+    ctx.drawTextWithShadow(c.textRenderer,"СТРОЙКА 9×9 • земля, ведро воды, 4 факела, инструменты",8,8,0xFFA8E6A4);
+    ctx.drawTextWithShadow(c.textRenderer,first==null?"ПКМ — угол на уровне грунта":"ПКМ — второй угол и начало стройки",8,20,0xFFFFFFFF);
+    ctx.drawTextWithShadow(c.textRenderer,"Расчистка до 2 блоков над грунтом • ЛКМ — сброс",8,32,0xFFFFFFFF);
    }else if(editing(c)){
     ctx.fill(5,5,280,42,0xCC172D23);ctx.drawTextWithShadow(c.textRenderer,"ФЕРМА • "+(mode==Mode.ZONE?crop.label:mode==Mode.SUPPLY?"Семена / инструменты":"Сундуки урожая"),8,8,0xFFA8E6A4);
     ctx.drawTextWithShadow(c.textRenderer,mode==Mode.ZONE?(first==null?"ПКМ — первый угол грунта":"ПКМ — второй угол грунта"):"ПКМ — назначить сундук",8,20,0xFFFFFFFF);
@@ -96,7 +111,7 @@ public final class FarmEdit {
     for(var z:f.config().zones(sc)){var box=new Box(z.minX(),z.minY(),z.minZ(),z.maxX()+1,z.maxY()+2,z.maxZ()+1);if(box.expand(96).contains(c.player.getPos()))draw(matrices,vertices,box,z.crop().color);}
     for(boolean supply:new boolean[]{false,true})for(var chest:f.config().chests(sc,supply))if(c.player.squaredDistanceTo(Vec3d.ofCenter(chest.pos()))<4096)draw(matrices,vertices,new Box(chest.pos()).expand(.03),supply?0xE2B85A:0x74C46A);
     if(editing(c)&&resizing!=null){var z=resizing;draw(matrices,vertices,new Box(z.minX(),z.minY(),z.minZ(),z.maxX()+1,z.maxY()+2,z.maxZ()+1).expand(.035),0x88EE78);}
-    if(editing(c)&&first!=null){draw(matrices,vertices,new Box(first).expand(.04),crop.color);if(c.crosshairTarget instanceof net.minecraft.util.hit.BlockHitResult hit){var z=FarmConfig.Zone.of(sc,first,ground(c,hit.getBlockPos()),crop);draw(matrices,vertices,new Box(z.minX(),z.minY(),z.minZ(),z.maxX()+1,z.maxY()+2,z.maxZ()+1),crop.color);}}
+    if(editing(c)&&first!=null){draw(matrices,vertices,new Box(first).expand(.04),crop.color);if(c.crosshairTarget instanceof net.minecraft.util.hit.BlockHitResult hit){var z=FarmConfig.Zone.of(sc,first,mode==Mode.BUILD?hit.getBlockPos():ground(c,hit.getBlockPos()),crop);draw(matrices,vertices,new Box(z.minX(),z.minY(),z.minZ(),z.maxX()+1,z.maxY()+(mode==Mode.BUILD?3:2),z.maxZ()+1),crop.color);}}
    }
    for(int i=1;i<route.size();i++){var a=route.get(i-1);var b=route.get(i);int steps=Math.max(1,(int)Math.ceil(a.distanceTo(b)*5));for(int k=0;k<=steps;k++){var v=a.lerp(b,k/(double)steps);draw(matrices,vertices,new Box(v.x-.045,v.y-.025,v.z-.045,v.x+.045,v.y+.025,v.z+.045),0x88EE78);}}
    matrices.pop();

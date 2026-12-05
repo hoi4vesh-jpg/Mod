@@ -31,7 +31,11 @@ public final class FarmScreen extends Screen{
    btn("Выделить ферму",1,0,1,()->edit(FarmEdit.Mode.ZONE));btn("Мои зоны ("+config.zones(scope).size()+")",1,1,1,()->page(Page.ZONES));
    btn("Сундуки урожая",2,0,1,()->edit(FarmEdit.Mode.HARVEST));btn("Семена / мотыги",2,1,1,()->edit(FarmEdit.Mode.SUPPLY));
    btn(farm().hasJob()?"Продолжить задачу":"Запустить все фермы",3,0,2,()->{if(farm().hasJob())farm().resume(client);else if(!FarmAssistant.busyOther())farm().start(client,null);else message="Сначала останови другую автоматизацию";});
-   btn("Только "+crop.label,4,0,2,()->{if(!farm().hasJob()&&!FarmAssistant.busyOther())farm().start(client,crop);else message="Сначала останови текущую задачу";});
+   btn("Только "+crop.label,4,0,1,()->{if(!farm().hasJob()&&!FarmAssistant.busyOther())farm().start(client,crop);else message="Сначала останови текущую задачу";});
+   btn("Построить пашню 9×9",4,1,1,()->{
+    if(crop.kind!=FarmRules.Kind.FIELD){message="Выбери пшеницу, морковь, картофель или свёклу";return;}
+    edit(FarmEdit.Mode.BUILD);
+   });
    btn("Стоп",5,0,1,()->{farm().stop(client);FarmEdit.stop();refresh();});btn("Настройки",5,1,1,()->page(Page.SETTINGS));
    btn("Зоны: "+(FarmEdit.visible()?"видны":"скрыты"),6,0,1,()->{FarmEdit.toggle();refresh();});btn("Назад",6,1,1,()->client.setScreen(new CraftAssistantScreen()));return;
   }
