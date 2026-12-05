@@ -18,11 +18,19 @@ class BlueprintTest {
    assertEquals(Direction.NORTH,large.at(c.pos().up().south()).facing());
   }
  }
+ @Test void upperStreamEndsBeforeTheTrenchSoItCannotEraseItsSidewaysCurrent(){
+  var plan=Blueprint.create(Blueprint.Design.XP,1,Blocks.COBBLESTONE,BlockPos.ORIGIN);
+  var source=new BlockPos(2,4,1);
+  assertEquals(Blocks.WATER,plan.at(source).block());
+  assertEquals(Blocks.COBBLESTONE,plan.at(source.south(7).down()).block());
+  assertNull(plan.at(source.south(8).down()));
+  assertEquals(Blocks.COBBLESTONE,plan.at(source.south(8).down(2)).block());
+ }
  @Test void mobVariantsHaveDifferentKillFloorsAndReachableSpawners(){
   var xp=Blueprint.create(Blueprint.Design.XP,3,Blocks.STONE,BlockPos.ORIGIN);
   var loot=Blueprint.create(Blueprint.Design.LOOT,3,Blocks.STONE,BlockPos.ORIGIN);
-  assertNull(xp.at(new BlockPos(5,1,8)));
-  assertEquals(Blocks.CAMPFIRE,loot.at(new BlockPos(5,1,8)).block());
+  assertNull(xp.at(new BlockPos(5,1,9)));
+  assertEquals(Blocks.CAMPFIRE,loot.at(new BlockPos(5,1,9)).block());
   assertEquals(3,xp.cells().stream().filter(c->c.block()==Blocks.SPAWNER&&c.pos().getSquaredDistance(new BlockPos(5,1,10))<256).count());
  }
 }

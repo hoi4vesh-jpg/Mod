@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-alpha.62
+- Correct the transition from the spawner floor to the lateral water trench after a Java 1.20 world test. Allow a selected spawner to anchor its chamber.
+- Use the designated renewable water zone for blueprints. Keep suitable solid paths and torch foundations during field rebuilds.
+
+
 ## 0.1.0-alpha.61
 - Batch construction stock trips and log transfers. Return non-crop inventory and worn tools to building storage on completion.
 - Replant area-harvested beds from single and batched server block updates.

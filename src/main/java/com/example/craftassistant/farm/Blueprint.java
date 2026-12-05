@@ -95,35 +95,35 @@ public final class Blueprint {
   put(1,1,1,Blocks.TORCH);
  }
  private void chamber(){
-  volume(0,0,0,10,7,9);
+  volume(0,0,0,10,7,10);
   // Upper floor sends mobs south into the lowered east/west trench.
-  for(int x=0;x<=10;x++)for(int z=0;z<=9;z++){
-   boolean edge=x==0||x==10||z==0||z==9;
-   if(z<=7||edge)put(x,3,z,frame);
-   if(z==8&&x!=5)put(x,2,z,frame);
+  for(int x=0;x<=10;x++)for(int z=0;z<=10;z++){
+   boolean edge=x==0||x==10||z==0||z==10;
+   if(z<=8||edge)put(x,3,z,frame);
+   if(z==9&&x!=5)put(x,2,z,frame);
    if(edge)for(int y=4;y<=6;y++)put(x,y,z,frame,null,60+y);
    put(x,7,z,frame,null,100);
    if(z==1&&x>0&&x<10)put(x,4,z,Blocks.WATER,null,82);
    // Service stairs on the east wall give the builder access to the roof.
    if(x==10&&z<=6)for(int y=0;y<=z;y++)put(11,y,z,frame);
    if(edge)for(int y=0;y<3;y++){
-    if(x==5&&z==9)continue;
+    if(x==5&&z==10)continue;
     put(x,y,z,frame);
    }
   }
   // Support under the raised floor and a support for floating spawners.
   for(int y=0;y<3;y++)put(1,y,1,frame);
   for(int x=4;x<=6;x++)for(int y=0;y<3;y++){
-   if(x!=5)put(x,y,8,frame);
-   if(y<=1)put(x,y,7,frame);
+   if(x!=5)put(x,y,9,frame);
+   if(y<=1)put(x,y,8,frame);
   }
-  put(5,0,9,Blocks.BARREL);put(5,0,8,Blocks.HOPPER,Direction.SOUTH,12);
-  if(design==Design.LOOT)put(5,1,8,Blocks.CAMPFIRE);
-  put(5,2,9,frame);
+  put(5,0,10,Blocks.BARREL);put(5,0,9,Blocks.HOPPER,Direction.SOUTH,12);
+  if(design==Design.LOOT)put(5,1,9,Blocks.CAMPFIRE);
+  put(5,2,10,frame);
   // Bottom slab at the outside window leaves half a block open for the sword.
-  put(5,1,9,Blocks.STONE_SLAB);
-  put(5,3,8,Blocks.OAK_FENCE_GATE,null,78);
-  put(1,3,8,Blocks.WATER,null,81);put(9,3,8,Blocks.WATER,null,81);
+  put(5,1,10,Blocks.STONE_SLAB);
+  put(5,3,9,Blocks.OAK_FENCE_GATE,null,78);
+  put(1,3,9,Blocks.WATER,null,81);put(9,3,9,Blocks.WATER,null,81);
   for(int i=0;i<modules;i++){
    int x=new int[]{5,3,7}[i];
    put(x,4,4,frame);put(x,5,4,Blocks.SPAWNER,null,80);

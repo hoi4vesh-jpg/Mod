@@ -49,7 +49,7 @@ public final class FarmAssistant {
   config.remember(scope,plan);zones=List.of();pausedConfig=null;badChests.clear();warnings.clear();lastWarnings=Map.of();
   checked=0;total=plan.cells().size();harvested=planted=tilled=stored=collected=0;
   active=true;paused=false;task=null;afterNearby=null;stage=Stage.SCAN;delay=0;buildTarget(null,null);
-  blueprintBuilder=new BlueprintBuilder(plan,this,walk);c.setScreen(null);
+  blueprintBuilder=new BlueprintBuilder(plan,this,walk,scope);c.setScreen(null);
   status="Строю "+plan.design.label;log("BLUEPRINT_START "+plan.design+" modules="+plan.modules+" origin="+plan.origin.toShortString());
   return "";
  }
@@ -344,6 +344,7 @@ public final class FarmAssistant {
  private void returnInventory(MinecraftClient c){
   if(buildReturn(c.player.getOffHandStack())&&c.player.currentScreenHandler==c.player.playerScreenHandler){
    int empty=find(c,ItemStack::isEmpty);
+   if(empty<0&&find(c,FarmAssistant::buildReturn)<0)empty=c.player.getInventory().selectedSlot;
    if(empty>=0)for(var slot:c.player.playerScreenHandler.slots)if(slot.inventory==c.player.getInventory()&&slot.getIndex()==empty){
     c.interactionManager.clickSlot(c.player.playerScreenHandler.syncId,slot.id,40,SlotActionType.SWAP,c.player);delay=3;return;
    }

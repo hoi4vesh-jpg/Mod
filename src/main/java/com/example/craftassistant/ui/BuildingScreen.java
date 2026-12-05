@@ -45,7 +45,8 @@ public final class BuildingScreen extends Screen{
  }
  private void anchorHere(){
   if(client.crosshairTarget instanceof BlockHitResult h&&h.getType()==HitResult.Type.BLOCK){
-   origin=h.getBlockPos().up();message="Начало "+origin.toShortString()+" • ряды идут на восток";refresh();
+   origin=design.mobs()&&client.world.getBlockState(h.getBlockPos()).isOf(Blocks.SPAWNER)
+       ?h.getBlockPos().add(-5,-5,-4):h.getBlockPos().up();message="Начало "+origin.toShortString()+" • ряды идут на восток";refresh();
   }else message="Наведи прицел на блок основания и снова открой меню";
  }
  private void rebuildPreview(){

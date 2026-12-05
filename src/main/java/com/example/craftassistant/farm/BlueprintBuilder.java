@@ -14,6 +14,7 @@ import java.util.*;
 final class BlueprintBuilder {
  private final Blueprint plan;
  private final FarmAssistant farm;
+ private final BuildWaterSupply water;
  private final WarehouseWalk walk;
  private record Face(BlockPos pos,Direction side){}
  private final Map<Face,Long> blocked=new HashMap<>();
@@ -23,7 +24,7 @@ final class BlueprintBuilder {
  private BlockHitResult aimed;
  private boolean moving,sneaking,waiting;
  private long deadline,restock;
- BlueprintBuilder(Blueprint plan,FarmAssistant farm,WarehouseWalk walk){this.plan=plan;this.farm=farm;this.walk=walk;}
+ BlueprintBuilder(Blueprint plan,FarmAssistant farm,WarehouseWalk walk,String scope){this.water=new BuildWaterSupply(farm,walk,scope);this.plan=plan;this.farm=farm;this.walk=walk;}
 
  static String site(MinecraftClient c,Blueprint plan,FarmConfig config){
   String scope=StorageConfig.scope(c);
@@ -48,7 +49,7 @@ final class BlueprintBuilder {
  }
  void interrupt(MinecraftClient c){
   if(sneaking)c.options.sneakKey.setPressed(false);
-  walk.stop(c);sneaking=false;moving=false;waiting=false;aimed=null;target=null;approach=null;
+  water.interrupt();walk.stop(c);sneaking=false;moving=false;waiting=false;aimed=null;target=null;approach=null;
  }
  private boolean gate(MinecraftClient c,Blueprint.Cell cell){return cell.block()==Blocks.OAK_FENCE_GATE&&c.world.getBlockState(cell.pos()).isOf(cell.block());}
  private List<Face> faces(MinecraftClient c,Blueprint.Cell cell){
@@ -86,6 +87,7 @@ final class BlueprintBuilder {
  }
  void tick(MinecraftClient c){
   long now=c.world.getTime();
+  if(water.active()){water.tick(c);return;}
   if(moving){
    var result=walk.tick(c);
    if(result==WarehouseWalk.Result.WALKING)return;
@@ -156,9 +158,12 @@ final class BlueprintBuilder {
    moving=true;approach=route;farm.buildTarget(routeCell.pos(),route.pos());return;
   }
   if(missing!=null){
+   if(missing.block()==Blocks.WATER&&water.begin(c))return;
    if(now>=restock){
     restock=now+60;
-    if(farm.fetchConstruction(c,s->demand.getOrDefault(s.getItem(),0)>c.player.getInventory().count(s.getItem())))return;
+    boolean useSource=!farm.config().water(StorageConfig.scope(c)).isEmpty()&&demand.containsKey(Items.WATER_BUCKET);
+    if(farm.fetchConstruction(c,s->demand.getOrDefault(s.getItem(),0)>c.player.getInventory().count(s.getItem())
+        ||useSource&&s.isOf(Items.BUCKET)&&c.player.getInventory().count(Items.BUCKET)==0))return;
    }
    farm.buildTarget(missing.pos(),null);farm.buildStatus("Нужно: "+missing.item().getName().getString()+" ×"+demand.getOrDefault(missing.item(),1),done);
   }else farm.buildStatus("Ищу подход • "+remaining.get(0).pos().toShortString(),done);

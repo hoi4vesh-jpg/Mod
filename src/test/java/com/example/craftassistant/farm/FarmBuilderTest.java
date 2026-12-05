@@ -77,6 +77,14 @@ class FarmBuilderTest {
         assertEquals(new FarmBuilder.Job(FarmBuilder.Work.CLEAR,bed.up(2)),FarmBuilder.nextFor(berry,bed,state));
     }
 
+    @Test void rebuildKeepsStableExistingAislesAndLampPads() {
+        var p=new BlockPos(-6,63,-6);
+        set(p,Blocks.COBBLESTONE);
+        assertEquals(new FarmBuilder.Job(FarmBuilder.Work.LIGHT,p.up()),next(p));
+        set(p.up(),Blocks.TORCH);
+        assertNull(next(p));
+    }
+
     @Test void torchPadsSurviveRepeatedConstruction() {
         var p=new BlockPos(-6,63,-6);set(p,Blocks.GRASS_BLOCK);
         assertEquals(new FarmBuilder.Job(FarmBuilder.Work.LIGHT,p.up()),next(p));set(p.up(),Blocks.TORCH);

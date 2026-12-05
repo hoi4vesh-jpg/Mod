@@ -35,19 +35,19 @@ final class FarmBuilder {
     private final Map<Job,Integer> retries=new HashMap<>();
     private final Map<Job,Long> cooldowns=new HashMap<>();
     private final Map<Work,Long> missingSupply=new EnumMap<>(Work.class);
-    boolean canEat(){return !working()&&!roofSneak&&waterSource==null;}
+    boolean canEat(){return !working()&&!roofSneak&&!water.active();}
     private boolean working(){return walking||checking||aimed||escapingPit;}
     private final Set<BlockPos> lavaCaps=new HashSet<>();
     private long supplyRetry;
-    private BlockPos waterSource;
-    private long waterDeadline,waterRetry,pitRetry;
-    private boolean walkingForWater,aimingForWater,escapingPit;
+    private final BuildWaterSupply water;
+    private long pitRetry;
+    private boolean escapingPit;
     void deferSupplies(MinecraftClient c){supplyRetry=c.world.getTime()+200;}
     private final Set<BlockPos> steps;
     private final Block structuralBlock;
 
     FarmBuilder(FarmAssistant farm,FarmConfig.Zone zone,WarehouseWalk walk,List<BlockPos> steps) {
-        this.farm=farm;this.zone=zone;this.walk=walk;this.steps=Set.copyOf(steps);this.structuralBlock=farm.config().structuralBlock();
+        this.farm=farm;this.zone=zone;this.walk=walk;this.water=new BuildWaterSupply(farm,walk,zone.scope());this.steps=Set.copyOf(steps);this.structuralBlock=farm.config().structuralBlock();
     }
 
     static boolean canBuildWith(MinecraftClient c,Block block){
@@ -82,11 +82,11 @@ final class FarmBuilder {
     void interrupt(MinecraftClient c) {
         walk.stop(c);releaseSneak(c);
         if (c.interactionManager!=null && job!=null && job.work()==Work.CLEAR) c.interactionManager.cancelBlockBreaking();
-        walking=checking=aimed=walkingForWater=aimingForWater=escapingPit=false;waterSource=null;job=null;unreachable.clear();checkedMaterials=false;pending.clear();missingSupply.clear();scanned=false;
+        walking=checking=aimed=escapingPit=false;water.interrupt();job=null;unreachable.clear();checkedMaterials=false;pending.clear();missingSupply.clear();scanned=false;
     }
 
     private FarmLayout.Cell role(BlockPos p) {return FarmLayout.cell(zone,p);}
-    private static boolean waterSource(BlockState s) {return s.isOf(Blocks.WATER) && s.getFluidState().isStill();}
+    static boolean waterSource(BlockState s) {return s.isOf(Blocks.WATER) && s.getFluidState().isStill();}
     private static boolean baseSoil(BlockState s) {return s.isOf(Blocks.DIRT) || s.isOf(Blocks.GRASS_BLOCK);}
     private static boolean replaceableFluid(BlockState s) {return s.isAir() || s.isOf(Blocks.WATER)||s.isOf(Blocks.LAVA);}
 
@@ -97,6 +97,11 @@ final class FarmBuilder {
     }
 
     private static boolean groundReady(FarmConfig.Zone z,FarmLayout.Cell cell,BlockState s) {
+        if((cell==FarmLayout.Cell.AISLE||cell==FarmLayout.Cell.LIGHT||cell==FarmLayout.Cell.POST)
+                &&!s.hasBlockEntity()&&!(s.getBlock() instanceof FallingBlock)&&s.getFluidState().isEmpty()
+                &&s.getBlock().getVelocityMultiplier()>=1&&!s.isOf(Blocks.MAGMA_BLOCK)&&!s.isOf(Blocks.SLIME_BLOCK)
+                &&!s.isOf(Blocks.ICE)&&!s.isOf(Blocks.PACKED_ICE)&&!s.isOf(Blocks.BLUE_ICE)
+                &&s.isFullCube(net.minecraft.world.EmptyBlockView.INSTANCE,BlockPos.ORIGIN))return true;
         return switch(groundWork(z,cell)) {
             case SAND -> s.isOf(Blocks.SAND)||s.isOf(Blocks.RED_SAND);
             case SOUL_SAND -> s.isOf(Blocks.SOUL_SAND);
@@ -499,7 +504,7 @@ final class FarmBuilder {
                 ||!c.world.getBlockState(job.pos().up(2)).isAir()))error="Проход над ступенью перекрыт";
         if(!error.isEmpty()){farm.buildPause(c,error);return;}
         int index=slot(c,job,false);
-        if(index<0&&job.work()==Work.WATER&&beginWaterRefill(c))return;
+        if(index<0&&job.work()==Work.WATER&&water.begin(c))return;
         if(index<0&&restock(c,job))return;
         if(index<0&&breaking(job))index=slot(c,job,true);
         if(index<0&&breaking(job)){
@@ -556,75 +561,8 @@ final class FarmBuilder {
         releaseSneak(c);deadline=50;checking=true;
     }
 
-    private static boolean renewable(MinecraftClient c,BlockPos p){
-        if(!c.world.isChunkLoaded(p)||!waterSource(c.world.getBlockState(p)))return false;
-        var below=p.down();
-        if(!c.world.getBlockState(below).isSideSolidFullSquare(c.world,below,Direction.UP)
-                &&!waterSource(c.world.getBlockState(below)))return false;
-        int neighbors=0;
-        for(var d:Direction.Type.HORIZONTAL)if(waterSource(c.world.getBlockState(p.offset(d))))neighbors++;
-        return neighbors>=2;
-    }
-
-    private boolean beginWaterRefill(MinecraftClient c){
-        if(c.world.getTime()<waterRetry)return false;
-        int index=-1;
-        for(int i=0;i<36;i++)if(c.player.getInventory().getStack(i).isOf(Items.BUCKET)){index=i;break;}
-        if(index<0)return false;
-        var candidates=new ArrayList<BlockPos>();
-        for(var area:farm.config().water(zone.scope()))for(int i=0;i<area.size();i++){
-            var p=area.cell(i);if(renewable(c,p))candidates.add(p);
-        }
-        if(candidates.isEmpty())return false;
-        candidates.sort(Comparator.comparingDouble(p->c.player.squaredDistanceTo(Vec3d.ofCenter(p))));
-        waterSource=candidates.get(0);
-        if(!farm.select(c,index)){waterSource=null;return true;}
-        if(c.player.squaredDistanceTo(Vec3d.ofCenter(waterSource))>16){
-            if(!walk.beginToward(c,waterSource)){waterSource=null;return false;}
-            walkingForWater=true;
-        }else aimingForWater=true;
-        farm.buildStatus("Набираю воду",0);
-        return true;
-    }
-
-    private void refill(MinecraftClient c){
-        if(walkingForWater){
-            var result=walk.tick(c);
-            if(result==WarehouseWalk.Result.WALKING)return;
-            walkingForWater=false;
-            if(result==WarehouseWalk.Result.ARRIVED)aimingForWater=true;
-            else{waterSource=null;waterRetry=c.world.getTime()+100;}
-            return;
-        }
-        if(aimingForWater){
-            var eye=c.player.getEyePos();
-            var point=Vec3d.ofCenter(waterSource).add(0,.35,0);
-            var ray=c.world.raycast(new net.minecraft.world.RaycastContext(eye,point,net.minecraft.world.RaycastContext.ShapeType.OUTLINE,
-                    net.minecraft.world.RaycastContext.FluidHandling.SOURCE_ONLY,c.player));
-            if(ray.getBlockPos().equals(waterSource)&&renewable(c,waterSource)&&c.player.getMainHandStack().isOf(Items.BUCKET)){
-                var d=point.subtract(eye);
-                c.player.setYaw((float)Math.toDegrees(Math.atan2(-d.x,d.z)));
-                c.player.setPitch((float)-Math.toDegrees(Math.atan2(d.y,Math.hypot(d.x,d.z))));
-                waterDeadline=-1;
-            }else{waterSource=null;waterRetry=c.world.getTime()+100;}
-            aimingForWater=false;return;
-        }
-        if(waterDeadline==-1){
-            var eye=c.player.getEyePos();
-            var ray=c.world.raycast(new net.minecraft.world.RaycastContext(eye,eye.add(c.player.getRotationVec(1).multiply(4.5)),
-                    net.minecraft.world.RaycastContext.ShapeType.OUTLINE,net.minecraft.world.RaycastContext.FluidHandling.SOURCE_ONLY,c.player));
-            if(ray.getBlockPos().equals(waterSource)&&renewable(c,waterSource)&&c.player.getMainHandStack().isOf(Items.BUCKET)){
-                c.interactionManager.interactItem(c.player,Hand.MAIN_HAND);
-                waterDeadline=c.world.getTime()+45;
-            }else{waterSource=null;waterRetry=c.world.getTime()+100;}
-            return;
-        }
-        if(c.player.getMainHandStack().isOf(Items.WATER_BUCKET)){waterSource=null;return;}
-        if(c.world.getTime()>=waterDeadline){farm.log("BUILD_WATER_RETRY "+waterSource);waterSource=null;waterRetry=c.world.getTime()+100;}
-    }
-
     void tick(MinecraftClient c) {
-        if(waterSource!=null){refill(c);return;}
+        if(water.active()){water.tick(c);return;}
         if(escapingPit){
             var result=walk.tick(c);
             if(result!=WarehouseWalk.Result.WALKING){
