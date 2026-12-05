@@ -72,8 +72,8 @@ class BlueprintTest {
   assertTrue(bed.matches(Blocks.DIRT.getDefaultState()));
   assertFalse(bed.matches(Blocks.GRAVEL.getDefaultState()));
   var farBed=plan.at(plan.position(7,2,1));
-  assertTrue(BlueprintBuilder.hasEarlierNearbyWork(bed,java.util.List.of(plan.at(bed.pos().down()))));
-  assertFalse(BlueprintBuilder.hasEarlierNearbyWork(farBed,java.util.List.of(plan.at(bed.pos().down()))));
+  assertTrue(BlueprintBuilder.hasEarlierNearbyWork(bed,BlueprintBuilder.earliestColumns(java.util.List.of(plan.at(bed.pos().down())))));
+  assertFalse(BlueprintBuilder.hasEarlierNearbyWork(farBed,BlueprintBuilder.earliestColumns(java.util.List.of(plan.at(bed.pos().down())))));
  }
  @Test void repairKeepsTheWholeServiceColumnAndWaterPlugUntilTheCartSettles(){
   for(boolean legacy:new boolean[]{false,true}){

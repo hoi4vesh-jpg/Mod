@@ -33,7 +33,8 @@ final class BlueprintBuilder {
  // Reservations are derived from the world again after restart. Never close the only access to an unfinished collector.
  private final Map<BlockPos,BlockPos> windows=new LinkedHashMap<>();
  private final Set<BlockPos> shafts=new LinkedHashSet<>(),plugs=new LinkedHashSet<>();
- private Blueprint.Cell repairPlug;
+ private Blueprint.Cell repairPlug,bumperTask;
+ private final Set<BlockPos> buffered=new LinkedHashSet<>();
  private final Set<BlockPos> observedClosed=new HashSet<>();
  private final Set<BlockPos> reopened=new HashSet<>();
  private final CartRecovery recovery=new CartRecovery();
@@ -136,7 +137,7 @@ final class BlueprintBuilder {
   for(var stop:plan.railStops(rail)){
    if(c.world.getBlockState(stop).isSideSolidFullSquare(c.world,stop,Direction.UP))continue;
    var serviced=stop.subtract(offset);
-   if(!stop.equals(windows.get(serviced))||!sideAccess(c,serviced))return false;
+   if(!stop.equals(windows.get(serviced))||!(sideAccess(c,serviced)||buffered.contains(serviced)&&bufferReady(c,serviced)))return false;
   }
   return true;
  }
@@ -155,8 +156,32 @@ final class BlueprintBuilder {
  static boolean transverse(net.minecraft.block.enums.RailShape shape,boolean hatchOnX){
   return shape==(hatchOnX?net.minecraft.block.enums.RailShape.NORTH_SOUTH:net.minecraft.block.enums.RailShape.EAST_WEST);
  }
+ private BlockPos bumper(BlockPos rail){
+  var hatch=plan.serviceWindow(rail);
+  return hatch.add(hatch.subtract(rail));
+ }
+ private boolean solid(MinecraftClient c,BlockPos pos){
+  return c.world.getBlockState(pos).isSideSolidFullSquare(c.world,pos,Direction.UP);
+ }
+ private boolean canBuffer(MinecraftClient c,BlockPos rail){
+  var pos=bumper(rail);
+  return plan.at(pos)==null&&!protectedPosition(c,pos)&&(solid(c,pos)||c.world.getBlockState(pos).isAir());
+ }
+ private boolean bufferReady(MinecraftClient c,BlockPos rail){
+  var hatch=plan.serviceWindow(rail);
+  if(!solid(c,bumper(rail))||!solid(c,hatch.down()))return false;
+  for(var side:Direction.Type.HORIZONTAL){
+   var p=hatch.offset(side);
+   if(!p.equals(rail)&&!p.equals(bumper(rail))&&!solid(c,p))return false;
+  }
+  return true;
+ }
  private boolean heldOpen(BlockPos pos){
   if(windows.containsValue(pos)||plugs.contains(pos))return true;
+  for(var rail:buffered){
+   var hatch=windows.get(rail);
+   if(hatch!=null&&(pos.equals(hatch.up())||pos.equals(hatch.up(2))))return true;
+  }
   for(var rail:shafts)if(plan.cartAccess(rail).contains(pos))return true;
   return false;
  }
@@ -191,7 +216,9 @@ final class BlueprintBuilder {
  }
  private void updateRepairs(MinecraftClient c,long now){
   locateSurplus(c,now);
-  windows.entrySet().removeIf(entry->!surplusGaps.containsKey(entry.getKey())&&settledCart(c,entry.getKey(),now)||!sideAccess(c,entry.getKey()));
+  windows.entrySet().removeIf(entry->(!surplusGaps.containsKey(entry.getKey())&&settledCart(c,entry.getKey(),now))
+      ||!sideAccess(c,entry.getKey())&&!(buffered.contains(entry.getKey())&&canBuffer(c,entry.getKey())));
+  buffered.retainAll(windows.keySet());
   shafts.removeIf(rail->settledCart(c,rail,now));
   for(var cell:plan.cells()){
    if(cell.block()!=Blocks.RAIL)continue;
@@ -206,6 +233,9 @@ final class BlueprintBuilder {
     if(plan.at(window)==null||protectedPosition(c,window))continue;
     windows.put(rail,window);
     farm.buildLog("REPAIR_SIDE rail="+rail+" open="+window+" keep=bed,water,end-stops");
+   }else if(canBuffer(c,rail)){
+    buffered.add(rail);windows.put(rail,plan.serviceWindow(rail));
+    farm.buildLog("REPAIR_BUFFER rail="+rail+" stop="+bumper(rail));
    }else{
     shafts.add(rail);
     farm.buildLog("REPAIR_TOP rail="+rail+" opening="+plan.cartAccess(rail));
@@ -220,7 +250,7 @@ final class BlueprintBuilder {
       &&unsafeWaterBoundary(c,plan.at(pos))==null);
  }
  private boolean serviceAccess(MinecraftClient c,long now,int completed){
-  repairPlug=null;
+  repairPlug=null;bumperTask=null;
   for(var rail:shafts){
    boolean contained=true;
    for(var waterPos:plan.irrigationBeside(rail)){
@@ -241,6 +271,18 @@ final class BlueprintBuilder {
   }
   for(var entry:windows.entrySet()){
    var pos=entry.getValue();var state=c.world.getBlockState(pos);
+   if(buffered.contains(entry.getKey())){
+    var rail=entry.getKey();var stop=bumper(rail);
+    if(!solid(c,stop)){
+     if(c.world.getBlockState(stop).isAir()&&retry.getOrDefault(stop,0L)<=now)bumperTask=new Blueprint.Cell(stop,plan.material(),null,0);
+     continue;
+    }
+    if(!bufferReady(c,rail))continue;
+    for(int y=2;y>=1;y--){
+     var head=pos.up(y);var pane=plan.at(head);
+     if(pane!=null&&pane.matches(c.world.getBlockState(head))&&retry.getOrDefault(head,0L)<=now&&clear(c,head,completed))return true;
+    }
+   }
    if(state.isAir()&&observedClosed.remove(pos))reopened.add(entry.getKey());
    if(!state.isAir())observedClosed.add(pos);
    if(!state.isAir()&&clearable(c,pos,state)&&retry.getOrDefault(pos,0L)<=now&&clear(c,pos,completed))return true;
@@ -277,6 +319,7 @@ final class BlueprintBuilder {
   if(cell.block()==Blocks.RAIL){
    if(!plan.at(pos.down()).matches(c.world.getBlockState(pos.down())))return false;
    if(windows.containsKey(pos)&&!c.world.getBlockState(windows.get(pos)).isAir())return false;
+   if(buffered.contains(pos)&&!bufferReady(c,pos))return false;
    if(shafts.contains(pos)&&blockedColumn(c,pos))return false;
   }
   return cell.block()!=Blocks.WATER||plan.design!=Blueprint.Design.CANE||unsafeWaterBoundary(c,cell)==null;
@@ -418,6 +461,10 @@ final class BlueprintBuilder {
   }
   return result;
  }
+ private static boolean interactive(MinecraftClient c,BlockPos support){
+  var state=c.world.getBlockState(support);
+  return state.hasBlockEntity()||state.createScreenHandlerFactory(c.world,support)!=null;
+ }
  private int slot(MinecraftClient c,Blueprint.Cell cell){
   var inv=c.player.getInventory();
   for(int n=0;n<36;n++){int i=(inv.selectedSlot+n)%36;if(inv.getStack(i).isOf(needed(c,cell)))return i;}
@@ -479,10 +526,16 @@ final class BlueprintBuilder {
   c.interactionManager.attackBlock(pos,hit.getSide());c.player.swingHand(Hand.MAIN_HAND);
   farm.buildTarget(pos,null);farm.buildStatus("Расчищаю • "+pos.toShortString(),done);return true;
  }
- static boolean hasEarlierNearbyWork(Blueprint.Cell candidate,List<Blueprint.Cell> pending){
-  return pending.stream().anyMatch(cell->cell.phase()<candidate.phase()
-      &&Math.abs(cell.pos().getX()-candidate.pos().getX())<=1
-      &&Math.abs(cell.pos().getZ()-candidate.pos().getZ())<=1);
+ static Map<Long,Integer> earliestColumns(List<Blueprint.Cell> pending){
+  var result=new HashMap<Long,Integer>();
+  for(var cell:pending)result.merge(BlockPos.asLong(cell.pos().getX(),0,cell.pos().getZ()),cell.phase(),Math::min);
+  return result;
+ }
+ static boolean hasEarlierNearbyWork(Blueprint.Cell candidate,Map<Long,Integer> columns){
+  var pos=candidate.pos();
+  for(int x=pos.getX()-1;x<=pos.getX()+1;x++)for(int z=pos.getZ()-1;z<=pos.getZ()+1;z++)
+   if(columns.getOrDefault(BlockPos.asLong(x,0,z),Integer.MAX_VALUE)<candidate.phase())return true;
+  return false;
  }
  private boolean makeAccess(MinecraftClient c,BlockPos destination){
   int rise=destination.getY()-c.player.getBlockY()-1;
@@ -553,13 +606,14 @@ final class BlueprintBuilder {
     }
     retry.put(pos,now+100);return;
    }
-   boolean verified=done(c,target,state);
+   boolean verified=target.matches(state);
    if(verified&&cartBed(target)&&now<deadline-15)return;
    if(verified||target.block() instanceof FenceGateBlock&&state.isOf(target.block())&&!target.matches(state)&&now>=deadline-34){
     if(!access.isEmpty()&&target.equals(access.peek())&&target.matches(state)){
      temporary.put(target.pos(),state);access.remove();
     }
     if(cartBed(target))stableBeds.put(target.pos(),now-20);
+    if(target.equals(bumperTask))temporary.put(target.pos(),state);
     placementFailures.remove(target.pos());
     farm.buildLog("PLACED "+target.pos().toShortString()+" state="+state+" support="+approach);
     waiting=false;target=null;
@@ -633,6 +687,7 @@ final class BlueprintBuilder {
   if(serviceAccess(c,now,completed))return;
   remaining.removeIf(cell->heldOpen(cell.pos()));
   if(repairPlug!=null){remaining.add(repairPlug);demand.merge(repairPlug.item(),1,Integer::sum);}
+  if(bumperTask!=null){remaining.add(bumperTask);demand.merge(bumperTask.item(),1,Integer::sum);}
   var obstacles=new ArrayList<BlockPos>();
   for(var p:plan.clearance())if(!heldOpen(p)&&!readyToPlace(c.world.getBlockState(p),null)&&!preserved(p,c.world.getBlockState(p)))obstacles.add(p);
   for(var cell:remaining)if(!readyToPlace(c.world.getBlockState(cell.pos()),cell)&&cell.block()!=c.world.getBlockState(cell.pos()).getBlock()
@@ -668,12 +723,13 @@ final class BlueprintBuilder {
   int done=completed;
   remaining.sort(Comparator.comparingInt(Blueprint.Cell::phase).thenComparingDouble(cell->cell.pos().getSquaredDistance(c.player.getBlockPos())));
   int phase=remaining.get(0).phase();
+  var columns=earliestColumns(remaining);
   BlockPos waterGap=null;
   Blueprint.Cell missing=null,occupied=null;Face route=null;Blueprint.Cell routeCell=null;
   for(var cell:remaining){
    if(cell.phase()!=phase){
     if(!access.isEmpty())break;
-    if(hasEarlierNearbyWork(cell,remaining))continue;
+    if(plan.design.mobs()&&cell.phase()>=78||hasEarlierNearbyWork(cell,columns))continue;
    }
    var p=cell.pos();
    if(!c.world.isChunkLoaded(p)){farm.buildPause(c,"Подойди ближе к "+p.toShortString());return;}
@@ -696,6 +752,7 @@ final class BlueprintBuilder {
    if(cart(c,cell)){
     // A cart already on the rail may be settling after the server synced entities.
     if(hasCartEntity(c,p))continue;
+    if(!windows.containsKey(p)&&!shafts.contains(p)&&blockedColumn(c,p))continue;
     if(!roomOnTrack(c,p)){deferCart(p,CartBlocker.TRAFFIC,now);continue;}
     if(confirmedCartUse.contains(p)){deferCart(p,CartBlocker.SPENT,now);continue;}
     if(!enclosedRail(c,p)){deferCart(p,CartBlocker.STOPS,now);continue;}
@@ -707,20 +764,20 @@ final class BlueprintBuilder {
    for(var face:faces(c,cell)){
     if(cooldowns.getOrDefault(new WorkFace(p,face),0L)>now)continue;
     var look=c.player.getEyePos();
-    if(!toggle&&c.world.getBlockState(face.pos()).hasBlockEntity())look=look.add(0,-.35,0);
+    if(!toggle&&interactive(c,face.pos()))look=look.add(0,-.35,0);
     var hit=c.player.isOnGround()?WarehouseWalk.visible(c,look,face.pos(),face.side()):null;
     if(hit==null){if(route==null){route=face;routeCell=cell;}continue;}
     if(!toggle&&!farm.select(c,index))return;
     target=cell;approach=face;aimed=hit;
     // Crouching also permits attaching a hopper to a barrel without opening it.
-    sneaking=!toggle&&c.world.getBlockState(face.pos()).hasBlockEntity();
+    sneaking=!toggle&&interactive(c,face.pos());
     if(sneaking)c.options.sneakKey.setPressed(true);
     aim(c,cell,hit);deadline=now+2;
     farm.buildTarget(p,face.pos());farm.buildStatus(cell.block().getName().getString()+" • "+p.toShortString(),done);return;
    }
   }
   if(occupied!=null&&walk.beginStepAside(c,occupied.pos())){moving=true;approach=null;return;}
-  if(route!=null&&walk.beginPlacement(c,route.pos(),route.side(),routeCell.pos(),!gate(c,routeCell)&&c.world.getBlockState(route.pos()).hasBlockEntity())){
+  if(route!=null&&walk.beginPlacement(c,route.pos(),route.side(),routeCell.pos(),!gate(c,routeCell)&&interactive(c,route.pos()))){
    moving=true;approach=route;routeTarget=routeCell.pos();farm.buildLog("ROUTE_START target="+routeTarget+" from="+c.player.getBlockPos()+" approach="+route);farm.buildTarget(routeCell.pos(),route.pos());return;
   }
   if(missing!=null){

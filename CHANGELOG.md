@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-alpha.72
+- Hold isolated carts behind a temporary bumper while servicing the dry front of a wet bed. Close the facade and dismantle a builder-placed bumper when done.
+- Confirm rail placement separately from cart arrival, avoid searching for a route into closed collectors and check interactive supports.
+- Test legacy and isolated collectors in survival through harvesting and delivery to the output chest.
+
 ## 0.1.0-alpha.71
 - Reserve repair access until the live collector settles. Service covered straight rails through the facade, or isolate irrigation and reopen the bed from above. Recheck prerequisites immediately before interacting.
 - Count carts across each track; inspect a stationary surplus collector before recovering it. Recheck player changes and resume independent work during repairs.

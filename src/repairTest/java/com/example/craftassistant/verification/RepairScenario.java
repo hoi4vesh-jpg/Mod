@@ -20,15 +20,20 @@ public final class RepairScenario implements ClientModInitializer {
  private Blueprint plan;
  private BlockPos gap,hatch;
  private volatile boolean fixtureReady;
- private boolean started,sawOpen,disturbed;
- private int ticks,stable;
+ private boolean started,sawOpen,disturbed,grown;
+ private volatile boolean delivered;
+ private int ticks,stable,stage;
+ private long launch=System.currentTimeMillis();
  @Override public void onInitializeClient(){ClientTickEvents.END_CLIENT_TICK.register(this::tick);}
  private void tick(MinecraftClient client){
-  if(client.player==null||client.world==null||client.getServer()==null)return;
+  if(client.player==null||client.world==null||client.getServer()==null){
+   if(System.currentTimeMillis()-launch>120000)throw new IllegalStateException("Fixture did not load. Screen "+client.currentScreen);
+   return;
+  }
   if(plan==null){
-   plan=Blueprint.create(Blueprint.Design.CANE,1,Blocks.COBBLESTONE,new BlockPos(0,80,0),0,false,Blocks.DIRT,false,
+   plan=Blueprint.create(Blueprint.Design.CANE,1,Blocks.COBBLESTONE,new BlockPos(stage*24,80,0),0,false,Blocks.DIRT,stage==1,
        Map.of(BuildPalette.Role.WALL,Blocks.WHITE_STAINED_GLASS,BuildPalette.Role.OUTPUT,Blocks.CHEST));
-   gap=plan.position(2,1,1);hatch=plan.position(2,1,0);
+   gap=plan.position(stage==0?2:3,1,1);hatch=gap.north();
    var server=client.getServer();var uuid=client.player.getUuid();
    server.execute(()->{
     var player=server.getPlayerManager().getPlayer(uuid);
@@ -37,7 +42,8 @@ public final class RepairScenario implements ClientModInitializer {
    return;
   }
   if(!fixtureReady)return;
-  if(++ticks>2400)throw new IllegalStateException("Survival repair timed out. "+CraftAssistantClient.FARM.status()+" hatch="+client.world.getBlockState(hatch)+" carts="+count(client,gap));
+  if(++ticks%100==0)System.out.println("REPAIR_PROGRESS stage="+stage+" tick="+ticks+" state="+CraftAssistantClient.FARM.status()+" player="+client.player.getPos()+" gui="+client.currentScreen);
+  if(ticks>1100)throw new IllegalStateException("Survival repair timed out. "+CraftAssistantClient.FARM.status()+" hatch="+client.world.getBlockState(hatch)+" carts="+count(client,gap));
   if(!started){
    if(client.player.getBlockY()!=80||!client.world.getBlockState(hatch).isOf(Blocks.WHITE_STAINED_GLASS)
        ||client.player.getInventory().count(Items.HOPPER_MINECART)!=1||client.currentScreen!=null)return;
@@ -46,18 +52,37 @@ public final class RepairScenario implements ClientModInitializer {
    started=true;System.out.println("REPAIR_SCENARIO_STARTED");return;
   }
   var world=client.world;
-  if(!world.getBlockState(gap.up()).isOf(Blocks.DIRT)||!world.getBlockState(gap.up().south()).getFluidState().isStill())
+  if(!world.getBlockState(gap.up()).isOf(Blocks.DIRT)||!world.getBlockState(gap.up().south()).isOf(Blocks.WATER)||!world.getBlockState(gap.up().south()).getFluidState().isStill())
    throw new IllegalStateException("The wet bed was disturbed during a side repair");
   if(world.getBlockState(hatch).isAir())sawOpen=true;
   // A player removes an already completed block while the repair runs.
-  if(sawOpen&&!disturbed){
+  if(sawOpen&&!disturbed&&stage==0){
    disturbed=true;var server=client.getServer();
    server.execute(()->server.getOverworld().removeBlock(plan.position(5,2,0),false));
   }
-  if(sawOpen&&count(client,gap)==1&&world.getBlockState(hatch).isOf(Blocks.WHITE_STAINED_GLASS)
+  if(sawOpen&&(stage==0||world.getBlockState(hatch.north()).isAir()&&world.getBlockState(hatch.up()).isOf(Blocks.WHITE_STAINED_GLASS)&&world.getBlockState(hatch.up(2)).isOf(Blocks.WHITE_STAINED_GLASS))&&count(client,gap)==1&&world.getBlockState(hatch).isOf(Blocks.WHITE_STAINED_GLASS)
       &&world.getBlockState(plan.position(5,2,0)).isOf(Blocks.WHITE_STAINED_GLASS)){
    if(++stable>=45){
-    for(int x=1;x<=4;x++)if(count(client,plan.position(x,1,1))!=1)throw new IllegalStateException("Incorrect cart count at "+x);
+    for(var cell:plan.cells())if(cell.block()==Blocks.RAIL&&count(client,cell.pos())!=1)throw new IllegalStateException("Incorrect cart count at "+cell.pos());
+    if(!grown){
+     grown=true;var server=client.getServer();
+     server.execute(()->{
+      var w=server.getOverworld();w.setBlockState(gap.up(3),Blocks.SUGAR_CANE.getDefaultState());
+      w.setBlockState(gap.up(4),Blocks.SUGAR_CANE.getDefaultState());
+     });
+     return;
+    }
+    if(!delivered){
+     if(ticks%5==0){var server=client.getServer();server.execute(()->{
+      var output=server.getOverworld().getBlockEntity(plan.position(0,0,1));
+      if(output instanceof net.minecraft.inventory.Inventory inventory)delivered=inventory.count(Items.SUGAR_CANE)>=2;
+     });}
+     return;
+    }
+    if(stage==0){
+     System.out.println("REPAIR_SIDE_OK");CraftAssistantClient.FARM.reset(client);
+     stage++;grown=false;delivered=false;plan=null;started=false;sawOpen=false;disturbed=false;fixtureReady=false;stable=0;ticks=0;return;
+    }
     System.out.println("CRAFT_ASSISTANT_SURVIVAL_REPAIR_OK");client.scheduleStop();
    }
   }else stable=0;
@@ -66,15 +91,22 @@ public final class RepairScenario implements ClientModInitializer {
   return c.world.getEntitiesByClass(HopperMinecartEntity.class,new Box(rail),e->rail.equals(e.getBlockPos())).size();
  }
  private void prepare(ServerWorld world,ServerPlayerEntity player){
-  for(var p:BlockPos.iterate(-6,79,-6,12,79,10))world.setBlockState(p,Blocks.STONE.getDefaultState());
+  world.getGameRules().get(net.minecraft.world.GameRules.RANDOM_TICK_SPEED).set(0,world.getServer());
+  for(var p:BlockPos.iterate(plan.position(-6,-1,-6),plan.position(12,-1,10)))world.setBlockState(p,Blocks.STONE.getDefaultState());
   plan.cells().stream().sorted(Comparator.comparingInt(Blueprint.Cell::phase)).forEach(cell->{
    var state=cell.block().getDefaultState();
    if(cell.facing()!=null)state=cell.block()==Blocks.HOPPER?state.with(HopperBlock.FACING,cell.facing()):state.with(FacingBlock.FACING,cell.facing());
    world.setBlockState(cell.pos(),state);
   });
-  for(int x:new int[]{1,3,4}){var p=plan.position(x,1,1);world.spawnEntity(new HopperMinecartEntity(world,p.getX()+.5,p.getY()+.0625,p.getZ()+.5));}
+  for(var cell:plan.cells())if(cell.block()==Blocks.RAIL&&!cell.pos().equals(gap)){
+   var p=cell.pos();world.spawnEntity(new HopperMinecartEntity(world,p.getX()+.5,p.getY()+.0625,p.getZ()+.5));
+  }
+  if(stage==1)world.removeBlock(gap,false);
+  player.getInventory().clear();
   player.changeGameMode(GameMode.SURVIVAL);
-  player.teleport(world,2.5,80,-2.5,0,0);
+  player.teleport(world,gap.getX()+.5,80,-2.5,0,0);
+  player.giveItemStack(new ItemStack(Items.COBBLESTONE,12));
+  player.giveItemStack(new ItemStack(Items.RAIL,2));
   player.giveItemStack(new ItemStack(Items.HOPPER_MINECART));
   player.giveItemStack(new ItemStack(Items.WHITE_STAINED_GLASS,8));
   player.giveItemStack(new ItemStack(Items.DIAMOND_PICKAXE));
