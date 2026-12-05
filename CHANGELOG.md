@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.0-alpha.58
+- Allow new levels over shallow gaps and calculate mining confirmation time from the actual tool and block. Fetch an empty bucket when a water zone is assigned.
+
 ## 0.1.0-alpha.57
 - Recover from shallow pits, stabilize construction footings, cap exposed lava within the work area, and retry unconfirmed build actions.
 - Assign construction chests and renewable water zones, replenish tools and supplies, and work barehanded when suitable tools are unavailable.

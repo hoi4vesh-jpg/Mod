@@ -335,8 +335,8 @@ public final class WarehouseWalk {
   }
   float targetYaw=(float)Math.toDegrees(Math.atan2(-dx,dz));
   float delta=net.minecraft.util.math.MathHelper.wrapDegrees(targetYaw-c.player.getYaw());
-  c.player.setYaw(MotionSteering.turn(c.player.getYaw(),targetYaw,16));
-  if(Math.abs(delta)>32){release(c);return Result.WALKING;}
+  c.player.setYaw(MotionSteering.turn(c.player.getYaw(),targetYaw,farmSafe?22:16));
+  if(Math.abs(delta)>(farmSafe?39:32)){release(c);return Result.WALKING;}
   boolean ascend=next.y()>prev.y();
   boolean gap=Math.abs(next.x()-prev.x())+Math.abs(next.z()-prev.z())==2&&(next.x()==prev.x()||next.z()==prev.z());
   boolean jump=(gap&&distance<1.9||next.y()-prev.y()>9&&c.player.getY()<height(next)-.2&&distance<1.55)&&c.player.isOnGround();

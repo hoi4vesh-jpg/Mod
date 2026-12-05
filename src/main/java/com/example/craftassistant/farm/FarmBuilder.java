@@ -432,7 +432,9 @@ final class FarmBuilder {
         if(index<0&&job.work()==Work.WATER&&beginWaterRefill(c))return;
         if(index<0&&c.world.getTime()>=supplyRetry){
             var needed=job;var state=c.world.getBlockState(job.pos());
-            if(farm.fetchConstruction(c,stack->usable(needed,state,stack,false)))return;
+            if(farm.fetchConstruction(c,stack->usable(needed,state,stack,false)
+                    ||needed.work()==Work.WATER&&stack.isOf(Items.BUCKET)&&!farm.config().water(zone.scope()).isEmpty()
+                    &&c.player.getInventory().count(Items.BUCKET)==0))return;
         }
         if(index<0&&job.work()==Work.CLEAR)index=slot(c,job,true);
         if(index<0&&job.work()==Work.CLEAR){
@@ -458,7 +460,9 @@ final class FarmBuilder {
             return;
         }
         if (job.work()==Work.CLEAR) {
-            c.interactionManager.attackBlock(job.pos(),hit.getSide());deadline=400;
+            float progress=before.calcBlockBreakingDelta(c.player,c.world,job.pos());
+            deadline=progress>0?Math.max(80,(int)Math.min(12_000,Math.ceil(1.0/progress)+60)):400;
+            c.interactionManager.attackBlock(job.pos(),hit.getSide());
         } else {
             c.interactionManager.interactBlock(c.player,Hand.MAIN_HAND,hit);deadline=50;
         }

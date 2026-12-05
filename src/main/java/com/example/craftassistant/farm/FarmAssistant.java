@@ -176,7 +176,11 @@ public final class FarmAssistant {
  private static boolean supportedFloor(MinecraftClient c,FarmConfig.Zone z){
   for(int i=0;i<z.floorSize();i++){
    var p=z.cell(i);
-   if(!c.world.getBlockState(p.down()).isSideSolidFullSquare(c.world,p.down(),Direction.UP))return false;
+   int depth=1;
+   while(depth<=4&&c.world.isChunkLoaded(p.down(depth))
+       &&c.world.getBlockState(p.down(depth)).isAir())depth++;
+   var base=p.down(depth);
+   if(depth>4||!c.world.isChunkLoaded(base)||!c.world.getBlockState(base).isSideSolidFullSquare(c.world,base,Direction.UP))return false;
   }
   return true;
  }
