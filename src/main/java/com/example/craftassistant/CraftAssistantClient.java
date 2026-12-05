@@ -64,6 +64,7 @@ public final class CraftAssistantClient implements ClientModInitializer {
         storageBinding = KeyBindingHelper.registerKeyBinding(new KeyBinding("Storage Assistant",InputUtil.Type.KEYSYM,GLFW.GLFW_KEY_F7,"category.craft_assistant"));
         farmBinding=KeyBindingHelper.registerKeyBinding(new KeyBinding("Farm Assistant",InputUtil.Type.KEYSYM,GLFW.GLFW_KEY_F6,"category.craft_assistant"));
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            com.example.craftassistant.ui.BuildingScreen.editTick(client);
             while(farmBinding.wasPressed())if(client.player!=null&&client.player.currentScreenHandler==client.player.playerScreenHandler){com.example.craftassistant.farm.FarmEdit.suspend();com.example.craftassistant.storage.StorageEdit.stop();client.setScreen(new com.example.craftassistant.ui.FarmScreen());}
             if(client.world==null)com.example.craftassistant.farm.FarmEdit.stop();
             while(storageBinding.wasPressed()) if(client.player!=null) {com.example.craftassistant.farm.FarmEdit.stop();com.example.craftassistant.storage.StorageEdit.endResize();client.setScreen(new com.example.craftassistant.ui.StorageScreen());}

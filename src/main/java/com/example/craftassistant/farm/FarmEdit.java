@@ -114,7 +114,10 @@ public final class FarmEdit {
   });
   HudRenderCallback.EVENT.register((ctx,tick)->{
    var c=MinecraftClient.getInstance();if(c.player==null)return;var f=CraftAssistantClient.FARM;
-   if(editing(c)&&mode==Mode.RESIZE&&resizing!=null){
+   if(com.example.craftassistant.ui.BuildingScreen.editingWorld()&&c.currentScreen==null){
+    ctx.drawTextWithShadow(c.textRenderer,"Стрелки — сдвиг  •  PgUp/PgDn — высота",8,8,0xFFDBF5FF);
+    ctx.drawTextWithShadow(c.textRenderer,"Z/X — поворот  •  M — зеркало  •  Enter — меню",8,20,0xFFDBF5FF);
+   }else if(editing(c)&&mode==Mode.RESIZE&&resizing!=null){
     var z=resizing;ctx.fill(5,5,280,42,0xCC172D23);ctx.drawTextWithShadow(c.textRenderer,"ГРАНИЦЫ "+z.crop().label+" • "+(z.maxX()-z.minX()+1)+" × "+(z.maxY()-z.minY()+1)+" × "+(z.maxZ()-z.minZ()+1),8,8,0xFFA8E6A4);
     ctx.drawTextWithShadow(c.textRenderer,"Стрелки: в стороны | PgUp/PgDn: высота",8,20,0xFFFFFFFF);
     ctx.drawTextWithShadow(c.textRenderer,"Shift: уменьшить | Ctrl: 5 блоков | F6: сохранить",8,32,0xFFFFFFFF);
@@ -143,7 +146,7 @@ public final class FarmEdit {
    var vertices=context.consumers().getBuffer(RenderLayer.getLines());String sc=StorageConfig.scope(c);
    if(blueprint!=null)for(var cell:blueprint.cells()){
     if(cell.pos().getSquaredDistance(c.player.getBlockPos())<4096&&!cell.matches(c.world.getBlockState(cell.pos())))
-     draw(matrices,vertices,new Box(cell.pos()).contract(.045),cell.block()==blueprint.material()?0x8AB1BA:0xF5C367);
+     ghost(matrices,context.consumers().getBuffer(RenderLayer.getDebugQuads()),cell.pos(),cell.block()==blueprint.material()?0x8AB1BA:0xF5C367);
    }
    if(visible||editing(c)){
     int number=0;
@@ -170,6 +173,14 @@ public final class FarmEdit {
    for(int i=1;i<route.size();i++){var a=route.get(i-1);var b=route.get(i);int steps=Math.max(1,(int)Math.ceil(a.distanceTo(b)*5));for(int k=0;k<=steps;k++){var v=a.lerp(b,k/(double)steps);draw(matrices,vertices,new Box(v.x-.045,v.y-.025,v.z-.045,v.x+.045,v.y+.025,v.z+.045),0x88EE78);}}
    matrices.pop();
   });
+ }
+ private static final int[][] CUBE_FACES={{0,1,3,2},{4,6,7,5},{0,4,5,1},{2,3,7,6},{0,2,6,4},{1,5,7,3}};
+ private static void ghost(net.minecraft.client.util.math.MatrixStack matrices,VertexConsumer out,BlockPos pos,int rgb){
+  var matrix=matrices.peek().getPositionMatrix();
+  for(int[] face:CUBE_FACES)for(int corner:face){
+   out.vertex(matrix,pos.getX()+((corner&1)==0?.04f:.96f),pos.getY()+((corner&2)==0?.04f:.96f),pos.getZ()+((corner&4)==0?.04f:.96f))
+       .color(rgb>>16&255,rgb>>8&255,rgb&255,85).next();
+  }
  }
  private static void draw(net.minecraft.client.util.math.MatrixStack matrices,VertexConsumer vertices,Box box,int rgb){WorldRenderer.drawBox(matrices,vertices,box,((rgb>>16)&255)/255f,((rgb>>8)&255)/255f,(rgb&255)/255f,.85f);}
 }

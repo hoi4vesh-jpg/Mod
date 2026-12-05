@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.64
+- Clear build footprints and reachable underground obstructions, request appropriate tools, and add removable steps when a higher block has no approach.
+- Add movable and rotatable translucent previews, a searchable block picker, and separate construction controls.
+- Harvest ordinary fields in 9×9 sections, gather drops before replanting, and defer distant berries to a final pass.
+
+
 ## 0.1.0-alpha.63
 - Release movement before selecting food, hold the use input to finish eating, and resume the farm task afterward.
 

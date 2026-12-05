@@ -39,7 +39,7 @@ public final class FarmConfig {
  public void structuralBlock(net.minecraft.block.Block block){
   structuralBlock=net.minecraft.registry.Registries.BLOCK.getId(block).toString();save();
  }
- public record Anchor(String scope,Blueprint.Design design,int x,int y,int z,int modules,String material){
+ public record Anchor(String scope,Blueprint.Design design,int x,int y,int z,int modules,String material,int turns,boolean mirrored,String caneSoil){
   public BlockPos pos(){return new BlockPos(x,y,z);}
  }
  private final List<Anchor> anchors=new ArrayList<>();
@@ -49,7 +49,7 @@ public final class FarmConfig {
  void remember(String scope,Blueprint plan){
   var p=plan.origin;
   anchors.removeIf(a->a.scope().equals(scope)&&a.design()==plan.design);
-  anchors.add(new Anchor(scope,plan.design,p.getX(),p.getY(),p.getZ(),plan.modules,net.minecraft.registry.Registries.BLOCK.getId(plan.material()).toString()));
+  anchors.add(new Anchor(scope,plan.design,p.getX(),p.getY(),p.getZ(),plan.modules,net.minecraft.registry.Registries.BLOCK.getId(plan.material()).toString(),plan.turns,plan.mirrored,net.minecraft.registry.Registries.BLOCK.getId(plan.caneSoil()).toString()));
   save();
  }
  private long fieldRevision;

@@ -18,8 +18,8 @@ final class FarmSweep {
         boolean alongX=zone.layout()%2==0&&zone.layout()>0;
         boolean strips=rows||zone.crop()==FarmRules.Crop.WART||zone.crop().kind==FarmRules.Kind.FIELD;
         int band=rows?1:2;
-        spanX=strips?(alongX?(rows?64:16):band):6;
-        spanZ=strips?(alongX?band:(rows?64:16)):6;
+        spanX=zone.crop().kind==FarmRules.Kind.FIELD?9:strips?(alongX?(rows?64:16):band):6;
+        spanZ=zone.crop().kind==FarmRules.Kind.FIELD?9:strips?(alongX?band:(rows?64:16)):6;
         add(new BlockPos(tile(player.getX(),zone.minX(),zone.maxX(),spanX),
                 tile(player.getY(),zone.minY(),zone.maxY(),4), tile(player.getZ(),zone.minZ(),zone.maxZ(),spanZ)));
     }

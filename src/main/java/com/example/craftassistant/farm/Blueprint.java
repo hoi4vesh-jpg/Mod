@@ -34,6 +34,20 @@ public final class Blueprint {
  public final BlockPos origin;
  public final int modules;
  private final Block frame;
+ public int turns;
+ public boolean mirrored;
+ private Block caneSoil=Blocks.SAND;
+ public Block caneSoil(){return caneSoil;}
+ public BlockPos position(int x,int y,int z){
+  if(mirrored)x=-x;
+  return switch(turns){case 1->origin.add(-z,y,x);case 2->origin.add(-x,y,-z);case 3->origin.add(z,y,-x);default->origin.add(x,y,z);};
+ }
+ private Direction direction(Direction facing){
+  if(facing==null||!facing.getAxis().isHorizontal())return facing;
+  if(mirrored&&facing.getAxis()==Direction.Axis.X)facing=facing.getOpposite();
+  for(int n=0;n<turns;n++)facing=facing.rotateYClockwise();
+  return facing;
+ }
  private final Map<BlockPos,Cell> cells=new LinkedHashMap<>();
  private final Set<BlockPos> clear=new HashSet<>();
  public Collection<Cell> cells(){return Collections.unmodifiableCollection(cells.values());}
@@ -42,8 +56,12 @@ public final class Blueprint {
  public Cell at(BlockPos pos){return cells.get(pos);}
  private Blueprint(Design d,int n,Block material,BlockPos origin){design=d;modules=n;frame=material;this.origin=origin.toImmutable();}
  public static Blueprint create(Design design,int count,Block frame,BlockPos origin){
+  return create(design,count,frame,origin,0,false,Blocks.SAND);
+ }
+ public static Blueprint create(Design design,int count,Block frame,BlockPos origin,int turns,boolean mirrored,Block soil){
   if(count<1||count>design.limit())throw new IllegalArgumentException("Число модулей вне диапазона");
   var plan=new Blueprint(design,count,frame,origin);
+  plan.turns=Math.floorMod(turns,4);plan.mirrored=mirrored;plan.caneSoil=soil;
   if(design.plants())for(int n=0;n<count;n++)plan.row(n*6);
   else if(design.mobs())plan.chamber();
   else plan.house(design==Design.HUT?5:8);
@@ -52,11 +70,11 @@ public final class Blueprint {
  }
  private void put(int x,int y,int z,Block block){put(x,y,z,block,null,10+y*10);}
  private void put(int x,int y,int z,Block block,Direction facing,int phase){
-  var p=origin.add(x,y,z);
-  cells.put(p,new Cell(p,block,facing,phase));
+  var p=position(x,y,z);
+  cells.put(p,new Cell(p,block,direction(facing),phase));
  }
  private void volume(int sx,int sy,int sz,int ex,int ey,int ez){
-  for(int x=sx;x<=ex;x++)for(int y=sy;y<=ey;y++)for(int z=sz;z<=ez;z++)clear.add(origin.add(x,y,z));
+  for(int x=sx;x<=ex;x++)for(int y=sy;y<=ey;y++)for(int z=sz;z<=ez;z++)clear.add(position(x,y,z));
  }
  private void row(int start){
   volume(start,0,0,start+5,5,3);
@@ -67,12 +85,17 @@ public final class Blueprint {
    else if(i<5)put(x,0,1,Blocks.HOPPER,Direction.WEST,11+i);
    boolean edge=i==0||i==5;
    for(int y=1;y<=4;y++)put(x,y,0,Blocks.GLASS,null,70+y);
+   if(design==Design.CANE&&caneSoil!=Blocks.MUD&&!edge){
+    cells.remove(position(x,1,0));
+    put(x,1,-1,Blocks.GLASS,null,77);put(x,2,-1,Blocks.GLASS,null,77);
+   }
    if(edge){
     for(int y=1;y<=4;y++)put(x,y,1,Blocks.GLASS,null,70+y);
     put(x,1,2,frame);
     continue;
    }
-   put(x,1,1,Blocks.MUD);
+   if(design==Design.CANE&&caneSoil!=Blocks.MUD)put(x,0,0,Blocks.HOPPER,Direction.SOUTH,16);
+   put(x,1,1,design==Design.CANE?caneSoil:Blocks.MUD);
    put(x,1,3,frame);
    put(x,1,2,design==Design.CANE?Blocks.WATER:frame,null,25);
    put(x,2,2,frame);put(x,2,3,frame);
