@@ -1,0 +1,33 @@
+package com.example.craftassistant.farm;
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.util.math.BlockPos;
+import java.nio.file.*;
+import java.util.*;
+public final class FarmConfig {
+ public record Zone(String scope,int minX,int minY,int minZ,int maxX,int maxY,int maxZ,FarmRules.Crop crop){
+  public static Zone of(String scope,BlockPos a,BlockPos b,FarmRules.Crop crop){return new Zone(scope,Math.min(a.getX(),b.getX()),Math.min(a.getY(),b.getY()),Math.min(a.getZ(),b.getZ()),Math.max(a.getX(),b.getX()),Math.max(a.getY(),b.getY()),Math.max(a.getZ(),b.getZ()),crop);}
+  public long size(){return (maxX-(long)minX+1)*(maxY-(long)minY+1)*(maxZ-(long)minZ+1);}
+  public boolean contains(BlockPos p){return p.getX()>=minX&&p.getX()<=maxX&&p.getY()>=minY&&p.getY()<=maxY&&p.getZ()>=minZ&&p.getZ()<=maxZ;}
+  public boolean overlaps(Zone z){return scope.equals(z.scope)&&minX<=z.maxX&&maxX>=z.minX&&minY<=z.maxY&&maxY>=z.minY&&minZ<=z.maxZ&&maxZ>=z.minZ;}
+  public BlockPos cell(long index){int w=maxX-minX+1,l=maxZ-minZ+1;int x=(int)(index%w),z=(int)((index/w)%l),y=(int)(index/((long)w*l));return new BlockPos(minX+(z%2==0?x:w-1-x),minY+y,minZ+z);}
+ }
+ public record Chest(String scope,int x,int y,int z,boolean supply){public BlockPos pos(){return new BlockPos(x,y,z);}}
+ private record Data(List<Zone> zones,List<Chest> chests,int reserve,boolean till,boolean continuous){}
+ private final Path path=FabricLoader.getInstance().getConfigDir().resolve("craft-assistant-farm.json");
+ private final Gson gson=new GsonBuilder().setPrettyPrinting().create();
+ private final List<Zone> zones=new ArrayList<>();private final List<Chest> chests=new ArrayList<>();
+ private int reserve=32;private boolean till=true,continuous=true;
+ public void load(){try{if(Files.isRegularFile(path)){var data=gson.fromJson(Files.readString(path),Data.class);if(data!=null){if(data.zones()!=null)zones.addAll(data.zones());if(data.chests()!=null)chests.addAll(data.chests());reserve=Math.max(1,Math.min(64,data.reserve()));till=data.till();continuous=data.continuous();}}}catch(Exception e){org.slf4j.LoggerFactory.getLogger("Craft Assistant").warn("Farm config load",e);}}
+ private void save(){try{Files.createDirectories(path.getParent());var tmp=path.resolveSibling(path.getFileName()+".tmp");Files.writeString(tmp,gson.toJson(new Data(zones,chests,reserve,till,continuous)));Files.move(tmp,path,StandardCopyOption.REPLACE_EXISTING);}catch(Exception e){org.slf4j.LoggerFactory.getLogger("Craft Assistant").warn("Farm config save",e);}}
+ public List<Zone> zones(String scope){return zones.stream().filter(z->z.scope().equals(scope)).toList();}
+ public List<Chest> chests(String scope,boolean supply){return chests.stream().filter(z->z.scope().equals(scope)&&z.supply()==supply).toList();}
+ public boolean add(Zone z){if(z.scope().isEmpty()||z.size()<1||z.size()>262144||zones.stream().anyMatch(z::overlaps))return false;zones.add(z);save();return true;}
+ public void remove(String scope,BlockPos pos){zones.removeIf(z->z.scope().equals(scope)&&z.contains(pos));save();}
+ public void chest(String scope,BlockPos pos,boolean supply){if(scope.isEmpty())return;chests.removeIf(c->c.scope().equals(scope)&&c.pos().equals(pos));chests.add(new Chest(scope,pos.getX(),pos.getY(),pos.getZ(),supply));save();}
+ public void removeChest(String scope,BlockPos pos){chests.removeIf(c->c.scope().equals(scope)&&c.pos().equals(pos));save();}
+ public int reserve(){return reserve;} public void cycleReserve(){reserve=reserve==16?32:reserve==32?64:16;save();}
+ public boolean till(){return till;}public void toggleTill(){till=!till;save();}
+ public boolean continuous(){return continuous;}public void toggleContinuous(){continuous=!continuous;save();}
+}
