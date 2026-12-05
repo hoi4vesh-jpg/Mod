@@ -249,7 +249,7 @@ final class FarmBuilder {
     private static boolean breaking(Job job){return job.work()==Work.CLEAR||job.work()==Work.ACCESS_CLEAR;}
 
     private boolean usable(Job j,BlockState state,ItemStack s,boolean hand){
-        if(s.isDamageable()&&s.getMaxDamage()-s.getDamage()<2)return false;
+        if(FarmAssistant.worn(s))return false;
         if(!ordinary(s)&&!(breaking(j)&&s.getItem() instanceof MiningToolItem)&&!(j.work()==Work.TILL&&s.getItem() instanceof HoeItem))return false;
         return switch(j.work()){
             case CLEAR,ACCESS_CLEAR -> s.isEmpty()?hand:(s.isSuitableFor(state)||s.getItem() instanceof MiningToolItem&&s.getMiningSpeedMultiplier(state)>1);
@@ -401,8 +401,13 @@ final class FarmBuilder {
 
         jobs.sort(Comparator.comparingInt(this::floorPhase).thenComparingInt(j->phase(j.work()))
                 .thenComparingDouble(j->c.player.squaredDistanceTo(Vec3d.ofCenter(j.pos()))));
+        // Exhaust work supported by the current inventory before leaving the site for supplies.
+        var stocked=new HashSet<Job>();
+        for(var candidate:jobs)if(slot(c,candidate,false)>=0)stocked.add(candidate);
+        jobs.sort(Comparator.comparing(j->!stocked.contains(j)));
         Job routeJob=null,occupied=null;Approach routeApproach=null;
         for (var candidate:jobs) {
+            if(routeJob!=null&&stocked.contains(routeJob)&&!stocked.contains(candidate))break;
             if(waitingForSupply(c,candidate)||cooldowns.getOrDefault(candidate,0L)>c.world.getTime())continue;
             var options=approaches(c,candidate);
             if (options.isEmpty()) continue;
@@ -422,6 +427,11 @@ final class FarmBuilder {
             job=occupied;farm.buildTarget(job.pos(),null);attempt=new RouteAttempt(job,null);walking=true;farm.buildStatus("Освобождаю место для работы",completed);return;
         }
         if (routeJob!=null) {
+            if(!stocked.contains(routeJob)&&routeJob.work()!=Work.WATER&&!breaking(routeJob)){
+                if(restock(c,routeJob))return;
+                missingSupply.put(routeJob.work(),c.world.getTime()+100);
+                farm.buildStatus("Жду материалы • "+describe(routeJob.work()),completed);return;
+            }
             job=routeJob;farm.buildTarget(job.pos(),routeApproach.support());attempt=new RouteAttempt(job,routeApproach);
             boolean routed=job.work()==Work.ROOF
                     ?walk.beginLowerSide(c,routeApproach.support(),routeApproach.face())
@@ -456,6 +466,21 @@ final class FarmBuilder {
             case FENCE->"Ставлю опору над ягодами";case ROOF->"Закрываю ягодный ряд люками";};
     }
 
+    private boolean restock(MinecraftClient c,Job job){
+        if(job.work()==Work.TILL&&c.world.getTime()>=supplyRetry&&farm.fetchBuildHoe(c))return true;
+        if(c.world.getTime()>=supplyRetry){
+            var needed=job;var state=c.world.getBlockState(job.pos());
+            var demand=materials(c,zone).counts;
+            long frames=pending.values().stream().filter(j->j.work()==Work.FRAME||j.work()==Work.SEAL).count();
+            if(frames>0)demand.merge(structuralBlock.asItem(),(int)frames,Integer::sum);
+            if(farm.fetchConstruction(c,stack->(!stack.hasNbt()&&demand.getOrDefault(family(stack),0)>stock(c).getOrDefault(family(stack),0))
+                    ||usable(needed,state,stack,false)&&slot(c,needed,false)<0
+                    ||needed.work()==Work.WATER&&stack.isOf(Items.BUCKET)&&!farm.config().water(zone.scope()).isEmpty()
+                    &&c.player.getInventory().count(Items.BUCKET)==0))return true;
+        }
+        return false;
+    }
+
     private void perform(MinecraftClient c,BlockHitResult hit) {
         var ground=ground(job);
         refresh(c,ground);
@@ -475,13 +500,7 @@ final class FarmBuilder {
         if(!error.isEmpty()){farm.buildPause(c,error);return;}
         int index=slot(c,job,false);
         if(index<0&&job.work()==Work.WATER&&beginWaterRefill(c))return;
-        if(index<0&&job.work()==Work.TILL&&c.world.getTime()>=supplyRetry&&farm.fetchBuildHoe(c))return;
-        if(index<0&&c.world.getTime()>=supplyRetry){
-            var needed=job;var state=c.world.getBlockState(job.pos());
-            if(farm.fetchConstruction(c,stack->usable(needed,state,stack,false)
-                    ||needed.work()==Work.WATER&&stack.isOf(Items.BUCKET)&&!farm.config().water(zone.scope()).isEmpty()
-                    &&c.player.getInventory().count(Items.BUCKET)==0))return;
-        }
+        if(index<0&&restock(c,job))return;
         if(index<0&&breaking(job))index=slot(c,job,true);
         if(index<0&&breaking(job)){
             for(int i=0;i<36;i++){var stack=c.player.getInventory().getStack(i);if(!stack.isDamageable()&&ordinary(stack)){index=i;break;}}

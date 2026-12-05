@@ -1,0 +1,28 @@
+package com.example.craftassistant.farm;
+
+import net.minecraft.block.Blocks;
+import net.minecraft.util.math.*;
+import org.junit.jupiter.api.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+class BlueprintTest {
+ @BeforeAll static void boot(){net.minecraft.SharedConstants.createGameVersion();net.minecraft.Bootstrap.initialize();}
+ @Test void expansionPreservesEveryExistingModule(){
+  var small=Blueprint.create(Blueprint.Design.BAMBOO,1,Blocks.STONE,BlockPos.ORIGIN);
+  var large=Blueprint.create(Blueprint.Design.BAMBOO,3,Blocks.STONE,BlockPos.ORIGIN);
+  assertTrue(large.cells().containsAll(small.cells()));
+  assertEquals(12,large.cells().stream().filter(c->c.block()==Blocks.BAMBOO).count());
+  for(var c:large.cells())if(c.block()==Blocks.BAMBOO){
+   assertEquals(Blocks.MUD,large.at(c.pos().down()).block());
+   assertEquals(Direction.WEST,large.at(c.pos().down(2)).facing());
+   assertEquals(Direction.NORTH,large.at(c.pos().up().south()).facing());
+  }
+ }
+ @Test void mobVariantsHaveDifferentKillFloorsAndReachableSpawners(){
+  var xp=Blueprint.create(Blueprint.Design.XP,3,Blocks.STONE,BlockPos.ORIGIN);
+  var loot=Blueprint.create(Blueprint.Design.LOOT,3,Blocks.STONE,BlockPos.ORIGIN);
+  assertNull(xp.at(new BlockPos(5,1,8)));
+  assertEquals(Blocks.CAMPFIRE,loot.at(new BlockPos(5,1,8)).block());
+  assertEquals(3,xp.cells().stream().filter(c->c.block()==Blocks.SPAWNER&&c.pos().getSquaredDistance(new BlockPos(5,1,10))<256).count());
+ }
+}

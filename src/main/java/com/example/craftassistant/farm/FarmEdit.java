@@ -137,9 +137,14 @@ public final class FarmEdit {
   });
   WorldRenderEvents.AFTER_ENTITIES.register(context->{
    var c=MinecraftClient.getInstance();if(c.player==null||c.world==null||context.consumers()==null)return;
-   var f=CraftAssistantClient.FARM;var route=f.route();var target=f.target();var approach=f.approach();if(!visible&&!editing(c)&&target==null&&route.isEmpty())return;
+   var f=CraftAssistantClient.FARM;var route=f.route();var target=f.target();var approach=f.approach();var blueprint=com.example.craftassistant.ui.BuildingScreen.overlay(c);
+   if(!visible&&!editing(c)&&target==null&&route.isEmpty()&&blueprint==null)return;
    var matrices=context.matrixStack();var cam=context.camera().getPos();matrices.push();matrices.translate(-cam.x,-cam.y,-cam.z);
    var vertices=context.consumers().getBuffer(RenderLayer.getLines());String sc=StorageConfig.scope(c);
+   if(blueprint!=null)for(var cell:blueprint.cells()){
+    if(cell.pos().getSquaredDistance(c.player.getBlockPos())<4096&&!cell.matches(c.world.getBlockState(cell.pos())))
+     draw(matrices,vertices,new Box(cell.pos()).contract(.045),cell.block()==blueprint.material()?0x8AB1BA:0xF5C367);
+   }
    if(visible||editing(c)){
     int number=0;
     for(var z:f.config().zones(sc)){number++;var box=new Box(z.minX(),z.minY(),z.minZ(),z.maxX()+1,z.maxY()+2,z.maxZ()+1);if(box.expand(96).contains(c.player.getPos()))draw(matrices,vertices,box,z.crop().color);

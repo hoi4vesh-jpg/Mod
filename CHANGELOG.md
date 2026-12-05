@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.61
+- Batch construction stock trips and log transfers. Return non-crop inventory and worn tools to building storage on completion.
+- Replant area-harvested beds from single and batched server block updates.
+- Add a survival construction catalogue with layer previews, a world overlay, selectable frames, modular bamboo and cane, spawner XP and loot chambers, and two houses.
+
+
 ## 0.1.0-alpha.60
 - Harvest berries while moving along rows and gather drops after the row. Sweep field crops in strips and replant immediately where possible.
 - Continue independent construction jobs while materials are missing. Add automatic eating and safe drops of up to three blocks.

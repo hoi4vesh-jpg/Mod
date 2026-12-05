@@ -118,7 +118,7 @@ public final class CraftAssistantScreen extends Screen {
         int innerWidth = panelWidth - 14;
         int tabY = panelY + 25;
         int tabGap = 4;
-        int tabWidth = Math.max(1, (innerWidth - tabGap * 4) / 5);
+        int tabWidth = Math.max(1, (innerWidth - tabGap * 5) / 6);
 
         recipesTab = addDrawableChild(ButtonWidget.builder(uiText("РЕЦЕПТЫ"), button ->
                 switchPage(false))
@@ -135,6 +135,7 @@ public final class CraftAssistantScreen extends Screen {
         storageTab = addDrawableChild(ButtonWidget.builder(uiText("СКЛАД"),b->client.setScreen(new StorageScreen()))
                 .dimensions(innerX + (tabWidth + tabGap) * 3, tabY, tabWidth,19).build());
         addDrawableChild(ButtonWidget.builder(uiText("ФЕРМА"),b->client.setScreen(new FarmScreen())).dimensions(innerX+(tabWidth+tabGap)*4,tabY,tabWidth,19).build());
+        addDrawableChild(ButtonWidget.builder(uiText("СТРОЙКА"),b->client.setScreen(new BuildingScreen())).dimensions(innerX+(tabWidth+tabGap)*5,tabY,tabWidth,19).build());
         if (quickPage) initQuickPage(innerX, innerWidth);
         else if (settingsPage) initSettingsPage(innerX, innerWidth);
         else initRecipePage(innerX, innerWidth);

@@ -1,0 +1,132 @@
+package com.example.craftassistant.farm;
+
+import net.minecraft.block.*;
+import net.minecraft.item.*;
+import net.minecraft.util.math.*;
+import java.util.*;
+
+/** World-space bill of materials, shared by preview, construction and completion checks. */
+public final class Blueprint {
+ public enum Design{
+  BAMBOO("Растения","Бамбук"),CANE("Растения","Сахарный тростник"),
+  XP("Опыт","Спавнер • ручное добивание"),LOOT("Лут мобов","Спавнер • костёр"),
+  HUT("Дома","Садовый домик"),LODGE("Дома","Мастерская");
+  public final String category,label;
+  Design(String category,String label){this.category=category;this.label=label;}
+  public boolean plants(){return this==BAMBOO||this==CANE;}
+  public boolean mobs(){return this==XP||this==LOOT;}
+  public int limit(){return plants()?8:mobs()?3:1;}
+ }
+ public record Cell(BlockPos pos,Block block,Direction facing,int phase){
+  public Item item(){return block==Blocks.WATER?Items.WATER_BUCKET:block.asItem();}
+  public boolean matches(BlockState s){
+   if(block==Blocks.WATER)return s.isOf(block)&&s.getFluidState().isStill();
+   if(block==Blocks.BAMBOO&&s.isOf(Blocks.BAMBOO_SAPLING))return true;
+   if(!s.isOf(block))return false;
+   if(block==Blocks.OAK_FENCE_GATE)return s.get(FenceGateBlock.OPEN);
+   if(block==Blocks.CAMPFIRE)return s.get(CampfireBlock.LIT);
+   if(block==Blocks.STONE_SLAB)return s.get(SlabBlock.TYPE)==net.minecraft.block.enums.SlabType.BOTTOM;
+   if(facing==null)return true;
+   return block==Blocks.HOPPER?s.get(HopperBlock.FACING)==facing:s.get(FacingBlock.FACING)==facing;
+  }
+ }
+ public final Design design;
+ public final BlockPos origin;
+ public final int modules;
+ private final Block frame;
+ private final Map<BlockPos,Cell> cells=new LinkedHashMap<>();
+ private final Set<BlockPos> clear=new HashSet<>();
+ public Collection<Cell> cells(){return Collections.unmodifiableCollection(cells.values());}
+ public Set<BlockPos> clearance(){return Collections.unmodifiableSet(clear);}
+ public Block material(){return frame;}
+ public Cell at(BlockPos pos){return cells.get(pos);}
+ private Blueprint(Design d,int n,Block material,BlockPos origin){design=d;modules=n;frame=material;this.origin=origin.toImmutable();}
+ public static Blueprint create(Design design,int count,Block frame,BlockPos origin){
+  if(count<1||count>design.limit())throw new IllegalArgumentException("Число модулей вне диапазона");
+  var plan=new Blueprint(design,count,frame,origin);
+  if(design.plants())for(int n=0;n<count;n++)plan.row(n*6);
+  else if(design.mobs())plan.chamber();
+  else plan.house(design==Design.HUT?5:8);
+  plan.clear.removeAll(plan.cells.keySet());
+  return plan;
+ }
+ private void put(int x,int y,int z,Block block){put(x,y,z,block,null,10+y*10);}
+ private void put(int x,int y,int z,Block block,Direction facing,int phase){
+  var p=origin.add(x,y,z);
+  cells.put(p,new Cell(p,block,facing,phase));
+ }
+ private void volume(int sx,int sy,int sz,int ex,int ey,int ez){
+  for(int x=sx;x<=ex;x++)for(int y=sy;y<=ey;y++)for(int z=sz;z<=ez;z++)clear.add(origin.add(x,y,z));
+ }
+ private void row(int start){
+  volume(start,0,0,start+5,5,3);
+  for(int i=0;i<6;i++){
+   int x=start+i;
+   for(int z=0;z<4;z++)put(x,0,z,frame);
+   if(i==0){put(x,0,1,Blocks.BARREL); }
+   else if(i<5)put(x,0,1,Blocks.HOPPER,Direction.WEST,11+i);
+   boolean edge=i==0||i==5;
+   for(int y=1;y<=4;y++)put(x,y,0,Blocks.GLASS,null,70+y);
+   if(edge){
+    for(int y=1;y<=4;y++)put(x,y,1,Blocks.GLASS,null,70+y);
+    put(x,1,2,frame);
+    continue;
+   }
+   put(x,1,1,Blocks.MUD);
+   put(x,1,3,frame);
+   put(x,1,2,design==Design.CANE?Blocks.WATER:frame,null,25);
+   put(x,2,2,frame);put(x,2,3,frame);
+   put(x,3,2,Blocks.PISTON,Direction.NORTH,40);put(x,3,3,frame);
+   put(x,4,2,Blocks.OBSERVER,Direction.NORTH,50);put(x,4,3,Blocks.REDSTONE_WIRE,null,51);
+   put(x,2,1,design==Design.CANE?Blocks.SUGAR_CANE:Blocks.BAMBOO,null,55);
+   put(x,5,1,Blocks.GLASS,null,80);
+  }
+ }
+ private void house(int width){
+  volume(0,0,0,width-1,4,5);
+  for(int x=0;x<width;x++)for(int z=0;z<6;z++){
+   put(x,0,z,frame);put(x,4,z,frame);
+   if(x!=0&&x!=width-1&&z!=0&&z!=5)continue;
+   for(int y=1;y<=3;y++){
+    if(x==width/2&&z==0&&y<3)continue;
+    put(x,y,z,y==2&&(x==2||z==2)?Blocks.GLASS:frame);
+   }
+  }
+  put(1,1,1,Blocks.TORCH);
+ }
+ private void chamber(){
+  volume(0,0,0,10,7,9);
+  // Upper floor sends mobs south into the lowered east/west trench.
+  for(int x=0;x<=10;x++)for(int z=0;z<=9;z++){
+   boolean edge=x==0||x==10||z==0||z==9;
+   if(z<=7||edge)put(x,3,z,frame);
+   if(z==8&&x!=5)put(x,2,z,frame);
+   if(edge)for(int y=4;y<=6;y++)put(x,y,z,frame,null,60+y);
+   put(x,7,z,frame,null,100);
+   if(z==1&&x>0&&x<10)put(x,4,z,Blocks.WATER,null,82);
+   // Service stairs on the east wall give the builder access to the roof.
+   if(x==10&&z<=6)for(int y=0;y<=z;y++)put(11,y,z,frame);
+   if(edge)for(int y=0;y<3;y++){
+    if(x==5&&z==9)continue;
+    put(x,y,z,frame);
+   }
+  }
+  // Support under the raised floor and a support for floating spawners.
+  for(int y=0;y<3;y++)put(1,y,1,frame);
+  for(int x=4;x<=6;x++)for(int y=0;y<3;y++){
+   if(x!=5)put(x,y,8,frame);
+   if(y<=1)put(x,y,7,frame);
+  }
+  put(5,0,9,Blocks.BARREL);put(5,0,8,Blocks.HOPPER,Direction.SOUTH,12);
+  if(design==Design.LOOT)put(5,1,8,Blocks.CAMPFIRE);
+  put(5,2,9,frame);
+  // Bottom slab at the outside window leaves half a block open for the sword.
+  put(5,1,9,Blocks.STONE_SLAB);
+  put(5,3,8,Blocks.OAK_FENCE_GATE,null,78);
+  put(1,3,8,Blocks.WATER,null,81);put(9,3,8,Blocks.WATER,null,81);
+  for(int i=0;i<modules;i++){
+   int x=new int[]{5,3,7}[i];
+   put(x,4,4,frame);put(x,5,4,Blocks.SPAWNER,null,80);
+  }
+ }
+}
