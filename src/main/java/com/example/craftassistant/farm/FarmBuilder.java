@@ -304,7 +304,7 @@ final class FarmBuilder {
         int completed=(int)zone.floorSize()-pending.size();
         if(!checkedMaterials){
             String missing=materials(c,zone).shortage(stock(c));
-            if(!missing.isEmpty()){farm.buildPause(c,"Нужно добавить: "+missing);return;}
+            if(!missing.isEmpty())c.player.sendMessage(net.minecraft.text.Text.literal("[Ферма] Для завершения нужно добавить: "+missing),false);
             checkedMaterials=true;
         }
 

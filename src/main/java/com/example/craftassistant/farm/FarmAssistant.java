@@ -100,7 +100,12 @@ public final class FarmAssistant {
    String error=startBuild(c,accepted?proposal:original);
    if(!error.isEmpty()&&c.player!=null)c.player.sendMessage(Text.literal("[Ферма] "+error+" • ЛКМ — выбрать заново"),false);
   },Text.literal("Расширить участок?"),Text.literal(preview),Text.literal("Расширить"),Text.literal("Строить в выделении")){
-   @Override public boolean shouldCloseOnEsc(){return false;}
+   @Override public boolean keyPressed(int key,int scanCode,int modifiers){
+    if(key==org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE){
+     FarmEdit.suspend();c.setScreen(new com.example.craftassistant.ui.FarmScreen());return true;
+    }
+    return super.keyPressed(key,scanCode,modifiers);
+   }
   });
   return "";
  }
@@ -270,7 +275,7 @@ public final class FarmAssistant {
     lastWarnings=Map.copyOf(warnings);scanPass++;log("PASS "+scanPass+" warnings="+warnings+" harvested="+harvested+" planted="+planted);zoneIndex=0;checked=0;unloaded=0;warnings.clear();stage=Stage.REST;delay=100;status="Ожидаю роста • новый обход через 5 сек";return;
    }
    var z=zones.get(zoneIndex);
-   if(sweep==null){sweep=new FarmSweep(z,c.player.getBlockPos());tileCursor=0;tileDropsChecked=true;}
+   if(sweep==null){sweep=new FarmSweep(z,c.player.getBlockPos());tileCursor=0;tileDropsChecked=false;}
    if(tileCursor>=sweep.cells().size()){
     if(!readyTasks.isEmpty()){
      task=nearestTask(c);stage=Stage.ACT;act(c);return;

@@ -20,7 +20,9 @@ class FarmTemplatesTest {
         assertTrue(zone.adaptive());
         assertEquals(FarmLayout.Cell.POST,FarmLayout.cell(zone,new BlockPos(-7,63,1)));
         assertEquals(FarmLayout.Cell.BED,FarmLayout.cell(zone,new BlockPos(-7,63,16)));
-        assertEquals(FarmLayout.Cell.AISLE,FarmLayout.cell(zone,new BlockPos(-8,63,16)));
+        assertEquals(FarmLayout.Cell.AISLE,FarmLayout.cell(zone,new BlockPos(-7,63,0)));
+        assertEquals(FarmLayout.Cell.AISLE,FarmLayout.cell(zone,new BlockPos(-8,63,15)));
+        assertEquals(FarmLayout.Cell.LIGHT,FarmLayout.cell(zone,new BlockPos(-8,63,16)));
     }
 
     @Test void adaptiveWaterSourcesCoverPartialPlotsAndCaneHasAdjacentWater() {

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.53 — 2026-12-05
+- Sweep drops in the first tile on every farm pass, including small farms that fit in a single tile. Escape from the expansion prompt returns to the farm menu with the selection intact.
+- Report all missing construction supplies up front and pause at the first job that requires an unavailable material.
+
 ## 0.1.0-alpha.52 — 2026-12-05
 - Separate farm stop/resume from clearing the current selection and work progress.
 - Harvest crops with a hoe, pick berries at both fruiting stages, and keep berry routes and pickup out of bushes.
