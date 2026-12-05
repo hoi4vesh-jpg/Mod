@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.67
+- Ensure each cane bed has its own adjacent source before planting the continuous strip.
+
+
 ## 0.1.0-alpha.66
 - Add three five-minute farm trials and log crop actions, inventory pickups, planting, storage and active time.
 - Clear spare backpack items into construction storage and prioritize safe, filling food during farm and blueprint tasks.

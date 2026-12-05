@@ -132,7 +132,9 @@ public final class Blueprint {
     put(x,1+lift,2,frame,null,20);
     continue;
    }
-   if((x-1)%7==0)put(x,1+lift,2,Blocks.WATER,null,25);
+   // Use a source at each bed so both survival air updates and server crop checks
+   // see irrigation beside the soil, even before water spreads through the channel.
+   if(bed)put(x,1+lift,2,Blocks.WATER,null,25);
    if(!bed)put(x,1+lift,1,frame,null,20);
    else{
     put(x,1+lift,1,caneSoil,null,20);

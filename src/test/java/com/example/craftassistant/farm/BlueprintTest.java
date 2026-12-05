@@ -18,6 +18,7 @@ class BlueprintTest {
   var plan=Blueprint.create(Blueprint.Design.CANE,3,Blocks.STONE,BlockPos.ORIGIN,3,true,Blocks.SAND);
   assertEquals(1,plan.cells().stream().filter(c->c.block()==Blocks.BARREL).count());
   assertEquals(12,plan.cells().stream().filter(c->c.block()==Blocks.SUGAR_CANE).count());
+  for(int x=1;x<24;x+=2)assertEquals(Blocks.WATER,plan.at(plan.position(x,2,2)).block());
   for(var rail:plan.cells())if(rail.block()==Blocks.RAIL){
    assertTrue(BlueprintBuilder.enclosedRail(rail.pos(),p->{
     var wall=plan.at(p);
