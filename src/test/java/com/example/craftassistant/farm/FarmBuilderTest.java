@@ -18,6 +18,14 @@ class FarmBuilderTest {
     }
     private void set(BlockPos p, Block block) {blocks.put(p,block.getDefaultState());}
 
+    @Test void namedServerHoeCanBeUsedUntilItIsNearlyBroken() {
+        var hoe=new net.minecraft.item.ItemStack(net.minecraft.item.Items.IRON_HOE);
+        hoe.setCustomName(net.minecraft.text.Text.literal("Мотыга 2"));
+        assertTrue(FarmAssistant.hoe(hoe));
+        hoe.setDamage(hoe.getMaxDamage()-1);
+        assertFalse(FarmAssistant.hoe(hoe));
+    }
+
     @Test void lavaIsSealedWithMaterialInsteadOfMined() {
         var p=zone.cell(0);
         set(p,Blocks.LAVA);

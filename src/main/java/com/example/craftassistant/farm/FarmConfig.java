@@ -22,7 +22,7 @@ public final class FarmConfig {
   public BlockPos cell(long index){int w=maxX-minX+1,l=maxZ-minZ+1;int x=(int)(index%w),z=(int)((index/w)%l),y=(int)(index/((long)w*l));return new BlockPos(minX+(z%2==0?x:w-1-x),minY+y,minZ+z);}
  }
  public record Chest(String scope,int x,int y,int z,boolean supply,boolean construction){public BlockPos pos(){return new BlockPos(x,y,z);}}
- private record Data(List<Zone> zones,List<Chest> chests,int reserve,boolean till,boolean continuous,List<Zone> disabled,List<FarmRules.Crop> priorities,List<Zone> water){}
+ private record Data(List<Zone> zones,List<Chest> chests,int reserve,boolean till,boolean continuous,List<Zone> disabled,List<FarmRules.Crop> priorities,List<Zone> water,String structuralBlock){}
  private final Path path=FabricLoader.getInstance().getConfigDir().resolve("craft-assistant-farm.json");
  private final Gson gson=new GsonBuilder().setPrettyPrinting().create();
  private final List<Zone> zones=new ArrayList<>();private final List<Chest> chests=new ArrayList<>();
@@ -31,6 +31,14 @@ public final class FarmConfig {
  public boolean addWater(Zone z){if(z.size()<1||z.size()>4096)return false;water.add(z);save();return true;}
  public void removeWater(String scope,BlockPos p){water.removeIf(z->z.scope().equals(scope)&&z.contains(p));save();}
  public List<Chest> construction(String scope){return chests.stream().filter(c->c.scope().equals(scope)&&c.construction()).toList();}
+ private String structuralBlock="minecraft:dirt";
+ public net.minecraft.block.Block structuralBlock(){
+  var block=net.minecraft.registry.Registries.BLOCK.get(net.minecraft.util.Identifier.tryParse(structuralBlock));
+  return block==net.minecraft.block.Blocks.AIR?net.minecraft.block.Blocks.DIRT:block;
+ }
+ public void structuralBlock(net.minecraft.block.Block block){
+  structuralBlock=net.minecraft.registry.Registries.BLOCK.getId(block).toString();save();
+ }
  private long fieldRevision;
  public long fieldRevision(){return fieldRevision;}
  private final List<Zone> disabled=new ArrayList<>();
@@ -40,8 +48,8 @@ public final class FarmConfig {
  public int priority(FarmRules.Crop crop){return priorities.indexOf(crop);}
  public void promote(FarmRules.Crop crop){priorities.remove(crop);priorities.add(0,crop);save();}
  private int reserve=32;private boolean till=true,continuous=true;
- public void load(){try{if(Files.isRegularFile(path)){var data=gson.fromJson(Files.readString(path),Data.class);if(data!=null){if(data.water()!=null)water.addAll(data.water());if(data.disabled()!=null)disabled.addAll(data.disabled());if(data.priorities()!=null){var order=new LinkedHashSet<>(data.priorities());order.remove(null);order.addAll(priorities);priorities.clear();priorities.addAll(order);}if(data.zones()!=null)zones.addAll(data.zones());if(data.chests()!=null)chests.addAll(data.chests());reserve=Math.max(1,Math.min(64,data.reserve()));till=data.till();continuous=data.continuous();}}}catch(Exception e){org.slf4j.LoggerFactory.getLogger("Craft Assistant").warn("Farm config load",e);}}
- private void save(){fieldRevision++;try{Files.createDirectories(path.getParent());var tmp=path.resolveSibling(path.getFileName()+".tmp");Files.writeString(tmp,gson.toJson(new Data(zones,chests,reserve,till,continuous,disabled,priorities,water)));Files.move(tmp,path,StandardCopyOption.REPLACE_EXISTING);}catch(Exception e){org.slf4j.LoggerFactory.getLogger("Craft Assistant").warn("Farm config save",e);}}
+ public void load(){try{if(Files.isRegularFile(path)){var data=gson.fromJson(Files.readString(path),Data.class);if(data!=null){if(data.structuralBlock()!=null&&net.minecraft.util.Identifier.tryParse(data.structuralBlock())!=null)structuralBlock=data.structuralBlock();if(data.water()!=null)water.addAll(data.water());if(data.disabled()!=null)disabled.addAll(data.disabled());if(data.priorities()!=null){var order=new LinkedHashSet<>(data.priorities());order.remove(null);order.addAll(priorities);priorities.clear();priorities.addAll(order);}if(data.zones()!=null)zones.addAll(data.zones());if(data.chests()!=null)chests.addAll(data.chests());reserve=Math.max(1,Math.min(64,data.reserve()));till=data.till();continuous=data.continuous();}}}catch(Exception e){org.slf4j.LoggerFactory.getLogger("Craft Assistant").warn("Farm config load",e);}}
+ private void save(){fieldRevision++;try{Files.createDirectories(path.getParent());var tmp=path.resolveSibling(path.getFileName()+".tmp");Files.writeString(tmp,gson.toJson(new Data(zones,chests,reserve,till,continuous,disabled,priorities,water,structuralBlock)));Files.move(tmp,path,StandardCopyOption.REPLACE_EXISTING);}catch(Exception e){org.slf4j.LoggerFactory.getLogger("Craft Assistant").warn("Farm config save",e);}}
  public List<Zone> zones(String scope){return zones.stream().filter(z->z.scope().equals(scope)).toList();}
  public List<Chest> chests(String scope,boolean supply){return chests.stream().filter(z->z.scope().equals(scope)&&!z.construction()&&z.supply()==supply).toList();}
  public boolean add(Zone z){if(z.scope().isEmpty()||z.size()<1||z.size()>262144||zones.stream().anyMatch(z::overlaps))return false;zones.add(z);save();return true;}

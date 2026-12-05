@@ -95,7 +95,7 @@ public final class FarmAssistant {
   if(hasJob()||busyOther()||c.player==null||c.world==null||c.player.currentScreenHandler!=c.player.playerScreenHandler||!selection.scope().equals(StorageConfig.scope(c)))return "Сначала заверши другую задачу";
   if(selection.minY()!=selection.maxY()||selection.size()>262144)return "Выбери участок на одной высоте (до 262 144 блоков)";
   var original=FarmLayout.plan(selection);
-  FarmLayout.Plan better=null;
+  var choices=new ArrayList<Project>();
   int[] adjustments={0,1,-1,2,-2};
   for(int dx:adjustments)for(int dz:adjustments){
    if(dx==0&&dz==0)continue;
@@ -105,32 +105,52 @@ public final class FarmAssistant {
    var candidate=FarmLayout.plan(expanded);
    if(previous!=null&&protectedExpansion(c,previous,candidate.zone()))continue;
    if(previous==null?!FarmLayout.improves(original,candidate):candidate.beds()<=original.beds())continue;
-   if(better!=null&&(candidate.beds()<better.beds()
-       ||candidate.beds()==better.beds()&&candidate.zone().floorSize()>=better.zone().floorSize()))continue;
-   if(FarmBuilder.checkSite(c,candidate.zone(),config,previous).isEmpty())better=candidate;
+   if(FarmBuilder.checkSite(c,candidate.zone(),config,previous).isEmpty())
+    choices.add(project(c,candidate,List.of(),"Расширение "+direction(dx,dz)));
   }
-  if(better==null&&previous!=null)return "Нет свободного расширения";
-  if(better==null)return startBuild(c,original,previous);
-  var proposal=better;
-  var z=proposal.zone();
-  String preview=layoutSummary(original)+" → "+layoutSummary(proposal)
-      +"\nНовые углы: "+z.cell(0).toShortString()+" / "+new BlockPos(z.maxX(),z.minY(),z.maxZ()).toShortString();
-  String missing=FarmBuilder.materials(c,z).shortage(FarmBuilder.stock(c));
-  if(!missing.isEmpty())preview+="\nДля расширенной схемы нужно добавить: "+missing;
-  c.setScreen(new net.minecraft.client.gui.screen.ConfirmScreen(accepted->{
-   c.setScreen(null);
-   if(!accepted&&previous!=null){c.setScreen(new com.example.craftassistant.ui.FarmScreen());return;}
-   String error=startBuild(c,accepted?proposal:original,previous);
-   if(!error.isEmpty()&&c.player!=null)c.player.sendMessage(Text.literal("[Ферма] "+error+" • ЛКМ — выбрать заново"),false);
-  },Text.literal("Расширить участок?"),Text.literal(preview),Text.literal("Расширить"),Text.literal(previous==null?"Строить в выделении":"Отмена")){
-   @Override public boolean keyPressed(int key,int scanCode,int modifiers){
-    if(key==org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE){
-     FarmEdit.suspend();c.setScreen(new com.example.craftassistant.ui.FarmScreen());return true;
-    }
-    return super.keyPressed(key,scanCode,modifiers);
-   }
-  });
+  choices.sort(Comparator.comparingInt((Project p)->p.plan().beds()).reversed().thenComparingInt(Project::work));
+  var distinct=new LinkedHashMap<String,Project>();
+  for(var option:choices)distinct.putIfAbsent(option.label(),option);
+  choices=new ArrayList<>(distinct.values().stream().limit(previous==null?4:5).toList());
+  if(previous==null&&original.beds()>0&&FarmBuilder.checkSite(c,original.zone(),config,null).isEmpty())
+   choices.add(0,project(c,original,List.of(),"В выбранных границах"));
+  if(choices.isEmpty())return "Подходящих проектов нет";
+  return showProjects(c,choices,previous);
+ }
+ private record Project(FarmLayout.Plan plan,List<BlockPos> steps,String label,int work){}
+ private static String direction(int dx,int dz){
+  return (dx==0?"":dx>0?"восток":"запад")+(dx!=0&&dz!=0?" / ":"")+(dz==0?"":dz>0?"юг":"север");
+ }
+ private static Project project(MinecraftClient c,FarmLayout.Plan plan,List<BlockPos> steps,String label){
+  int work=0;
+  for(int i=0;i<plan.zone().floorSize();i++){
+   var pos=plan.zone().cell(i);
+   for(int h=1;h<=2;h++)if(!c.world.getBlockState(pos.up(h)).isAir())work++;
+   if(!steps.isEmpty()&&c.world.getBlockState(pos.down()).isAir())work++;
+  }
+  for(var p:steps)for(int h=0;h<=2;h++)
+   if(c.world.getBlockState(p.up(h)).isAir()==(h==0))work++;
+  return new Project(plan,steps,label,work);
+ }
+ private String showProjects(MinecraftClient c,List<Project> choices,FarmConfig.Zone replaced){
+  var back=c.currentScreen==null?new com.example.craftassistant.ui.FarmScreen():c.currentScreen;
+  var labels=choices.stream().map(p->p.label()+" · "+layoutSummary(p.plan())).toList();
+  var details=choices.stream().map(p->{
+   var z=p.plan().zone();
+   return "Y "+z.minY()+" · X "+z.minX()+"…"+z.maxX()+" · Z "+z.minZ()+"…"+z.maxZ()
+    +" · работы по подготовке ≈ "+p.work();
+  }).toList();
+  c.setScreen(new com.example.craftassistant.ui.FarmProjectsScreen(back,labels,details,index->{
+   var p=choices.get(index);String error=startBuild(c,p.plan(),replaced,p.steps());
+   if(!error.isEmpty())c.player.sendMessage(Text.literal("[Ферма] "+error),false);
+  }));
+  FarmEdit.suspend();
   return "";
+ }
+ public String selectStructuralBlock(MinecraftClient c,Block block){
+  if(hasJob()||c.player==null||c.world==null)return "Сначала заверши стройку";
+  if(!FarmBuilder.canBuildWith(c,block))return "Выбери сплошной строительный блок";
+  config.structuralBlock(block);return "Материал опор: "+block.getName().getString();
  }
  private static String layoutSummary(FarmLayout.Plan plan){
   var z=plan.zone();
@@ -150,7 +170,7 @@ public final class FarmAssistant {
 
  public String proposeFloor(MinecraftClient c,FarmConfig.Zone field,boolean above){
   if(hasJob()||busyOther()||c.player==null||c.world==null)return "Заверши текущую задачу";
-  String reason="Нет площадки с опорой и местом для ступеней";
+  var choices=new ArrayList<Project>();
   for(int height=5;height<=9;height++){
    int y=field.minY()+(above?height:-height);
    if(y-1<c.world.getBottomY()||y+3>=c.world.getTopY())continue;
@@ -160,29 +180,28 @@ public final class FarmAssistant {
    if(!FarmBuilder.checkSite(c,plan.zone(),config,null).isEmpty())continue;
    if(!supportedFloor(c,plan.zone()))continue;
    var steps=planSteps(c,field,y);
-   if(steps.isEmpty())continue;
-   long missing=steps.stream().filter(pos->c.world.getBlockState(pos).isAir()).count();
-   c.setScreen(new net.minecraft.client.gui.screen.ConfirmScreen(ok->{
-    c.setScreen(null);
-    if(!ok){c.setScreen(new com.example.craftassistant.ui.FarmScreen());return;}
-    String error=startBuild(c,plan,null,steps);
-    if(!error.isEmpty())c.player.sendMessage(Text.literal("[Ферма] "+error),false);
-   },Text.literal("Добавить этаж на Y="+y+"?"),
-     Text.literal(layoutSummary(plan)+" • блоков земли для ступеней: "+missing),Text.literal("Построить"),Text.literal("Отмена")));
-   return "";
+   if(!steps.isEmpty())choices.add(project(c,plan,steps,(above?"Верхний этаж Y ":"Нижний этаж Y ")+y));
   }
-  return reason;
+  if(choices.isEmpty())return "Для этажа нужна площадка с опорой и проход";
+  choices.sort(Comparator.comparingInt(Project::work));
+  return showProjects(c,choices,null);
  }
  private static boolean supportedFloor(MinecraftClient c,FarmConfig.Zone z){
   for(int i=0;i<z.floorSize();i++){
-   var p=z.cell(i);
-   int depth=1;
-   while(depth<=4&&c.world.isChunkLoaded(p.down(depth))
-       &&c.world.getBlockState(p.down(depth)).isAir())depth++;
-   var base=p.down(depth);
-   if(depth>4||!c.world.isChunkLoaded(base)||!c.world.getBlockState(base).isSideSolidFullSquare(c.world,base,Direction.UP))return false;
+   var pos=z.cell(i).down();
+   for(var side:Direction.values()){
+    var adjacent=pos.offset(side);
+    if(side!=Direction.UP&&c.world.isChunkLoaded(adjacent)
+       &&c.world.getBlockState(adjacent).isSideSolidFullSquare(c.world,adjacent,side.getOpposite()))return true;
+   }
+   for(int depth=1;depth<=6;depth++){
+    var base=pos.down(depth);
+    if(!c.world.isChunkLoaded(base)||FarmBuilder.isCrop(c.world.getBlockState(base)))break;
+    if(c.world.getBlockState(base).isSideSolidFullSquare(c.world,base,Direction.UP))return true;
+    if(!c.world.getBlockState(base).isAir())break;
+   }
   }
-  return true;
+  return false;
  }
 
  private List<BlockPos> planSteps(MinecraftClient c,FarmConfig.Zone field,int y){
@@ -199,11 +218,9 @@ public final class FarmAssistant {
       var p=start.offset(sideways,step).up(step*delta);
       var landing=c.world.getBlockState(p);
       if(!c.world.isChunkLoaded(p)||config.zones(field.scope()).stream().anyMatch(zone->zone.contains(p))
-          ||!FarmBuilder.siteError(c,config,field,p).isEmpty()
-          ||!c.world.getBlockState(p.up()).isAir()||!c.world.getBlockState(p.up(2)).isAir())break;
+          ||!FarmBuilder.siteError(c,config,field,p).isEmpty()||!accessClearable(c,field,p.up())||!accessClearable(c,field,p.up(2)))break;
       boolean solid=landing.isSideSolidFullSquare(c.world,p,Direction.UP)||landing.getBlock() instanceof StairsBlock;
-      boolean placeable=step>0&&step<rise&&landing.isAir()
-          &&c.world.getBlockState(p.down()).isSideSolidFullSquare(c.world,p.down(),Direction.UP);
+      boolean placeable=step>0&&step<rise&&landing.isAir()&&stepSupported(c,field,p);
       if(!solid&&!placeable)break;
       steps.add(p);
      }
@@ -212,6 +229,21 @@ public final class FarmAssistant {
    }
   }
   return List.of();
+ }
+ private boolean accessClearable(MinecraftClient c,FarmConfig.Zone field,BlockPos p){
+  var state=c.world.getBlockState(p);
+  return state.getFluidState().isEmpty()&&!FarmBuilder.isCrop(state)&&state.getHardness(c.world,p)>=0
+      &&FarmBuilder.siteError(c,config,field,p).isEmpty();
+ }
+ private boolean stepSupported(MinecraftClient c,FarmConfig.Zone field,BlockPos p){
+  for(int depth=1;depth<=6;depth++){
+   var below=p.down(depth);
+   if(!c.world.isChunkLoaded(below)||config.zones(field.scope()).stream().anyMatch(zone->zone.contains(below)))return false;
+   var state=c.world.getBlockState(below);
+   if(state.isSideSolidFullSquare(c.world,below,Direction.UP))return true;
+   if(!state.isAir())return false;
+  }
+  return false;
  }
  public String rebuild(MinecraftClient c,FarmConfig.Zone target,FarmConfig.Zone previous){
   if(target.size()<1||target.size()>262144)return "Слишком большая площадь";
@@ -292,7 +324,7 @@ public final class FarmAssistant {
  void log(String s){try{var dir=net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir();java.nio.file.Files.createDirectories(dir);com.example.craftassistant.diagnostics.DiagnosticTrace.append(dir.resolve("craft-assistant-farm.log"),java.time.LocalDateTime.now()+" "+s+"\n",2L*1024*1024);}catch(Exception e){org.slf4j.LoggerFactory.getLogger("Craft Assistant").warn("Farm diagnostic",e);}}
  private String id(ItemStack s){return Registries.ITEM.getId(s.getItem()).getPath();}
  private boolean plain(ItemStack s){return !s.isEmpty()&&!s.hasNbt()&&Registries.ITEM.getId(s.getItem()).getNamespace().equals("minecraft");}
- private boolean hoe(ItemStack s){return !s.isEmpty()&&s.getItem() instanceof HoeItem&&s.getMaxDamage()-s.getDamage()>1&&(!s.hasNbt()||s.getNbt().getKeys().stream().allMatch(k->Set.of("Damage","Enchantments","RepairCost").contains(k)));}
+ static boolean hoe(ItemStack s){return !s.isEmpty()&&s.getItem() instanceof HoeItem&&s.getMaxDamage()-s.getDamage()>1;}
  private boolean seed(ItemStack s,String id){return plain(s)&&id(s).equals(id);}
  private int count(MinecraftClient c,String id){int n=0;for(int i=0;i<36;i++){var s=c.player.getInventory().getStack(i);if(seed(s,id))n+=s.getCount();}return n;}
  private long count(MinecraftClient c,ItemStack wanted){long n=0;for(int i=0;i<36;i++)if(ItemStack.canCombine(c.player.getInventory().getStack(i),wanted))n+=c.player.getInventory().getStack(i).getCount();return n;}
@@ -329,6 +361,11 @@ public final class FarmAssistant {
   return other==null||c.world.isChunkLoaded(other)&&!cfg.excluded(scope,other)&&config.chests(scope,!supply).stream().noneMatch(x->x.pos().equals(other));
  }
  private BlockHitResult chestHit(MinecraftClient c,BlockPos p){var hit=WarehouseWalk.visible(c,c.player.getEyePos(),p);if(hit!=null)return hit;var other=StorageAssistant.otherChestHalf(c,p);return other==null?null:WarehouseWalk.visible(c,c.player.getEyePos(),other);}
+ boolean fetchBuildHoe(MinecraftClient c){
+  constructionItem=FarmAssistant::hoe;
+  if(visitChest(c,true,"",true))return true;
+  constructionItem=null;return false;
+ }
  boolean fetchConstruction(MinecraftClient c,java.util.function.Predicate<ItemStack> item){
   constructionItem=item;
   if(visitChest(c,true,"",false))return true;
@@ -342,7 +379,10 @@ public final class FarmAssistant {
    if(safe<0){warn("Нет безопасного предмета в руке для сундука");return false;}
    if(!select(c,safe)){stage=task!=null?Stage.ACT:Stage.SCAN;return true;}
   }
-  var candidates=(constructionItem==null?config.chests(scope,from):config.construction(scope)).stream().map(FarmConfig.Chest::pos).filter(p->badChests.getOrDefault(p,0L)<=System.currentTimeMillis()&&chestValid(c,p)).sorted(Comparator.comparingDouble(p->c.player.squaredDistanceTo(Vec3d.ofCenter(p)))).toList();
+  var sources=new ArrayList<>(constructionItem==null?config.chests(scope,from):config.construction(scope));
+  if(tool&&from)sources.addAll(config.construction(scope));
+  var candidates=sources.stream().map(FarmConfig.Chest::pos).filter(p->badChests.getOrDefault(p,0L)<=System.currentTimeMillis()&&chestValid(c,p)).sorted(Comparator.comparingDouble(p->c.player.squaredDistanceTo(Vec3d.ofCenter(p)))).toList();
+  if(tool)log("FARM_HOE_CHESTS configured="+sources.size()+" available="+candidates.size());
   for(var p:candidates)if(chestHit(c,p)!=null){openChest(c,p);return true;}
   var approaches=new LinkedHashSet<BlockPos>(candidates);for(var p:candidates){var other=StorageAssistant.otherChestHalf(c,p);if(other!=null)approaches.add(other);}
   if(!approaches.isEmpty()&&walk.begin(c,new ArrayList<>(approaches))){travel=Travel.CHEST;stage=Stage.WALK;status=from?"Иду за посадочным материалом":"Иду выгружать урожай";return true;}
@@ -350,7 +390,7 @@ public final class FarmAssistant {
  }
  private void openChest(MinecraftClient c,BlockPos p){
   var hit=chestHit(c,p);if(hit==null)return;
-  chestPos=p;openSerial=InventorySync.serial();c.interactionManager.interactBlock(c.player,Hand.MAIN_HAND,hit);
+  chestPos=p;if(needHoe)log("FARM_HOE_OPEN "+p.toShortString());openSerial=InventorySync.serial();c.interactionManager.interactBlock(c.player,Hand.MAIN_HAND,hit);
   stage=Stage.CHEST_OPEN;timeout=50;status=supply?"Открываю сундук семян":"Открываю сундук урожая";
  }
  private void closeChest(MinecraftClient c,boolean retry){
@@ -370,16 +410,17 @@ public final class FarmAssistant {
    var slot=owned.getSlot(i);var s=slot.getStack();if(s.isEmpty())continue;
    if(supply){
     if(constructionItem!=null){if(!constructionItem.test(s)||free(c)==0)continue;}
-    else if(needHoe? !hoe(s)||find(c,this::hoe)>=0:!seed(s,wantedSeed)||count(c,wantedSeed)>=config.reserve())continue;
+    else if(needHoe? !hoe(s)||find(c,FarmAssistant::hoe)>=0:!seed(s,wantedSeed)||count(c,wantedSeed)>=config.reserve())continue;
     if(free(c)==0&&!needHoe&&count(c,s)<1)continue;
    }else{
     if(slot.inventory!=c.player.getInventory()||slot.getIndex()<0||slot.getIndex()>=36||!depositable(c,s))continue;
     boolean room=false;for(int k=0;k<boundary;k++){var dest=owned.getSlot(k);var existing=dest.getStack();if(dest.canInsert(s)&&(existing.isEmpty()||ItemStack.canCombine(existing,s)&&existing.getCount()<dest.getMaxItemCount(s))){room=true;break;}}
     if(!room)continue;
    }
+   if(needHoe&&free(c)==0){warn("Нет места для мотыги");break;}
    pending=s.copy();before=count(c,pending);pendingSlot=i;c.interactionManager.clickSlot(owned.syncId,i,0,SlotActionType.QUICK_MOVE,c.player);stage=Stage.CHEST_WAIT;timeout=35;delay=4;return;
   }
-  boolean done=constructionItem!=null?find(c,constructionItem)>=0:supply?(needHoe?find(c,this::hoe)>=0:count(c,wantedSeed)>0):!surplus(c);
+  boolean done=constructionItem!=null?find(c,constructionItem)>=0:supply?(needHoe?find(c,FarmAssistant::hoe)>=0:count(c,wantedSeed)>0):!surplus(c);
   closeChest(c,!done);
  }
  private void scan(MinecraftClient c){
@@ -484,7 +525,7 @@ public final class FarmAssistant {
     }
     hand=Hand.OFF_HAND;
    }else{
-    int i=till?find(c,this::hoe):seedSlot;
+    int i=till?find(c,FarmAssistant::hoe):seedSlot;
     if(i<0){if(visitChest(c,true,"",true))return;skip(c,"Нет пригодной мотыги");return;}
     if(!select(c,i))return;
    }
@@ -492,7 +533,7 @@ public final class FarmAssistant {
    if(surplus(c)&&visitChest(c,false,"",false))return;
    skip(c,"Недостаточно места для урожая");return;
   }else{
-   int i=find(c,this::hoe);
+   int i=find(c,FarmAssistant::hoe);
    if(i<0){if(visitChest(c,true,"",true))return;pause(c,"Для сбора нужна пригодная мотыга");return;}
    if(!select(c,i))return;
   }

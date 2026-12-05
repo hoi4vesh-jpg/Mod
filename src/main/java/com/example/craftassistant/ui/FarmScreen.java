@@ -10,7 +10,7 @@ import net.minecraft.registry.Registries;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 public final class FarmScreen extends Screen{
- private enum Page{MAIN,CROPS,ZONES,FIELD,SIZE,SETTINGS,REPORT}
+ private enum Page{MAIN,CROPS,ZONES,FIELD,SIZE,SETTINGS,SUPPLIES,REPORT}
  private Page page=Page.MAIN;private static FarmRules.Crop crop=FarmRules.Crop.CARROT;
  private FarmConfig.Zone field;private boolean choosingCrop;private int dx,dz;
  private int offset;private int x,w,y,step;private String message="";
@@ -25,12 +25,12 @@ public final class FarmScreen extends Screen{
  private boolean editable(){if(farm().hasJob()||FarmAssistant.busyOther()){message="Сначала останови текущую задачу";return false;}return true;}
  private void edit(FarmEdit.Mode mode){if(editable())FarmEdit.start(client,mode,crop);}
  @Override protected void init(){
-  w=Math.min(382,width-12);x=(width-w)/2;y=34;step=Math.max(16,Math.min(24,(height-51)/7));
+  w=Math.min(416,width-16);x=(width-w)/2;y=39;step=Math.max(13,Math.min(26,(height-59)/7));
   var config=farm().config();String scope=StorageConfig.scope(client);
   if(page==Page.MAIN){
    btn("Культура: "+crop.label+"  ▾",0,0,2,()->page(Page.CROPS));
    btn("Выделить ферму",1,0,1,()->edit(FarmEdit.Mode.ZONE));btn("Мои зоны ("+config.zones(scope).size()+")",1,1,1,()->page(Page.ZONES));
-   btn("Сундуки урожая",2,0,1,()->edit(FarmEdit.Mode.HARVEST));btn("Семена / мотыги",2,1,1,()->edit(FarmEdit.Mode.SUPPLY));
+   btn("Снабжение и вода",2,0,1,()->page(Page.SUPPLIES));btn("Настройки",2,1,1,()->page(Page.SETTINGS));
    boolean editing=FarmEdit.canResume(client);
    btn(farm().hasJob()?"Продолжить задачу":editing?"Продолжить выделение":"Запустить все фермы",3,0,2,()->{
     if(farm().hasJob())farm().resume(client);
@@ -40,8 +40,10 @@ public final class FarmScreen extends Screen{
    });
    btn("Только "+crop.label,4,0,1,()->{if(!farm().hasJob()&&!FarmAssistant.busyOther())farm().start(client,crop);else message="Сначала останови текущую задачу";});
    btn("Построить ферму",4,1,1,()->edit(FarmEdit.Mode.BUILD));
-   btn("Стоп",5,0,1,()->{farm().stop(client);FarmEdit.suspend();message="";refresh();});btn("Сброс",5,1,1,()->{farm().reset(client);message="";refresh();});
-   btn("Настройки",6,0,1,()->page(Page.SETTINGS));btn("Назад",6,1,1,()->client.setScreen(new CraftAssistantScreen()));return;
+   btn("Стоп",5,0,1,()->{farm().stop(client);FarmEdit.suspend();message=FarmEdit.canSave(client)?"Разметка ждёт сохранения":"Работа остановлена";refresh();});btn("Сброс",5,1,1,()->{farm().reset(client);message="";refresh();});
+   if(FarmEdit.canSave(client))btn("Сохранить разметку",6,0,1,()->{message=FarmEdit.save(client);refresh();});
+   else btn("Отчёт",6,0,1,()->page(Page.REPORT));
+   btn("Назад",6,1,1,()->client.setScreen(new CraftAssistantScreen()));return;
   }
   if(page==Page.CROPS){
    var crops=FarmRules.Crop.values();int count=Math.min(12,crops.length-offset);
@@ -59,8 +61,23 @@ public final class FarmScreen extends Screen{
    btn("Режим: "+(config.continuous()?"непрерывный":"один обход"),2,0,2,()->{if(editable()){config.toggleContinuous();refresh();}});
    btn("Отчёт фермы",3,0,2,()->page(Page.REPORT));
    btn("Зоны: "+(FarmEdit.visible()?"видны":"скрыты"),4,0,2,()->{FarmEdit.toggle();refresh();});
-   btn("Стройматериалы",5,0,1,()->edit(FarmEdit.Mode.MATERIALS));
-   btn("Водозабор",5,1,1,()->edit(FarmEdit.Mode.WATER));
+   btn("Снабжение и вода",5,0,2,()->page(Page.SUPPLIES));
+   btn("Назад",6,0,2,()->page(Page.MAIN));return;
+  }
+  if(page==Page.SUPPLIES){
+   btn("Урожай ("+config.chests(scope,false).size()+")",0,0,1,()->edit(FarmEdit.Mode.HARVEST));
+   btn("Семена и мотыги ("+config.chests(scope,true).size()+")",0,1,1,()->edit(FarmEdit.Mode.SUPPLY));
+   btn("Стройматериалы ("+config.construction(scope).size()+")",1,0,1,()->edit(FarmEdit.Mode.MATERIALS));
+   btn("Водозабор ("+config.water(scope).size()+")",1,1,1,()->edit(FarmEdit.Mode.WATER));
+   btn("Опоры • "+config.structuralBlock().getName().getString(),2,0,2,()->{
+    if(client.player!=null&&client.player.getMainHandStack().getItem() instanceof net.minecraft.item.BlockItem item)
+     setMaterial(item.getBlock());
+    else message="Возьми строительный блок в основную руку перед открытием F6";
+   });
+   btn("Земля",3,0,1,()->setMaterial(net.minecraft.block.Blocks.DIRT));
+   btn("Булыжник",3,1,1,()->setMaterial(net.minecraft.block.Blocks.COBBLESTONE));
+   btn("Андезит",4,0,1,()->setMaterial(net.minecraft.block.Blocks.ANDESITE));
+   btn("Камень",4,1,1,()->setMaterial(net.minecraft.block.Blocks.STONE));
    btn("Назад",6,0,2,()->page(Page.MAIN));return;
   }
   if(page==Page.REPORT){btn("Назад",6,0,2,()->page(Page.SETTINGS));return;}
@@ -71,6 +88,7 @@ public final class FarmScreen extends Screen{
    btn("Размер и перестройка",3,0,2,()->{dx=dz=0;page(Page.SIZE);});
    btn("Этаж выше",4,0,1,()->message=farm().proposeFloor(client,field,true));
    btn("Этаж ниже",4,1,1,()->message=farm().proposeFloor(client,field,false));
+   btn("Материал опор",5,0,2,()->page(Page.SUPPLIES));
    btn("Назад",6,0,2,()->page(Page.ZONES));return;
   }
   if(page==Page.SIZE){
@@ -95,10 +113,10 @@ public final class FarmScreen extends Screen{
   btn("‹",5,0,1,()->{offset=Math.max(0,offset-5);refresh();});btn("›",5,1,1,()->{offset=Math.min(Math.max(0,zones.size()-1),offset+5);refresh();});btn("Назад",6,0,2,()->page(Page.MAIN));
  }
  @Override public void render(DrawContext ctx,int mouseX,int mouseY,float delta){
-  renderBackground(ctx);ctx.fill(x-4,5,x+w+4,height-5,0xEE162A20);ctx.fill(x-4,5,x+w+4,7,0xFF78C76B);
-  ctx.drawCenteredTextWithShadow(textRenderer,Text.literal("FARM ASSISTANT / ФЕРМЕРСТВО").styled(s->s.withBold(true)),width/2,11,0xFFA8E6A4);
-  String sub=switch(page){case MAIN->"Зоны • урожай • автоматизация";case CROPS->"Выбери культуру";case FIELD->"Культура, очередь и состояние поля";case SIZE->"Размер поля в блоках";case ZONES->"Нажми название — изменить границы";case SETTINGS->"Посадка и режим работы";case REPORT->"Состояние и причины пропусков";};
-  ctx.drawCenteredTextWithShadow(textRenderer,sub,width/2,23,0xFFB4DBCC);super.render(ctx,mouseX,mouseY,delta);
+  renderBackground(ctx);ctx.fill(x-4,5,x+w+4,height-5,0xF017271E);ctx.fill(x-4,5,x+w+4,7,0xFF91D284);
+  ctx.drawCenteredTextWithShadow(textRenderer,Text.literal("Фермерство").styled(s->s.withBold(true)),width/2,12,0xFFE0F3DC);
+  String sub=switch(page){case MAIN->"Зоны • урожай • автоматизация";case CROPS->"Выбери культуру";case FIELD->"Культура, очередь и состояние поля";case SIZE->"Размер поля в блоках";case ZONES->"Нажми название — изменить границы";case SETTINGS->"Посадка и режим работы";case SUPPLIES->"Сундуки, вода и материал опор";case REPORT->"Состояние и причины пропусков";};
+  ctx.drawCenteredTextWithShadow(textRenderer,sub,width/2,25,0xFFA8BEB3);super.render(ctx,mouseX,mouseY,delta);
   if(page==Page.CROPS&&w>=300&&step>=19){int half=(w-6)/2;for(int i=0;i<FarmRules.Crop.values().length;i++){var cr=FarmRules.Crop.values()[i];ctx.drawItem(icon(cr),x+(i%2)*(half+6)+4,y+(i/2)*step);}}
   if(page==Page.MAIN&&w>=300&&step>=19)ctx.drawItem(icon(crop),x+4,y);
   if(page==Page.REPORT){
@@ -110,6 +128,7 @@ public final class FarmScreen extends Screen{
   }
   String line=message.isBlank()?farm().status():message;ctx.drawCenteredTextWithShadow(textRenderer,textRenderer.trimToWidth(line,w-8),width/2,height-14,0xFFB4DBCC);
  }
+ private void setMaterial(net.minecraft.block.Block block){message=farm().selectStructuralBlock(client,block);refresh();}
  private ItemStack icon(FarmRules.Crop c){return new ItemStack(Registries.ITEM.get(new Identifier("minecraft",c.seed)));}
  @Override public boolean shouldPause(){return false;}
 }

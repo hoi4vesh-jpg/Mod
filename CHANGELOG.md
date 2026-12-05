@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.59
+- Save farm boundary drafts explicitly, visualize construction chests and make supply controls easier to find. Accept compatible named hoes and check construction chests for replacements.
+- Compare farm projects before building. Prepare access, foundations and cultivation in phases, with a choice of structural block.
+
 ## 0.1.0-alpha.58
 - Allow new levels over shallow gaps and calculate mining confirmation time from the actual tool and block. Fetch an empty bucket when a water zone is assigned.
 
