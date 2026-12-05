@@ -135,7 +135,10 @@ public final class Blueprint {
    // Use a source at each bed so both survival air updates and server crop checks
    // see irrigation beside the soil, even before water spreads through the channel.
    if(bed)put(x,1+lift,2,Blocks.WATER,null,25);
-   if(!bed)put(x,1+lift,1,frame,null,20);
+   if(!bed){
+    put(x,1+lift,1,frame,null,20);
+    for(int y=2+lift;y<=5+lift;y++)put(x,y,1,Blocks.GLASS,null,74+y);
+   }
    else{
     put(x,1+lift,1,caneSoil,null,20);
     put(x,2+lift,1,Blocks.SUGAR_CANE,null,55);

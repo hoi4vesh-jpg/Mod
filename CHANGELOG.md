@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.68
+- Partition the upper cane beds with glass to keep harvested items above their collectors.
+
+
 ## 0.1.0-alpha.67
 - Ensure each cane bed has its own adjacent source before planting the continuous strip.
 
