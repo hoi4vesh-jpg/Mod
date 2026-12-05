@@ -39,7 +39,7 @@ final class BlueprintBuilder {
  private final Set<BlockPos> reopened=new HashSet<>();
  private final CartRecovery recovery=new CartRecovery();
  private final Map<BlockPos,BlockPos> surplusGaps=new LinkedHashMap<>();
- private long statusLogAt;
+ private long statusLogAt,inspectAt;
  private final Set<BlockPos> waterWaitLogged=new HashSet<>();
  private String lastIssue="";
  private BlockPos routeTarget;
@@ -215,6 +215,7 @@ final class BlueprintBuilder {
   }
  }
  private void updateRepairs(MinecraftClient c,long now){
+  boolean trace=now>=inspectAt;if(trace)inspectAt=now+120;
   locateSurplus(c,now);
   windows.entrySet().removeIf(entry->(!surplusGaps.containsKey(entry.getKey())&&settledCart(c,entry.getKey(),now))
       ||!sideAccess(c,entry.getKey())&&!(buffered.contains(entry.getKey())&&canBuffer(c,entry.getKey())));
@@ -223,7 +224,15 @@ final class BlueprintBuilder {
   for(var cell:plan.cells()){
    if(cell.block()!=Blocks.RAIL)continue;
    var rail=cell.pos();
-   if(!c.world.isChunkLoaded(rail)||hasCartEntity(c,rail)){missingCarts.remove(rail);continue;}
+   boolean present=hasCartEntity(c,rail);
+   if(trace){
+    var window=plan.serviceWindow(rail);
+    farm.buildLog("TRACK_INSPECT rail="+rail.toShortString()+" shape="+c.world.getBlockState(rail)+" base="+c.world.getBlockState(rail.down())
+        +" present="+present+" missingTicks="+(now-missingCarts.getOrDefault(rail,now))+" bed="+c.world.getBlockState(rail.up())
+        +" side="+sideAccess(c,rail)+" window="+window+" protected="+protectedPosition(c,window)+" active="+windows.containsKey(rail)
+        +" carts="+CartRecovery.traffic(c,Set.of(rail)).values().stream().flatMap(List::stream).map(e->e.getId()+"@"+e.getPos()).toList());
+   }
+   if(!c.world.isChunkLoaded(rail)||present){missingCarts.remove(rail);continue;}
    if(now-missingCarts.computeIfAbsent(rail,key->now)<40||!c.world.getBlockState(rail.down()).isOf(Blocks.HOPPER))continue;
    boolean closed=plan.cartAccess(rail).stream().anyMatch(pos->plan.at(pos)!=null&&plan.at(pos).matches(c.world.getBlockState(pos)));
    if(!closed)continue;

@@ -42,7 +42,9 @@ public final class RepairScenario implements ClientModInitializer {
    return;
   }
   if(!fixtureReady)return;
-  if(++ticks%100==0)System.out.println("REPAIR_PROGRESS stage="+stage+" tick="+ticks+" state="+CraftAssistantClient.FARM.status()+" player="+client.player.getPos()+" gui="+client.currentScreen);
+  if(++ticks%100==0)System.out.println("REPAIR_PROGRESS stage="+stage+" tick="+ticks+" state="+CraftAssistantClient.FARM.status()+" player="+client.player.getPos()+" gui="+client.currentScreen+" tracks="+plan.tracks()
+      +" ground="+client.world.getBlockState(gap.down())+" entities="+client.world.getEntitiesByClass(HopperMinecartEntity.class,
+      new Box(gap).expand(8),e->true).stream().map(e->e.getId()+"@"+e.getPos()+" v="+e.getVelocity()).toList());
   if(ticks>1100)throw new IllegalStateException("Survival repair timed out. "+CraftAssistantClient.FARM.status()+" hatch="+client.world.getBlockState(hatch)+" carts="+count(client,gap));
   if(!started){
    if(client.player.getBlockY()!=80||!client.world.getBlockState(hatch).isOf(Blocks.WHITE_STAINED_GLASS)
