@@ -13,6 +13,6 @@ public abstract class PauseScreenMixin {
  private void ca$ignorePause(Screen screen,CallbackInfo ci){
   var c=(MinecraftClient)(Object)this;
   if(screen instanceof GameMenuScreen && c.player!=null && !c.isInSingleplayer()
-   &&(CraftAssistantClient.SORTER.active()||CraftAssistantClient.AUTOMATION.isActive()||CraftAssistantClient.QUICK_AUTOMATION.isActive()))ci.cancel();
+   &&(CraftAssistantClient.FARM.active()||CraftAssistantClient.SORTER.active()||CraftAssistantClient.AUTOMATION.isActive()||CraftAssistantClient.QUICK_AUTOMATION.isActive()))ci.cancel();
  }
 }

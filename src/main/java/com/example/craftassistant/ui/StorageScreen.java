@@ -81,7 +81,7 @@ public final class StorageScreen extends Screen {
         addDrawableChild(WarehouseButton.builder(Text.literal("Назад"),b->client.setScreen(new CraftAssistantScreen())).dimensions(x+half+6,y+step*7,half,bh).build());
     }
     private void edit(com.example.craftassistant.storage.StorageEdit.Mode mode){
-        if(CraftAssistantClient.SORTER.hasJob()||CraftAssistantClient.AUTOMATION.isActive()||CraftAssistantClient.QUICK_AUTOMATION.isActive()){message="Сначала останови автоматизацию.";return;}
+        if(CraftAssistantClient.FARM.hasJob()||CraftAssistantClient.SORTER.hasJob()||CraftAssistantClient.AUTOMATION.isActive()||CraftAssistantClient.QUICK_AUTOMATION.isActive()){message="Сначала останови автоматизацию.";return;}
         com.example.craftassistant.storage.StorageEdit.start(client,mode,category);
     }
     private void start(StorageAssistant.Source source){

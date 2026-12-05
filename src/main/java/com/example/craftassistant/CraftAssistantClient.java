@@ -38,13 +38,15 @@ public final class CraftAssistantClient implements ClientModInitializer {
     private KeyBinding stopBinding;
     private KeyBinding quickCraftBinding;
     private KeyBinding logsBinding;
-    private KeyBinding storageBinding;
+    private KeyBinding storageBinding,farmBinding;
+    public static final com.example.craftassistant.farm.FarmAssistant FARM=new com.example.craftassistant.farm.FarmAssistant();
     public static final com.example.craftassistant.storage.StorageAssistant SORTER = new com.example.craftassistant.storage.StorageAssistant(STORE);
 
     @Override
     public void onInitializeClient() {
         STORE.load();
         SORTER.config().load();
+        FARM.config().load();com.example.craftassistant.farm.FarmEdit.register();
         com.example.craftassistant.storage.StorageEdit.register();
 
         openBinding = KeyBindingHelper.registerKeyBinding(new KeyBinding(
@@ -60,8 +62,11 @@ public final class CraftAssistantClient implements ClientModInitializer {
         logsBinding = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "Craft Assistant: диагностика", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_F8,"category.craft_assistant"));
         storageBinding = KeyBindingHelper.registerKeyBinding(new KeyBinding("Storage Assistant",InputUtil.Type.KEYSYM,GLFW.GLFW_KEY_F7,"category.craft_assistant"));
+        farmBinding=KeyBindingHelper.registerKeyBinding(new KeyBinding("Farm Assistant",InputUtil.Type.KEYSYM,GLFW.GLFW_KEY_F6,"category.craft_assistant"));
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            while(storageBinding.wasPressed()) if(client.player!=null) {com.example.craftassistant.storage.StorageEdit.endResize();client.setScreen(new com.example.craftassistant.ui.StorageScreen());}
+            while(farmBinding.wasPressed())if(client.player!=null&&client.player.currentScreenHandler==client.player.playerScreenHandler){com.example.craftassistant.farm.FarmEdit.stop();com.example.craftassistant.storage.StorageEdit.stop();client.setScreen(new com.example.craftassistant.ui.FarmScreen());}
+            if(client.world==null)com.example.craftassistant.farm.FarmEdit.stop();
+            while(storageBinding.wasPressed()) if(client.player!=null) {com.example.craftassistant.farm.FarmEdit.stop();com.example.craftassistant.storage.StorageEdit.endResize();client.setScreen(new com.example.craftassistant.ui.StorageScreen());}
             if(client.world==null)com.example.craftassistant.storage.StorageEdit.stop();
             while(logsBinding.wasPressed()) openDiagnostics(client);
 
@@ -72,12 +77,12 @@ public final class CraftAssistantClient implements ClientModInitializer {
                 return;
             }
             while (openBinding.wasPressed()) {
-                if (client.player != null) { com.example.craftassistant.storage.StorageEdit.stop(); client.setScreen(new CraftAssistantScreen()); }
+                if (client.player != null) { com.example.craftassistant.farm.FarmEdit.stop();com.example.craftassistant.storage.StorageEdit.stop(); client.setScreen(new CraftAssistantScreen()); }
             }
             while (stopBinding.wasPressed()) {
                 AUTOMATION.stop(client);
                 QUICK_AUTOMATION.stop(client);
-                SORTER.stop(client);
+                SORTER.stop(client);FARM.stop(client);com.example.craftassistant.farm.FarmEdit.stop();
                 com.example.craftassistant.storage.StorageEdit.stop();
             }
             while (quickCraftBinding.wasPressed()) {
@@ -85,7 +90,7 @@ public final class CraftAssistantClient implements ClientModInitializer {
                 if (client.currentScreen != null && !(client.currentScreen instanceof CraftingScreen)) {
                     continue;
                 }
-                if (AUTOMATION.isActive() || SORTER.hasJob()) {
+                if (AUTOMATION.isActive() || SORTER.hasJob() || FARM.hasJob() || com.example.craftassistant.farm.FarmEdit.active()) {
                     client.player.sendMessage(Text.literal(
                             "[Craft Assistant] Сначала останови основной автокрафт. Быстрый крафт работает отдельно."), false);
                     continue;
@@ -104,18 +109,20 @@ public final class CraftAssistantClient implements ClientModInitializer {
                 }
             }
             com.example.craftassistant.storage.StorageEdit.tick(client);
-            SORTER.tick(client);
-            if (!SORTER.active()) { AUTOMATION.tick(client); QUICK_AUTOMATION.tick(client); }
+            if(FARM.hasJob()) FARM.tick(client);
+            else { SORTER.tick(client);
+            if (!SORTER.active()) { AUTOMATION.tick(client); QUICK_AUTOMATION.tick(client); } }
         });
 
         ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
             ScreenKeyboardEvents.beforeKeyPress(screen).register((currentScreen, key, scancode, modifiers) -> {
-                if (key == GLFW.GLFW_KEY_F7 && !(currentScreen instanceof com.example.craftassistant.ui.StorageScreen) && client.player!=null && client.player.currentScreenHandler==client.player.playerScreenHandler) { client.setScreen(new com.example.craftassistant.ui.StorageScreen()); }
+                if (key == GLFW.GLFW_KEY_F6 && client.player!=null && client.player.currentScreenHandler==client.player.playerScreenHandler) {com.example.craftassistant.farm.FarmEdit.stop();com.example.craftassistant.storage.StorageEdit.stop();client.setScreen(new com.example.craftassistant.ui.FarmScreen());}
+                else if (key == GLFW.GLFW_KEY_F7 && !(currentScreen instanceof com.example.craftassistant.ui.StorageScreen) && client.player!=null && client.player.currentScreenHandler==client.player.playerScreenHandler) { client.setScreen(new com.example.craftassistant.ui.StorageScreen()); }
                 else if (key == GLFW.GLFW_KEY_F8) { openDiagnostics(client); }
                 else if (key == GLFW.GLFW_KEY_KP_1 || key == GLFW.GLFW_KEY_H) {
                     AUTOMATION.stop(client);
                     QUICK_AUTOMATION.stop(client);
-                    SORTER.stop(client);
+                    SORTER.stop(client);FARM.stop(client);com.example.craftassistant.farm.FarmEdit.stop();
                 com.example.craftassistant.storage.StorageEdit.stop();
                 } else if (key == GLFW.GLFW_KEY_R && currentScreen instanceof CraftingScreen
                         && !(currentScreen instanceof com.example.craftassistant.ui.LocalRecipeBookPanel panel && panel.isSearching())) {

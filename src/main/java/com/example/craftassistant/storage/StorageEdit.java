@@ -63,7 +63,8 @@ public final class StorageEdit {
     private static int editColor(){return mode==Mode.PROTECT?0x777777:mode==Mode.DIRTY||mode==Mode.DIRTY_ZONE?0xFFAA44:mode==Mode.AUTO_ZONE?0x62C7FA:category.color();}
     public static void stop(){mode=null;first=null;resizing=null;scope="";}
     public static void start(MinecraftClient c,Mode selected,StorageRules.Category cat){
-        if(c.player==null||StorageConfig.scope(c).isEmpty())return;
+        if(c.player==null||StorageConfig.scope(c).isEmpty()||CraftAssistantClient.FARM.hasJob())return;
+        com.example.craftassistant.farm.FarmEdit.stop();
         if(CraftAssistantClient.AUTOMATION.isActive()||CraftAssistantClient.QUICK_AUTOMATION.isActive()||CraftAssistantClient.SORTER.hasJob())return;
         mode=selected;category=cat;scope=StorageConfig.scope(c);first=null;c.setScreen(null);
         c.player.sendMessage(Text.literal("[Склад] ПКМ — назначить, ЛКМ — удалить, F7 — меню, Num1 — выход."),false);

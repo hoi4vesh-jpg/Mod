@@ -186,6 +186,7 @@ public final class CraftAutomation {
     public String lastError() { return lastError; }
 
     public void arm(MinecraftClient client, RecipeDefinition targetRecipe, int amount) {
+        if(com.example.craftassistant.CraftAssistantClient.FARM.hasJob())return;
         if (client.player == null || targetRecipe == null) return;
         stopInternal("Остановлено", true);
 
@@ -262,6 +263,7 @@ public final class CraftAutomation {
      * slot for the player to take manually.
      */
     public void armPlacement(MinecraftClient client, RecipeDefinition recipe) {
+        if(com.example.craftassistant.CraftAssistantClient.FARM.hasJob())return;
         if (client.player == null || recipe == null || recipe.output().isEmpty()) return;
         stopInternal("Подготовка сохранённого рецепта", true);
 
@@ -302,6 +304,7 @@ public final class CraftAutomation {
 
     public void armQuickCraft(MinecraftClient client, RecipeDefinition recipe) {armQuickCraft(client,recipe,Long.MAX_VALUE);}
     public void armQuickCraft(MinecraftClient client, RecipeDefinition recipe,long maximumCrafts) {
+        if(com.example.craftassistant.CraftAssistantClient.FARM.hasJob())return;
         if (client.player == null || recipe == null || recipe.output().isEmpty()) return;
         stopInternal("Подготовка быстрого крафта", true);
         long crafts = Math.min(maximumCrafts,CraftPlanner.directCrafts(recipe, inventoryCounts(client.player)));

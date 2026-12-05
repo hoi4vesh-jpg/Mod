@@ -129,7 +129,7 @@ public final class FarmAssistant {
   for(int n=0;n<48;n++){
    if(zoneIndex>=zones.size()){
     if(surplus(c)&&visitChest(c,false,"",false))return;
-    if(!config.continuous()){if(unloaded>0||!warnings.isEmpty()){pause(c,"Обход завершён с замечаниями: "+warnings);return;}stop(c);status="Обход завершён";return;}
+    if(!config.continuous()){if(unloaded>0||!warnings.isEmpty()){zoneIndex=0;cellIndex=checked=0;unloaded=0;pause(c,"Обход завершён с замечаниями: "+warnings);warnings.clear();return;}stop(c);status="Обход завершён";return;}
     scanPass++;log("PASS "+scanPass+" warnings="+warnings+" harvested="+harvested+" planted="+planted);zoneIndex=0;cellIndex=checked=0;unloaded=0;warnings.clear();stage=Stage.REST;delay=100;status="Ожидаю роста • новый обход через 5 сек";return;
    }
    var z=zones.get(zoneIndex);
@@ -236,7 +236,7 @@ public final class FarmAssistant {
    case CHEST_OPEN -> {
     var h=c.player.currentScreenHandler;
     if(h!=c.player.playerScreenHandler){
-     owned=h;if(!validHandler(c)){pause(c,"Открыто не ожидаемое хранилище");return;}
+     owned=h;if(!validHandler(c)){owned=null;pause(c,"Открыто не ожидаемое хранилище");return;}
      if(InventorySync.after(h,openSerial)){stage=Stage.CHEST_TRANSFER;return;}
     }
     if(--timeout<=0){closeChest(c,true);warn("Сундук не ответил");}

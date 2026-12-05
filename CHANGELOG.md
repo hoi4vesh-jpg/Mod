@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.47 — 2026-12-05
+- Add Farm Assistant module, F6 and main menu tab. Persistent crop zones, seed/tool and harvest chests, color overlays, route preview, reserve settings, single/continuous passes, status and diagnostics.
+- Crop-specific harvest and planting for wheat, carrots, potatoes, beetroot, sugar cane, bamboo, nether wart, pumpkins, melons, cactus, sweet berries and cocoa. Validate soil, moisture, light, maturity, fruit attachment and safe column cut; replant after collection.
+- Incremental scanning and shared warehouse routing with farm-safe movement; ordinary interactions and observed state verification. Use verified chest handlers, reserve seeds, protect unrelated and tagged items. Mutual exclusion with crafting and storage.
+- Experimental multiplayer behavior; no irrigation construction, lighting construction, livestock, underwater crops or automatic crafting of tools.
+
 ## 0.1.0-alpha.46 — 2026-12-04
 - Add SERVER_NBT category with nether-star icon; tagged stacks override base item classification, including server custom furnaces and plain vanilla tagged stacks.
 - Include tagged stacks in auto survey and slot demand; preserve full stack identity for moves and capacity. Only deposit into dedicated NBT storage; no reserve or temporary buffer use for tagged stacks.

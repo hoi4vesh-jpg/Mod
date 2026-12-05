@@ -829,6 +829,14 @@ checks.update({
     and "taggedItemsOverrideVanillaAndNeverCompressOrUseReserve" in read("src/test/java/com/example/craftassistant/storage/StorageRulesTest.java")
  ),
 })
+farm=read("src/main/java/com/example/craftassistant/farm/FarmAssistant.java")
+farm_planner=read("src/main/java/com/example/craftassistant/farm/FarmPlanner.java")
+checks.update({
+ "farm module is separate and mutually exclusive": "if(FARM.hasJob()) FARM.tick(client)" in client and "FARM.stop(client)" in client and "FARM.hasJob()" in sorter,
+ "farm actions validate current crop and preserve seed reserves": "FarmPlanner.stillValid" in farm and "FarmRules.surplus" in farm and "InventorySync.after" in farm,
+ "farm crop-specific placement and safe harvest": "hydrated(c,ground)" in farm_planner and "plant.up(),Direction.UP,Action.BREAK" in farm_planner and "AttachedStemBlock.FACING" in farm_planner,
+ "farm rule tests and menu exist": (ROOT/"src/test/java/com/example/craftassistant/farm/FarmRulesTest.java").is_file() and (ROOT/"src/main/java/com/example/craftassistant/ui/FarmScreen.java").is_file(),
+})
 failed = [name for name, ok in checks.items() if not ok]
 for name, ok in checks.items():
     print(f"[{'PASS' if ok else 'FAIL'}] {name}")

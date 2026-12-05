@@ -75,6 +75,7 @@ public final class StorageAssistant {
     public int cacheSize(){return memory.size();}
     public void resetMemory(MinecraftClient c){if(hasJob())stop(c);memory.clear();log("CACHE_RESET");}
     public void resume(MinecraftClient c){
+        if(com.example.craftassistant.CraftAssistantClient.FARM.hasJob())return;
         if(!hasJob()||!scope.equals(StorageConfig.scope(c))||com.example.craftassistant.CraftAssistantClient.AUTOMATION.isActive()||com.example.craftassistant.CraftAssistantClient.QUICK_AUTOMATION.isActive())return;
         if(active&&stage!=Stage.PAUSE){c.setScreen(null);return;}
         suspended=false;active=true;noProgress=0;surveyRetry.clear();routeRetry.clear();surveyWaitUntil=0;rejectedItems.clear();deferredAudits.clear();stage=Stage.CHOOSE;delay=2;previousPause="";c.setScreen(null);say(c,"Продолжаю сохранённую задачу.");
@@ -142,6 +143,8 @@ public final class StorageAssistant {
         return cat;
     }
     public void start(MinecraftClient c,Source selected) {
+        if(com.example.craftassistant.CraftAssistantClient.FARM.hasJob())return;
+        com.example.craftassistant.farm.FarmEdit.stop();
         if(c.player==null || c.world==null || StorageConfig.scope(c).isEmpty()) return;
         if(hasJob()&&source==selected&&scope.equals(StorageConfig.scope(c))){resume(c);return;}
         stop(c); source=selected; scope=StorageConfig.scope(c);

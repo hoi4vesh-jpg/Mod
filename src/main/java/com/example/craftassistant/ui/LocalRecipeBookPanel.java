@@ -88,7 +88,7 @@ public final class LocalRecipeBookPanel extends CraftingScreen {
                     var recipes=filtered();
                     if(rx<cols*23&&ry<rows*23&&rx%23<21&&ry%23<21&&i<recipes.size()
                         &&client.player!=null&&getScreenHandler().getCursorStack().isEmpty()
-                        &&!CraftAssistantClient.AUTOMATION.isActive()&&!CraftAssistantClient.QUICK_AUTOMATION.isActive()&&!CraftAssistantClient.SORTER.active()){
+                        &&!CraftAssistantClient.AUTOMATION.isActive()&&!CraftAssistantClient.QUICK_AUTOMATION.isActive()&&!CraftAssistantClient.SORTER.active()&&!CraftAssistantClient.FARM.hasJob()){
                         if(hasShiftDown())CraftAssistantClient.QUICK_AUTOMATION.armQuickCraft(client,recipes.get(i));
                         else CraftAssistantClient.QUICK_AUTOMATION.armPlacement(client,recipes.get(i));
                     }

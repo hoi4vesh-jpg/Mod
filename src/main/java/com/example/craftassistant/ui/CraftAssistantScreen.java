@@ -118,7 +118,7 @@ public final class CraftAssistantScreen extends Screen {
         int innerWidth = panelWidth - 14;
         int tabY = panelY + 25;
         int tabGap = 4;
-        int tabWidth = Math.max(1, (innerWidth - tabGap * 3) / 4);
+        int tabWidth = Math.max(1, (innerWidth - tabGap * 4) / 5);
 
         recipesTab = addDrawableChild(ButtonWidget.builder(uiText("РЕЦЕПТЫ"), button ->
                 switchPage(false))
@@ -134,6 +134,7 @@ public final class CraftAssistantScreen extends Screen {
 
         storageTab = addDrawableChild(ButtonWidget.builder(uiText("СКЛАД"),b->client.setScreen(new StorageScreen()))
                 .dimensions(innerX + (tabWidth + tabGap) * 3, tabY, tabWidth,19).build());
+        addDrawableChild(ButtonWidget.builder(uiText("ФЕРМА"),b->client.setScreen(new FarmScreen())).dimensions(innerX+(tabWidth+tabGap)*4,tabY,tabWidth,19).build());
         if (quickPage) initQuickPage(innerX, innerWidth);
         else if (settingsPage) initSettingsPage(innerX, innerWidth);
         else initRecipePage(innerX, innerWidth);
@@ -184,7 +185,7 @@ public final class CraftAssistantScreen extends Screen {
     }
 
     private void placeQuickSelected() {
-        if (CraftAssistantClient.SORTER.active()) { setMessage("Сначала останови сортировку.", 0xFFFFCC66); return; }
+        if (CraftAssistantClient.SORTER.active()||CraftAssistantClient.FARM.hasJob()) { setMessage("Сначала останови сортировку.", 0xFFFFCC66); return; }
         RecipeDefinition recipe = CraftAssistantClient.STORE.get(selectedIndex);
         if (recipe == null) {
             setMessage("Сначала выбери рецепт в списке.", 0xFFFFCC66);
@@ -201,7 +202,7 @@ public final class CraftAssistantScreen extends Screen {
     }
 
     private void runQuickSelected() {
-        if (CraftAssistantClient.SORTER.active()) { setMessage("Сначала останови сортировку.", 0xFFFFCC66); return; }
+        if (CraftAssistantClient.SORTER.active()||CraftAssistantClient.FARM.hasJob()) { setMessage("Сначала останови сортировку.", 0xFFFFCC66); return; }
         RecipeDefinition recipe = CraftAssistantClient.STORE.get(selectedIndex);
         if (recipe == null) {
             setMessage("Сначала выбери рецепт в списке.", 0xFFFFCC66);
@@ -564,7 +565,7 @@ public final class CraftAssistantScreen extends Screen {
     }
 
     private void start() {
-        if (CraftAssistantClient.SORTER.active()) { setMessage("Сначала останови сортировку.", 0xFFFFCC66); return; }
+        if (CraftAssistantClient.SORTER.active()||CraftAssistantClient.FARM.hasJob()) { setMessage("Сначала останови сортировку.", 0xFFFFCC66); return; }
         RecipeDefinition recipe = CraftAssistantClient.STORE.get(selectedIndex);
         if (recipe == null) {
             setMessage("Выбери рецепт на вкладке «Рецепты».", 0xFFFFCC66);
