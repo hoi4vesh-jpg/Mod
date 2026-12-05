@@ -109,7 +109,7 @@ public final class FarmAssistant {
   checked=0;total=plan.cells().size();harvested=planted=tilled=stored=collected=0;
   active=true;paused=false;task=null;afterNearby=null;stage=Stage.SCAN;delay=0;buildTarget(null,null);
   blueprintBuilder=new BlueprintBuilder(plan,this,walk,scope);c.setScreen(null);
-  status="Строю "+plan.design.label;log("BLUEPRINT_START "+plan.design+" modules="+plan.modules+" origin="+plan.origin.toShortString());
+  status="Строю "+plan.design.label;log("BLUEPRINT_START "+plan.design+" modules="+plan.modules+" longCane="+plan.longCane+" soil="+plan.caneSoil()+" origin="+plan.origin.toShortString());
   return "";
  }
  void blueprintDone(MinecraftClient c,Blueprint plan){
@@ -356,7 +356,7 @@ public final class FarmAssistant {
   return "";
  }
  void buildStatus(String label,int done){status=label;checked=done;}
- void buildPause(MinecraftClient c,String why){pause(c,why);}
+ void buildPause(MinecraftClient c,String why){buildLog("PAUSE "+why);pause(c,why);}
  void buildDone(MinecraftClient c,FarmConfig.Zone z){
   if(replacing!=null?!config.resize(replacing,z):!config.add(z)){pause(c,"Не удалось зарегистрировать зону");return;}
   log("BUILD_DONE "+z);
@@ -437,7 +437,19 @@ public final class FarmAssistant {
   if(c.player!=null)c.player.sendMessage(Text.literal("[Ферма] "+why+" · F6 — продолжить"),false);
  }
  private void warn(String reason){if(!reason.isBlank())warnings.merge(reason,1,Integer::sum);}
- void log(String s){try{var dir=net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir();java.nio.file.Files.createDirectories(dir);com.example.craftassistant.diagnostics.DiagnosticTrace.append(dir.resolve("craft-assistant-farm.log"),java.time.LocalDateTime.now()+" "+s+"\n",2L*1024*1024);}catch(Exception e){org.slf4j.LoggerFactory.getLogger("Craft Assistant").warn("Farm diagnostic",e);}}
+ void log(String s){
+  writeLog("craft-assistant-farm.log",s);
+  if(s.startsWith("BLUEPRINT_")||s.startsWith("BUILD_"))buildLog(s);
+ }
+ void buildLog(String s){writeLog("craft-assistant-construction.log",s);}
+ private void writeLog(String file,String message){
+  try{
+   var dir=net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir();
+   java.nio.file.Files.createDirectories(dir);
+   com.example.craftassistant.diagnostics.DiagnosticTrace.append(dir.resolve(file),
+       java.time.LocalDateTime.now()+" "+message+System.lineSeparator(),2L*1024*1024);
+  }catch(java.io.IOException e){org.slf4j.LoggerFactory.getLogger("Craft Assistant").warn("Farm diagnostic",e);}
+ }
  private String id(ItemStack s){return Registries.ITEM.getId(s.getItem()).getPath();}
  private boolean plain(ItemStack s){return !s.isEmpty()&&!s.hasNbt()&&Registries.ITEM.getId(s.getItem()).getNamespace().equals("minecraft");}
  static boolean worn(ItemStack s){return s.isDamageable()&&s.getMaxDamage()-s.getDamage()<=Math.max(3,Math.min(16,s.getMaxDamage()/20));}

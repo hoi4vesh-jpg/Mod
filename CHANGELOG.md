@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.70
+- Record construction actions, water recovery, cart decisions and route failures in a separate rotating log.
+- Validate irrigation containment and stable cane beds, use dirt after repeated sand loss, and recover sources from incomplete basins.
+- Bound legacy cart retries, wait for settled minecarts before accepting them, and continue independent cane work while other targets are blocked.
+
+
 ## 0.1.0-alpha.69
 - Continue startup inventory cleanup across construction chests and use all enabled zones in every farm trial.
 - Maintain farm motion across nearby waypoints and start sprinting on safe flat sections sooner.

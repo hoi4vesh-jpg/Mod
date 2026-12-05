@@ -22,6 +22,7 @@ public final class Blueprint {
   public boolean matches(BlockState s){
    if(block==Blocks.WATER)return s.isOf(block)&&s.getFluidState().isStill();
    if(block==Blocks.BAMBOO&&s.isOf(Blocks.BAMBOO_SAPLING))return true;
+   if(block instanceof FallingBlock&&s.isOf(Blocks.DIRT))return true;
    if(!s.isOf(block))return false;
    if(block==Blocks.OAK_FENCE_GATE)return s.get(FenceGateBlock.OPEN);
    if(block==Blocks.CAMPFIRE)return s.get(CampfireBlock.LIT);
@@ -95,8 +96,8 @@ public final class Blueprint {
    for(int y=1;y<=4+lift;y++)put(x,y,0,Blocks.GLASS,null,70+y);
    if(track)put(x,1,0,Blocks.GLASS,null,15);
    if(edge){
-    for(int y=1;y<=4+lift;y++)put(x,y,1,Blocks.GLASS,null,70+y);
-    for(int y=1;y<=1+lift;y++)put(x,y,2,frame);
+    for(int y=1;y<=4+lift;y++)put(x,y,1,Blocks.GLASS,null,y==1+lift&&design==Design.CANE?20:70+y);
+    for(int y=1;y<=1+lift;y++)put(x,y,2,frame,null,20);
     if(track)put(x,1,1,Blocks.GLASS,null,15);
     continue;
    }
@@ -158,6 +159,34 @@ public final class Blueprint {
   int y=caneSoil==Blocks.MUD?1:2;
   for(int x=1;x<(caneSoil==Blocks.MUD?modules*4+1:modules*8);x++)if(position(x,y,2).equals(pos))return true;
   return false;
+ }
+ Set<BlockPos> railSegment(BlockPos rail){
+  var track=new LinkedHashSet<BlockPos>();track.add(rail);
+  var forward=direction(Direction.EAST);
+  for(var end:List.of(forward,forward.getOpposite())){
+   for(var p=rail.offset(end);at(p)!=null&&at(p).block()==Blocks.RAIL;p=p.offset(end))track.add(p);
+  }
+  return track;
+ }
+ /** The floor and retaining walls of the connected irrigation channel. */
+ Set<BlockPos> waterBoundary(BlockPos source){
+  if(design!=Design.CANE)return Set.of();
+  var open=new ArrayDeque<BlockPos>();
+  var water=new HashSet<BlockPos>();
+  var boundary=new LinkedHashSet<BlockPos>();
+  open.add(source);
+  while(!open.isEmpty()){
+   var pos=open.remove();
+   if(!water.add(pos))continue;
+   boundary.add(pos.down());
+   for(var side:Direction.Type.HORIZONTAL){
+    var neighbor=pos.offset(side);var cell=at(neighbor);
+    if(cell!=null&&cell.block()==Blocks.WATER||channel(neighbor)){
+     if(!water.contains(neighbor))open.add(neighbor);
+    }else boundary.add(neighbor);
+   }
+  }
+  return boundary;
  }
  /** Include both ends and the sides of each legacy straight rail segment. */
  Set<BlockPos> railStops(BlockPos rail){

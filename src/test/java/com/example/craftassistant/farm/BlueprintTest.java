@@ -43,6 +43,29 @@ class BlueprintTest {
   assertFalse(BlueprintBuilder.cartOnRail(rail,new Vec3d(-1,6.1,12.1)));
   assertFalse(BlueprintBuilder.cartOnRail(rail,new Vec3d(-1.9,7.1,12.1)));
  }
+ @Test void caneChannelsWaitForEveryWallEvenOnLegacyAndRotatedPlans(){
+  for(boolean longCane:new boolean[]{false,true}){
+   var plan=Blueprint.create(Blueprint.Design.CANE,2,Blocks.STONE,BlockPos.ORIGIN,1,true,Blocks.SAND,longCane);
+   var water=plan.at(plan.position(1,2,2));
+   var boundary=plan.waterBoundary(water.pos());
+   assertTrue(boundary.contains(plan.position(1,2,1)));
+   assertTrue(boundary.contains(plan.position(1,1,2)));
+   assertTrue(boundary.contains(plan.position(0,2,2)));
+   for(var wall:boundary){
+    assertNotNull(plan.at(wall),wall.toString());
+    assertTrue(plan.at(wall).phase()<water.phase(),wall.toString());
+   }
+  }
+ }
+ @Test void safeSoilFallbackAndIndependentWork(){
+  var plan=Blueprint.create(Blueprint.Design.CANE,2,Blocks.STONE,BlockPos.ORIGIN);
+  var bed=plan.at(plan.position(1,2,1));
+  assertTrue(bed.matches(Blocks.DIRT.getDefaultState()));
+  assertFalse(bed.matches(Blocks.GRAVEL.getDefaultState()));
+  var farBed=plan.at(plan.position(7,2,1));
+  assertTrue(BlueprintBuilder.hasEarlierNearbyWork(bed,java.util.List.of(plan.at(bed.pos().down()))));
+  assertFalse(BlueprintBuilder.hasEarlierNearbyWork(farBed,java.util.List.of(plan.at(bed.pos().down()))));
+ }
  @Test void expansionPreservesEveryExistingModule(){
   var small=Blueprint.create(Blueprint.Design.BAMBOO,1,Blocks.STONE,BlockPos.ORIGIN);
   var large=Blueprint.create(Blueprint.Design.BAMBOO,3,Blocks.STONE,BlockPos.ORIGIN);
