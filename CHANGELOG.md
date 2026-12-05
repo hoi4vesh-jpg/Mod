@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.51 — 2026-12-05
+- Scan farm tiles for dropped items even when no plants need work. Reduce crop hand changes and confirmation delays.
+- Build resource-sized groups of 9×9 modules for all supported crops, with one-block aisles and staged earthworks. Record pickup and build timings.
+
 ## 0.1.0-alpha.50 — 2026-12-05
 - Group harvest pickups, approach reachable drops from the bank with a bounded local search, and choose nearby visible crops within spatial tiles.
 - Add farm water escape and a selectable 9×9 irrigated, lit field builder with checked block interactions, protected containers and resource-aware resume.

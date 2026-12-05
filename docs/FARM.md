@@ -11,3 +11,19 @@ F6 → Мои зоны → click the zone name to resize in the world: arrow key
 Harvest passes scan small nearby tiles, selecting visible targets before walking. Cut sites are grouped for pickup. A short local search accepts collection from the bank and temporarily skips inaccessible drops. If the player falls into water the farm surfaces and looks for a reachable exit through connected water.
 
 F6 → select wheat, carrots, potatoes or beetroot → «Построить пашню 9×9». Right-click two opposite ground corners at the same height (coordinate differences 8 in both axes). The second click starts construction. The builder clears the soil layer and two blocks of headroom inside the footprint, preserves matching established beds, fills missing ground with ordinary dirt, and fills the central hole with one water source after preparing the floor. If needed it plugs a hole directly under the source. Four dirt pads carry torches, leaving 76 plantable cells. Bring dirt, a full water bucket, four ordinary torches, a hoe and tools appropriate to obstructing blocks. The required remaining quantities are shown on a resource pause. Containers, protected positions and other farm zones block construction. F6 lets you resume after supplying missing items, NumPad 1 stops the job. At completion the zone is registered. Start the selected crop from F6 with planting materials to sow it.
+
+## alpha.51
+
+F6 → select a crop → «Построить ферму». Mark the opposite corners of the entire area on one ground level. Each complete 9×9 module is separate and leaves one untouched block between its neighbors. A 19×9 area accommodates two modules. The builder budgets the materials in the main inventory against the existing terrain, prioritizes nearby affordable modules, and reports how many it will build. Every module uses four torches. Excavation and floor placement proceed in 3×3 patches. Once built, each module has its own saved planting pattern.
+
+| Crop | Additional materials and layout |
+| --- | --- |
+| Wheat, carrots, potatoes, beetroot | Central water source, dirt, hoe |
+| Pumpkin and melon | Central water source, dirt, hoe, alternating stem and fruit rows |
+| Sugar cane | Four water sources and dirt beds directly adjacent to water |
+| Sweet berries and bamboo | Dirt beds with aisles |
+| Cactus | Sand beds with open space on all sides |
+| Nether wart | Soul sand beds |
+| Cocoa | Jungle logs above the dirt floor with access from the aisles |
+
+The farm scans for ordinary dropped items during every pass, including when all plants are still growing. It keeps existing harvest chest rules. Separate build timing and pickup lines appear in the farm log.

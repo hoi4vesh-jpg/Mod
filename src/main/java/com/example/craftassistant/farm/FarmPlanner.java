@@ -21,7 +21,15 @@ public final class FarmPlanner{
  private static boolean room(MinecraftClient c,BlockPos p){return c.world.isChunkLoaded(p)&&c.world.getBlockState(p).isAir()&&c.world.getFluidState(p).isEmpty();}
  public static Check inspect(MinecraftClient c,FarmConfig.Zone z,BlockPos ground,boolean till){
   if(!z.contains(ground)||!c.world.isChunkLoaded(ground)||!c.world.isChunkLoaded(ground.up()))return none("Чанк не загружен");
-  var crop=z.crop();var base=c.world.getBlockState(ground);String soil=id(base);
+  var crop=z.crop();
+  if(z.built()){
+   if(crop==FarmRules.Crop.COCOA){
+    if(ground.getY()!=z.maxY()||FarmLayout.cell(z,ground)!=FarmLayout.Cell.BED)return none("");
+   }else if(FarmLayout.cell(z,ground)!=FarmLayout.Cell.BED
+      && !(crop.kind==FarmRules.Kind.FRUIT&&FarmLayout.cell(z,ground)==FarmLayout.Cell.AISLE
+      && id(c.world.getBlockState(ground.up())).equals(crop.fruit())))return none("");
+  }
+  var base=c.world.getBlockState(ground);String soil=id(base);
   if(crop.kind==FarmRules.Kind.COCOA){
    if(!FarmRules.soil(crop,soil))return none("");
    for(var face:Direction.Type.HORIZONTAL){

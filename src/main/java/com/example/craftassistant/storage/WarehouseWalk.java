@@ -180,7 +180,7 @@ public final class WarehouseWalk {
  }
  private Vec3d pickupPoint;
  public boolean beginPickup(MinecraftClient c,Vec3d point){
-  stop(c);if(!ready(c)||point.squaredDistanceTo(c.player.getPos())>144)return false;
+  stop(c);if(!ready(c)||point.squaredDistanceTo(c.player.getPos())>2304)return false;
   pickupPoint=point;goals=List.of(BlockPos.ofFloored(point));frontierSearch=true;pickupSearch=true;
   requiredFace=null;replans=0;startSearch(c);return true;
  }
@@ -194,7 +194,7 @@ public final class WarehouseWalk {
    if(frontierSearch){var target=goals.get(0);return pickupSearch?PickupReach.overlaps(p.x()+.5,height(p),p.z()+.5,pickupPoint.x,pickupPoint.y,pickupPoint.z):dist(p,target)<2;}
    var eye=new Vec3d(p.x()+.5,height(p)+1.62,p.z()+.5);
    return goals.stream().filter(t->eye.squaredDistanceTo(Vec3d.ofCenter(t))<=25).anyMatch(t->visible(c,eye,t,requiredFace)!=null);
-  },p->goals.stream().mapToDouble(t->dist(p,t)).min().orElse(0),pickupSearch||steppingAside?72:10000);
+  },p->goals.stream().mapToDouble(t->dist(p,t)).min().orElse(0),pickupSearch?(pickupPoint.squaredDistanceTo(c.player.getPos())<=49?96:320):steppingAside?72:10000);
  }
  private Result recover(MinecraftClient c,String why){
   failure=why;
