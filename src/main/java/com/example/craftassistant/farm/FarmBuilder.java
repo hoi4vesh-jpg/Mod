@@ -393,6 +393,16 @@ final class FarmBuilder {
         return new BlockPos(j.pos().getX(),zone.minY(),j.pos().getZ());
     }
 
+    static boolean hasIrrigation(BlockPos bed,java.util.function.Predicate<BlockPos> water) {
+        for(var pos:BlockPos.iterate(bed.add(-4,0,-4),bed.add(4,1,4)))if(water.test(pos))return true;
+        return false;
+    }
+
+    private boolean irrigated(MinecraftClient c,Job job){
+        return job.work()!=Work.TILL||hasIrrigation(job.pos(),p->c.world.isChunkLoaded(p)
+                &&c.world.getFluidState(p).isIn(FluidTags.WATER));
+    }
+
     private void plan(MinecraftClient c) {
         if((!scanned||pending.isEmpty())&&!scanSite(c))return;
         if(pending.isEmpty()){farm.buildDone(c,zone);return;}
@@ -410,10 +420,11 @@ final class FarmBuilder {
         var stocked=new HashSet<Job>();
         for(var candidate:jobs)if(slot(c,candidate,false)>=0)stocked.add(candidate);
         jobs.sort(Comparator.comparing(j->!stocked.contains(j)));
-        Job routeJob=null,occupied=null;Approach routeApproach=null;
+        Job routeJob=null,occupied=null;boolean waitingForWater=false;Approach routeApproach=null;
         for (var candidate:jobs) {
             if(routeJob!=null&&stocked.contains(routeJob)&&!stocked.contains(candidate))break;
             if(waitingForSupply(c,candidate)||cooldowns.getOrDefault(candidate,0L)>c.world.getTime())continue;
+            if(!irrigated(c,candidate)){waitingForWater=true;continue;}
             var options=approaches(c,candidate);
             if (options.isEmpty()) continue;
             if (!breaking(candidate)&&candidate.work()!=Work.LIGHT&&candidate.work()!=Work.TILL &&
@@ -432,7 +443,8 @@ final class FarmBuilder {
             job=occupied;farm.buildTarget(job.pos(),null);attempt=new RouteAttempt(job,null);walking=true;farm.buildStatus("Освобождаю место для работы",completed);return;
         }
         if (routeJob!=null) {
-            if(!stocked.contains(routeJob)&&routeJob.work()!=Work.WATER&&!breaking(routeJob)){
+            if(!stocked.contains(routeJob)&&!breaking(routeJob)){
+                if(routeJob.work()==Work.WATER&&water.begin(c))return;
                 if(restock(c,routeJob))return;
                 missingSupply.put(routeJob.work(),c.world.getTime()+100);
                 farm.buildStatus("Жду материалы • "+describe(routeJob.work()),completed);return;
@@ -444,6 +456,13 @@ final class FarmBuilder {
             if (routed) {
                 walking=true;farm.buildStatus("Иду к "+job.pos().toShortString(),completed);return;
             }
+        }
+        for(var candidate:jobs)if(!stocked.contains(candidate)&&!breaking(candidate)&&irrigated(c,candidate)&&!waitingForSupply(c,candidate)){
+            if(candidate.work()==Work.WATER&&water.begin(c)||restock(c,candidate))return;
+        }
+        if(waitingForWater){
+            var dry=jobs.stream().filter(j->!irrigated(c,j)).findFirst().orElse(jobs.get(0));
+            farm.buildTarget(dry.pos(),null);farm.buildStatus("Жду воду в радиусе 4 блоков • "+dry.pos().toShortString(),completed);return;
         }
         if(jobs.stream().anyMatch(j->waitingForSupply(c,j)||cooldowns.getOrDefault(j,0L)>c.world.getTime())){
             farm.buildStatus("Жду материалы или ответ сервера • осталось "+pending.size()+" работ",completed);return;
@@ -474,6 +493,7 @@ final class FarmBuilder {
     private boolean restock(MinecraftClient c,Job job){
         if(job.work()==Work.TILL&&c.world.getTime()>=supplyRetry&&farm.fetchBuildHoe(c))return true;
         if(c.world.getTime()>=supplyRetry){
+            supplyRetry=c.world.getTime()+60;
             var needed=job;var state=c.world.getBlockState(job.pos());
             var demand=materials(c,zone).counts;
             long frames=pending.values().stream().filter(j->j.work()==Work.FRAME||j.work()==Work.SEAL).count();
@@ -489,7 +509,7 @@ final class FarmBuilder {
     private void perform(MinecraftClient c,BlockHitResult hit) {
         var ground=ground(job);
         refresh(c,ground);
-        if(!job.equals(pending.get(ground))){job=null;return;}
+        if(!irrigated(c,job)||!job.equals(pending.get(ground))){job=null;return;}
         if(breaking(job)){
             var state=c.world.getBlockState(job.pos());
             if(state.getHardness(c.world,job.pos())<0||state.isOf(Blocks.WATER)){

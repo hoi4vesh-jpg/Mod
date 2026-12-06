@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-alpha.76
+- Retry construction supply trips and validate local irrigation before tilling. Fill multiple empty buckets per visit.
+- Harvest and verify reseeding one field tile at a time; plant within reach during drop collection.
+- Look for higher-value food in tool storage and rank usable food by hunger and saturation.
+
 ## 0.1.0-alpha.75
 - Validate live rail geometry and neighboring tracks before placing or confirming a collector. Correct malformed legacy rails through the service opening.
 - Try shorter placement searches and staged turning scaffolds. Highlight blocked construction and unload targets.

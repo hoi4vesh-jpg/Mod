@@ -11,7 +11,8 @@ final class BuildWaterSupply {
     private final WarehouseWalk walk;
     private final String scope;
     private BlockPos waterSource;
-    private long waterDeadline,waterRetry;
+    private long waterDeadline,waterRetry,nextFill;
+    private int beforeFill;
     private boolean walkingForWater,aimingForWater;
     BuildWaterSupply(FarmAssistant farm,WarehouseWalk walk,String scope){
         this.farm=farm;this.walk=walk;this.scope=scope;
@@ -28,10 +29,17 @@ final class BuildWaterSupply {
         return neighbors>=2;
     }
 
+    private int bucketSlot(MinecraftClient c){
+        var inv=c.player.getInventory();
+        boolean space=false;
+        for(int i=0;i<36;i++)if(inv.getStack(i).isEmpty())space=true;
+        for(int i=0;i<36;i++)if(inv.getStack(i).isOf(Items.BUCKET)&&(space||inv.getStack(i).getCount()==1))return i;
+        return -1;
+    }
+
     boolean begin(MinecraftClient c){
         if(c.world.getTime()<waterRetry)return false;
-        int index=-1;
-        for(int i=0;i<36;i++)if(c.player.getInventory().getStack(i).isOf(Items.BUCKET)){index=i;break;}
+        int index=bucketSlot(c);
         if(index<0)return false;
         var candidates=new ArrayList<BlockPos>();
         for(var area:farm.config().water(scope))for(int i=0;i<area.size();i++){
@@ -39,7 +47,7 @@ final class BuildWaterSupply {
         }
         if(candidates.isEmpty())return false;
         candidates.sort(Comparator.comparingDouble(p->c.player.squaredDistanceTo(Vec3d.ofCenter(p))));
-        waterSource=candidates.get(0);
+        waterSource=candidates.get(0);nextFill=0;
         if(!farm.select(c,index)){waterSource=null;return true;}
         if(c.player.squaredDistanceTo(Vec3d.ofCenter(waterSource))>16){
             if(!walk.beginToward(c,waterSource)){waterSource=null;return false;}
@@ -59,6 +67,10 @@ final class BuildWaterSupply {
             return;
         }
         if(aimingForWater){
+            if(c.world.getTime()<nextFill)return;
+            int slot=bucketSlot(c);
+            if(slot<0){interrupt();return;}
+            if(!farm.select(c,slot))return;
             var eye=c.player.getEyePos();
             var point=Vec3d.ofCenter(waterSource).add(0,.35,0);
             var ray=c.world.raycast(new net.minecraft.world.RaycastContext(eye,point,net.minecraft.world.RaycastContext.ShapeType.OUTLINE,
@@ -76,12 +88,17 @@ final class BuildWaterSupply {
             var ray=c.world.raycast(new net.minecraft.world.RaycastContext(eye,eye.add(c.player.getRotationVec(1).multiply(4.5)),
                     net.minecraft.world.RaycastContext.ShapeType.OUTLINE,net.minecraft.world.RaycastContext.FluidHandling.SOURCE_ONLY,c.player));
             if(ray.getBlockPos().equals(waterSource)&&renewable(c,waterSource)&&c.player.getMainHandStack().isOf(Items.BUCKET)){
+                beforeFill=c.player.getInventory().count(Items.WATER_BUCKET);
                 c.interactionManager.interactItem(c.player,Hand.MAIN_HAND);
                 waterDeadline=c.world.getTime()+45;
             }else{waterSource=null;waterRetry=c.world.getTime()+100;}
             return;
         }
-        if(c.player.getMainHandStack().isOf(Items.WATER_BUCKET)){waterSource=null;return;}
+        if(c.player.getInventory().count(Items.WATER_BUCKET)>beforeFill){
+            farm.log("BUILD_WATER_FILL source="+waterSource+" full="+c.player.getInventory().count(Items.WATER_BUCKET));
+            if(bucketSlot(c)<0){interrupt();return;}
+            aimingForWater=true;nextFill=c.world.getTime()+8;return;
+        }
         if(c.world.getTime()>=waterDeadline){farm.log("BUILD_WATER_RETRY "+waterSource);waterSource=null;waterRetry=c.world.getTime()+100;}
     }
 

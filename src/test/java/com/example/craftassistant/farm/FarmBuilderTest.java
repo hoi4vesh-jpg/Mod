@@ -18,6 +18,15 @@ class FarmBuilderTest {
     }
     private void set(BlockPos p, Block block) {blocks.put(p,block.getDefaultState());}
 
+    @Test void hydrationIsHorizontalAndNeverUsesWaterBelowTheBed() {
+        var p=new BlockPos(10,63,-20);
+        assertTrue(FarmBuilder.hasIrrigation(p,p.add(4,1,-4)::equals));
+        assertTrue(FarmBuilder.hasIrrigation(p,p.add(-4,0,4)::equals));
+        assertFalse(FarmBuilder.hasIrrigation(p,p.add(5,0,0)::equals));
+        assertFalse(FarmBuilder.hasIrrigation(p,p.down()::equals));
+        assertFalse(FarmBuilder.hasIrrigation(p,p.up(2)::equals));
+    }
+
     @Test void namedServerHoeCanBeUsedUntilItIsNearlyBroken() {
         var hoe=new net.minecraft.item.ItemStack(net.minecraft.item.Items.IRON_HOE);
         hoe.setCustomName(net.minecraft.text.Text.literal("Мотыга 2"));
