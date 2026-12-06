@@ -94,6 +94,10 @@ public final class RepairScenario implements ClientModInitializer {
      var w=server.getOverworld();
      for(var p:BlockPos.iterate(47,84,-6,148,84,6))w.setBlockState(p,Blocks.STONE.getDefaultState());
      for(var p:BlockPos.iterate(131,80,-6,148,83,6))w.setBlockState(p,Blocks.STONE.getDefaultState());
+     // A nearby lower ledge leads into a dead end behind solid rock.
+     for(int x=126;x<=130;x++)for(int z=-2;z<=2;z++)w.removeBlock(new BlockPos(x,84,z),false);
+     for(var floor:BlockPos.iterate(126,80,-2,130,80,2))w.setBlockState(floor,Blocks.STONE.getDefaultState());
+     for(var ledge:BlockPos.iterate(126,82,-2,126,82,2))w.setBlockState(ledge,Blocks.STONE.getDefaultState());
      var player=server.getPlayerManager().getPlayer(uuid);
      player.getInventory().clear();player.giveItemStack(new ItemStack(Items.DIAMOND_PICKAXE));
      player.teleport(w,52.5,85,.5,0,0);
@@ -110,12 +114,14 @@ public final class RepairScenario implements ClientModInitializer {
    if(client.player.getBlockX()!=52||client.player.getBlockY()!=85||!client.world.getBlockState(new BlockPos(52,84,0)).isOf(Blocks.STONE))return;
    var scope=com.example.craftassistant.storage.StorageConfig.scope(client);
    var zone=com.example.craftassistant.farm.FarmConfig.Zone.of(scope,new BlockPos(134,80,-4),new BlockPos(142,80,4),
-       com.example.craftassistant.farm.FarmRules.Crop.WART);
+       com.example.craftassistant.farm.FarmRules.Crop.CARROT);
    String error=farm.rebuild(client,zone,null);
    if(!error.isEmpty())throw new IllegalStateException("Lower site did not start: "+error);
    started=true;System.out.println("FARM_DESCENT_SCENARIO_STARTED");return;
   }
   if(ticks%100==0)System.out.println("FARM_DESCENT_PROGRESS "+client.player.getPos()+" "+farm.status());
+  if(client.player.getBlockX()>=126&&client.player.getBlockX()<=130&&client.player.getBlockY()<84)
+   throw new IllegalStateException("Builder entered the disconnected lower ledge");
   if(client.player.getBlockX()<131||client.player.getBlockY()>82)return;
   for(var p:BlockPos.iterate(134,82,-4,142,82,4)){
    if(client.world.getBlockState(p).isAir()){

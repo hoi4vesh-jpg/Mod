@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.0-alpha.83
+- Require a usable construction target from the lower stair landing and avoid one-way drops. Keep the builder on the accessible side of a dead-end descent.
+
 ## 0.1.0-alpha.82
 - Validate the stairs and tool pickup together with a real supply chest. Scope single-player storage by save and dimension, and check half-step ascent from the lower tread.
 

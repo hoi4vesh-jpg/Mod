@@ -17,7 +17,7 @@ public final class WarehouseWalk {
  private boolean frontierSearch,pickupSearch,farmSafe,lowerSide,exactStand,lowerLanding;
  private Direction requiredFace;
  public WarehouseWalk farmSafe(){farmSafe=true;return this;}
- private List<BlockPos> goals=List.of();
+ private List<BlockPos> goals=List.of(),lowerWork=List.of();
  private int replans,settleTicks;
  private Route3D.Point searchOrigin;
  private boolean awaitingGround;
@@ -178,6 +178,9 @@ public final class WarehouseWalk {
   if(rise<-.01&&!channel&&!gap&&fallY-height(to)>.125)return false;
   return true;
  }
+ static boolean atWorkLevel(double feet,int entryY){
+  return feet>=entryY-.25&&feet<=entryY+.625;
+ }
  static boolean heightAllowed(int delta,boolean diagonal){
   return delta<=16&&delta>=-48&&(!diagonal||Math.abs(delta)<=8);
  }
@@ -204,7 +207,7 @@ public final class WarehouseWalk {
   for(var d:dirs){
    boolean diagonal=d[0]!=0&&d[1]!=0,gap=Math.abs(d[0])+Math.abs(d[1])==2&&!diagonal;
    for(int y:levels(c,p.x()+d[0],p.z()+d[1],p.y())){
-    int dy=y-p.y();if(!heightAllowed(dy,diagonal)||gap&&dy!=0&&(!farmSafe||Math.abs(dy)>2))continue;
+    int dy=y-p.y();if(lowerLanding&&dy< -16||!heightAllowed(dy,diagonal)||gap&&dy!=0&&(!farmSafe||Math.abs(dy)>2))continue;
     var next=new Route3D.Point(p.x()+d[0],y,p.z()+d[1]);
     if(gap&&dy!=0&&!waterChannel(c,p,next))continue;
     if(gap&&safeCache.computeIfAbsent(new Route3D.Point(p.x()+d[0]/2,p.y(),p.z()+d[1]/2),k->safe(c,k)))continue;
@@ -246,9 +249,9 @@ public final class WarehouseWalk {
   stop(c);if(!ready(c)){failure="ожидание свободного управления или опоры";return false;}
   goals=List.of(target);frontierSearch=true;pickupSearch=false;requiredFace=null;replans=0;startSearch(c);return true;
  }
- public boolean beginLowerLanding(MinecraftClient c,BlockPos goal){
-  if(!beginToward(c,goal))return false;
-  lowerLanding=true;return true;
+ public boolean beginLowerLanding(MinecraftClient c,BlockPos goal,List<BlockPos> work){
+  if(work.isEmpty()||!beginToward(c,goal))return false;
+  lowerWork=List.copyOf(work);lowerLanding=true;return true;
  }
  public boolean beginAt(MinecraftClient c,BlockPos feet){
   if(!beginToward(c,feet))return false;
@@ -307,7 +310,11 @@ public final class WarehouseWalk {
    if(steppingAside){var t=goals.get(0);int dx=p.x()-t.getX(),dz=p.z()-t.getZ();
     return dx*dx+dz*dz>=2&&dx*dx+dz*dz<=9&&Math.abs(height(p)-t.getY())<=2;}
    if(frontierSearch){var target=goals.get(0);
-    if(lowerLanding)return height(p)<=target.getY()+.625&&Math.abs(p.x()-target.getX())<=8&&Math.abs(p.z()-target.getZ())<=8;
+    if(lowerLanding){
+     if(!atWorkLevel(height(p),target.getY()))return false;
+     var eye=new Vec3d(p.x()+.5,height(p)+1.62,p.z()+.5);
+     return lowerWork.stream().anyMatch(work->visible(c,eye,work)!=null);
+    }
     if(exactStand)return pos(p).equals(target);return pickupSearch?PickupReach.overlaps(p.x()+.5,height(p),p.z()+.5,pickupPoint.x,pickupPoint.y,pickupPoint.z):dist(p,target)<2;}
    if(placement!=null&&new net.minecraft.util.math.Box(placement).intersects(body(p.x()+.5,height(p),p.z()+.5)))return false;
    var eye=new Vec3d(p.x()+.5,height(p)+((lowerSide||crouchEye)?1.27:1.62),p.z()+.5);
@@ -415,5 +422,5 @@ public final class WarehouseWalk {
   c.options.forwardKey.setPressed(true);ownsForward=true;return Result.WALKING;
  }
  private void release(MinecraftClient c){if(ownsForward)c.options.forwardKey.setPressed(false);if(ownsJump)c.options.jumpKey.setPressed(false);if(ownsSprint){c.options.sprintKey.setPressed(false);if(c.player!=null)c.player.setSprinting(false);}ownsForward=ownsJump=ownsSprint=false;}
- public void stop(MinecraftClient c){release(c);placement=null;crouchEye=false;exactStand=lowerLanding=false;steppingAside=escapingPit=false;route=List.of();search=null;awaitingGround=false;}
+ public void stop(MinecraftClient c){release(c);placement=null;crouchEye=false;exactStand=lowerLanding=false;lowerWork=List.of();steppingAside=escapingPit=false;route=List.of();search=null;awaitingGround=false;}
 }

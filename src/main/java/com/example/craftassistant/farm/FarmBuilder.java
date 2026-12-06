@@ -440,6 +440,8 @@ final class FarmBuilder {
         var from=c.player.getBlockPos();var entry=siteEntry(from);
         double horizontal=new BlockPos(entry.getX(),from.getY(),entry.getZ()).getSquaredDistance(from);
         var waypoint=travelWaypoint(from,entry);
+        if(horizontal>18*18&&from.getY()>entry.getY()+1)
+            waypoint=new BlockPos(waypoint.getX(),from.getY(),waypoint.getZ());
         if(horizontal<=18*18&&c.world.isChunkLoaded(entry))return false;
         farm.buildTarget(entry,null);
         if(c.world.getTime()>=nextApproach&&walk.beginToward(c,waypoint)){
@@ -474,11 +476,15 @@ final class FarmBuilder {
     }
     private boolean followExistingDescent(MinecraftClient c,int completed){
         var feet=c.player.getBlockPos();var entry=siteEntry(feet);
-        if(feet.getY()<=entry.getY()+1||c.world.getTime()<nextExistingDescent||!walk.beginLowerLanding(c,entry))return false;
+        if(feet.getY()<=entry.getY()+1||c.world.getTime()<nextExistingDescent)return false;
+        var targets=pending.values().stream().filter(FarmBuilder::breaking)
+                .filter(j->cooldowns.getOrDefault(j,0L)<=c.world.getTime())
+                .map(Job::pos).distinct().sorted(Comparator.comparingDouble(p->p.getSquaredDistance(entry))).limit(40).toList();
+        if(!walk.beginLowerLanding(c,entry,targets))return false;
         nextExistingDescent=c.world.getTime()+200;
         approachOrigin=feet;descending=true;existingDescent=true;
         farm.buildTarget(entry,null);farm.buildStatus("Ищу готовый спуск к стройке",completed);
-        farm.log("BUILD_LOOK_FOR_STAIRS from="+feet.toShortString()+" landing="+entry.toShortString());
+        farm.log("BUILD_LOOK_FOR_STAIRS from="+feet.toShortString()+" landing="+entry.toShortString()+" workTargets="+targets.size());
         return true;
     }
 
@@ -757,11 +763,11 @@ final class FarmBuilder {
                 yieldMovement(c);return;
             }
             var at=c.player.getBlockPos();
-            farm.log("BUILD_ACCESS_ROUTE result="+result+" from="+approachOrigin.toShortString()+" to="+at.toShortString()+" reason="+walk.failure());
+            farm.log("BUILD_ACCESS_ROUTE result="+result+" from="+approachOrigin.toShortString()+" to="+at.toShortString()+" "+(result==WarehouseWalk.Result.BLOCKED?"reason="+walk.failure():walk.lastPlan()));
             if(travelingToSite)nextApproach=c.world.getTime()+(at.equals(approachOrigin)?100:5);
             if(descending&&result==WarehouseWalk.Result.BLOCKED&&!existingDescent){
                 nextPlan=c.world.getTime()+20;landingRetry.put(accessStep,c.world.getTime()+160);accessStep=null;
-            }else if(descending){unreachable.clear();accessStep=null;}
+            }else if(descending&&result==WarehouseWalk.Result.ARRIVED){unreachable.clear();accessStep=null;}
             travelingToSite=descending=existingDescent=false;return;
         }
         if(escapingPit){
