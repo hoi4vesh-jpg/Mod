@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.0-alpha.74
+- Hide stale farm chest markers and revalidate unload destinations. After a failed walking route, clear a nearby two-block passage with a pickaxe and recalculate from the live world.
+
 ## 0.1.0-alpha.73
 - Stage farm storage edits, resume paused work after saving, and reacquire overlay lines after switching render layers.
 - Retry harvest unloading, report unavailable storage and return spare mining tools to storage.

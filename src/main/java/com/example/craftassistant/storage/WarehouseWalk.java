@@ -36,6 +36,7 @@ public final class WarehouseWalk {
  public String failure(){return failure;}
  public List<Vec3d> preview(){var out=new ArrayList<Vec3d>();for(int i=Math.max(0,index-1);i<route.size();i++){var p=route.get(i);out.add(new Vec3d(p.x()+.5,height(p)+.08,p.z()+.5));}return out;}
  private Result blocked(MinecraftClient c,String why){failure=why;if(index>0&&index<route.size()&&!why.contains("вмешательство"))blockedEdges.put(new FailedEdge(route.get(index-1),route.get(index)),System.currentTimeMillis()+15000);stop(c);return Result.BLOCKED;}
+ public void worldChanged(){blockedEdges.clear();}
  private void resetSearch(MinecraftClient c){if(routeWorld!=c.world){routeWorld=c.world;blockedEdges.clear();}blockedEdges.entrySet().removeIf(e->e.getValue()<System.currentTimeMillis());safeCache.clear();surfaces.clear();}
     public static BlockHitResult visible(MinecraftClient c,Vec3d eye,BlockPos target){return visible(c,eye,target,null);}
     public static BlockHitResult visible(MinecraftClient c,Vec3d eye,BlockPos target,Direction face){

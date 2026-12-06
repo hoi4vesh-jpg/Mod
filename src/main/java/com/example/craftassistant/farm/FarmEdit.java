@@ -168,8 +168,8 @@ public final class FarmEdit {
       matrices.pop();
      }
     }
-    for(boolean supply:new boolean[]{false,true})for(var chest:f.config().chests(sc,supply))if(c.player.squaredDistanceTo(Vec3d.ofCenter(chest.pos()))<4096)draw(matrices,buffers.getBuffer(RenderLayer.getLines()),new Box(chest.pos()).expand(.03),supply?0xE2B85A:0x74C46A);
-    for(var chest:f.config().construction(sc))if(c.player.squaredDistanceTo(Vec3d.ofCenter(chest.pos()))<4096)
+    for(boolean supply:new boolean[]{false,true})for(var chest:f.config().chests(sc,supply))if(c.player.squaredDistanceTo(Vec3d.ofCenter(chest.pos()))<4096&&FarmAssistant.liveChest(c,chest.pos()))draw(matrices,buffers.getBuffer(RenderLayer.getLines()),new Box(chest.pos()).expand(.03),supply?0xE2B85A:0x74C46A);
+    for(var chest:f.config().construction(sc))if(c.player.squaredDistanceTo(Vec3d.ofCenter(chest.pos()))<4096&&FarmAssistant.liveChest(c,chest.pos()))
      draw(matrices,buffers.getBuffer(RenderLayer.getLines()),new Box(chest.pos()).expand(.04),0x6CB7FF);
     for(var water:f.config().water(sc))draw(matrices,buffers.getBuffer(RenderLayer.getLines()),new Box(water.minX(),water.minY(),water.minZ(),water.maxX()+1,water.maxY()+1,water.maxZ()+1),0x38C9ED);
     if(draft!=null&&draft.scope().equals(sc))draw(matrices,buffers.getBuffer(RenderLayer.getLines()),new Box(draft.minX(),draft.minY(),draft.minZ(),draft.maxX()+1,draft.maxY()+2,draft.maxZ()+1),0xFFE185);
