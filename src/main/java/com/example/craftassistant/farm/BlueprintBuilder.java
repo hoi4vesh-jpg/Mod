@@ -59,8 +59,8 @@ final class BlueprintBuilder {
  private final Map<BlockPos,CartBlocker> deferredCarts=new LinkedHashMap<>();
  private final Map<BlockPos,Long> cartDeferredAt=new HashMap<>();
  private final Map<BlockPos,Integer> cartAttempts=new HashMap<>();
- private boolean placingCart,hadCart;
- private long cartStable,cartInventory;
+ private boolean placingCart;
+ private long cartInventory;
  private final Map<BlockPos,Long> retry=new HashMap<>();
  private Blueprint.Cell target;
  private Face approach;
@@ -197,7 +197,7 @@ final class BlueprintBuilder {
  private boolean roomOnTrack(MinecraftClient c,BlockPos rail){
   var segment=plan.railSegment(rail);var traffic=CartRecovery.traffic(c,segment);
   int count=traffic.values().stream().mapToInt(List::size).sum();
-  boolean moving=traffic.values().stream().flatMap(List::stream).anyMatch(e->e.getVelocity().horizontalLengthSquared()>=.0064);
+  boolean moving=traffic.values().stream().flatMap(List::stream).anyMatch(e->recovery.fast(e,c.world.getTime()));
   return CartRecovery.canAdd(count,segment.size(),moving)&&!traffic.containsKey(rail);
  }
  private void locateSurplus(MinecraftClient c,long now){
@@ -210,7 +210,7 @@ final class BlueprintBuilder {
    if(count<segment.size()){
     if(now-shortSince.computeIfAbsent(rail,k->now)>=40)shortRails.addAll(segment);
    }else shortSince.remove(rail);
-   if(traffic.values().stream().flatMap(List::stream).anyMatch(e->e.getVelocity().horizontalLengthSquared()>=.0064))continue;
+   if(traffic.values().stream().flatMap(List::stream).anyMatch(e->recovery.fast(e,c.world.getTime())))continue;
    var gap=segment.stream().filter(p->!traffic.containsKey(p)&&c.world.getBlockState(p).isOf(Blocks.RAIL)
        &&now-missingCarts.getOrDefault(p,now)>=40).findFirst();
    if(gap.isEmpty())continue;
@@ -239,7 +239,7 @@ final class BlueprintBuilder {
         +" carts="+CartRecovery.traffic(c,Set.of(rail)).values().stream().flatMap(List::stream).map(e->e.getId()+"@"+e.getPos()).toList());
    }
    if(!c.world.isChunkLoaded(rail)||present){missingCarts.remove(rail);continue;}
-   if(!shortRails.contains(rail)&&now-missingCarts.computeIfAbsent(rail,key->now)<40||!c.world.getBlockState(rail.down()).isOf(Blocks.HOPPER))continue;
+   if((!shortRails.contains(rail)&&now-missingCarts.computeIfAbsent(rail,key->now)<40)||!c.world.getBlockState(rail.down()).isOf(Blocks.HOPPER))continue;
    boolean closed=plan.cartAccess(rail).stream().anyMatch(pos->plan.at(pos)!=null&&plan.at(pos).matches(c.world.getBlockState(pos)));
    if(!closed)continue;
    if(windows.containsKey(rail)||shafts.contains(rail))continue;
@@ -350,15 +350,14 @@ final class BlueprintBuilder {
   return (int)Math.floor(entity.x)==rail.getX()&&(int)Math.floor(entity.z)==rail.getZ()
       &&Math.abs(entity.y-rail.getY())<.65;
  }
- private boolean cartAt(MinecraftClient c,BlockPos rail){
-  return !c.world.getEntitiesByClass(net.minecraft.entity.vehicle.HopperMinecartEntity.class,
-      new Box(rail).expand(.2,.6,.2),entity->entity.isAlive()&&cartOnRail(rail,entity.getPos())
-          &&entity.getVelocity().horizontalLengthSquared()<.0064).isEmpty();
- }
+ private final Map<BlockPos,UUID> occupant=new HashMap<>();
  private boolean settledCart(MinecraftClient c,BlockPos rail,long now){
-  if(!cartAt(c,rail)){cartSeen.remove(rail);return false;}
+  var parked=CartRecovery.traffic(c,Set.of(rail)).getOrDefault(rail,List.of());
+  if(parked.isEmpty()){cartSeen.remove(rail);occupant.remove(rail);return false;}
+  var id=parked.get(0).getUuid();
+  if(!id.equals(occupant.put(rail,id)))cartSeen.put(rail,now);
   missingCarts.remove(rail);
-  return now-cartSeen.computeIfAbsent(rail,key->now)>=CART_SETTLE_TICKS;
+  return now-cartSeen.get(rail)>=CART_SETTLE_TICKS;
  }
  private void deferCart(BlockPos rail,CartBlocker reason,long now){
   if(deferredCarts.putIfAbsent(rail,reason)!=null)return;
@@ -373,7 +372,7 @@ final class BlueprintBuilder {
   for(var p:segment)search=search.union(new Box(p));
   var carts=c.world.getEntitiesByClass(net.minecraft.entity.vehicle.HopperMinecartEntity.class,
       search.expand(.35,.5,.35),entity->entity.isAlive());
-  if(carts.size()>=segment.size()||carts.stream().anyMatch(entity->entity.getVelocity().horizontalLengthSquared()>=.0064))return false;
+  if(carts.size()>=segment.size()||carts.stream().anyMatch(entity->recovery.fast(entity,now)))return false;
   // A rejected click consumed nothing. A charged retry requires a changed repair state.
   if(confirmedCartUse.contains(rail)&&cartAttempts.getOrDefault(rail,0)>=2&&!reopened.remove(rail))return false;
   if(!confirmedCartUse.remove(rail))cartAttempts.remove(rail);
@@ -604,14 +603,9 @@ final class BlueprintBuilder {
    var state=c.world.getBlockState(target.pos());
    if(placingCart){
     var pos=target.pos();
-    boolean onRail=cartAt(c,pos);
     if(c.player.getInventory().count(Items.HOPPER_MINECART)<cartInventory)confirmedCartUse.add(pos);
-    if(onRail){
-     if(!hadCart){hadCart=true;cartStable=now;}
-     if(now-cartStable>=CART_SETTLE_TICKS){waiting=false;placingCart=false;cartSeen.put(pos,cartStable);
-      farm.buildLog("CART_READY "+pos.toShortString());target=null;return;}
-    }else{
-     hadCart=false;
+    if(settledCart(c,pos,now)){
+     waiting=false;placingCart=false;farm.buildLog("CART_READY "+pos.toShortString());target=null;return;
     }
     if(now<deadline)return;
     placingCart=false;waiting=false;target=null;
@@ -666,7 +660,7 @@ final class BlueprintBuilder {
       if(!roomOnTrack(c,cell.pos())){
        deferCart(cell.pos(),CartBlocker.TRAFFIC,now);placingCart=false;target=null;return;
       }
-      hadCart=false;cartInventory=c.player.getInventory().count(Items.HOPPER_MINECART);
+      cartInventory=c.player.getInventory().count(Items.HOPPER_MINECART);
       cartAttempts.merge(cell.pos(),1,Integer::sum);
       farm.log("BLUEPRINT_CART_PLACE "+cell.pos().toShortString()+" attempt="+cartAttempts.get(cell.pos()));
      }

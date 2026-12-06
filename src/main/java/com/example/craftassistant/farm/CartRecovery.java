@@ -19,6 +19,16 @@ final class CartRecovery {
  private long serial,deadline,nextHit;
  private final Map<BlockPos,Long> cooldown=new HashMap<>();
 
+ private record Sample(Vec3d point,long tick){}
+ private final Map<UUID,Sample> samples=new HashMap<>();
+ // Packed carts can retain a velocity pointing into an end stop indefinitely.
+ boolean fast(HopperMinecartEntity cart,long now){
+  var point=cart.getPos();var sample=samples.get(cart.getUuid());
+  if(sample==null||point.squaredDistanceTo(sample.point())>.01){
+   sample=new Sample(point,now);samples.put(cart.getUuid(),sample);
+  }
+  return now-sample.tick()<6&&cart.getVelocity().horizontalLengthSquared()>=.0064;
+ }
  static Map<BlockPos,List<HopperMinecartEntity>> traffic(MinecraftClient c,Set<BlockPos> segment){
   var box=new Box(segment.iterator().next());
   for(var p:segment)box=box.union(new Box(p));
@@ -58,7 +68,7 @@ final class CartRecovery {
   var track=traffic(c,plan.railSegment(source));
   boolean valid=track.getOrDefault(source,List.of()).size()>1&&!track.containsKey(gap)&&!extra.hasCustomName()
       &&BlueprintBuilder.cartOnRail(source,extra.getPos())&&track.values().stream().flatMap(List::stream)
-          .noneMatch(e->e.getVelocity().horizontalLengthSquared()>=.0064);
+          .noneMatch(e->fast(e,now));
   if(!valid||!visible(c,extra)||now>=deadline){
    cooldown.put(source,now+160);cancel(c);return;
   }
