@@ -51,8 +51,14 @@ public final class StorageConfig {
         } catch(Exception error) { org.slf4j.LoggerFactory.getLogger("Craft Assistant").warn("Storage config save failed",error); }
     }
     public static String scope(MinecraftClient client) {
-        if(client.world==null || client.getCurrentServerEntry()==null) return "";
-        return client.getCurrentServerEntry().address.toLowerCase(java.util.Locale.ROOT)+"|"+client.world.getRegistryKey().getValue();
+        if(client.world==null)return "";
+        String dimension=client.world.getRegistryKey().getValue().toString();
+        var remote=client.getCurrentServerEntry();
+        if(remote!=null)return remote.address.toLowerCase(java.util.Locale.ROOT)+"|"+dimension;
+        var local=client.getServer();
+        if(local==null)return "";
+        var save=local.getSavePath(net.minecraft.util.WorldSavePath.ROOT).toAbsolutePath().normalize();
+        return "local:"+save.getFileName()+"|"+dimension;
     }
     public List<Point> points(String scope) { return points.stream().filter(p->p.scope().equals(scope)).toList(); }
     public List<Zone> zones(String scope) { return zones.stream().filter(z->z.scope().equals(scope)).toList(); }

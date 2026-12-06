@@ -154,6 +154,7 @@ public final class RepairScenario implements ClientModInitializer {
    if(client.player.getBlockX()!=174||!client.world.getBlockState(rock).isOf(Blocks.STONE))return;
    var scope=com.example.craftassistant.storage.StorageConfig.scope(client);
    farm.config().chest(scope,new BlockPos(171,85,0),true,false);
+   if(farm.config().chests(scope,true).isEmpty())throw new IllegalStateException("Tool chest was not registered for "+scope);
    var zone=com.example.craftassistant.farm.FarmConfig.Zone.of(scope,new BlockPos(185,80,-3),new BlockPos(193,80,3),
        com.example.craftassistant.farm.FarmRules.Crop.WART);
    String error=farm.rebuild(client,zone,null);

@@ -146,7 +146,7 @@ public final class WarehouseWalk {
       &&berryAt(c,from.x()+.5,height(from),from.z()+.5);
   boolean first=from.equals(searchOrigin)&&from.equals(origin(c));
   double startX=first?c.player.getX():from.x()+.5,startZ=first?c.player.getZ():from.z()+.5;
-  double fallY=height(from);
+  double fallY=height(from),stepY=height(from);
   for(double f:new double[]{0,.125,.25,.375,.5,.625,.75,.875,1}){
    double x=startX+(to.x()+.5-startX)*f,z=startZ+(to.z()+.5-startZ)*f;
    double y=Math.max(height(from),height(to));
@@ -165,6 +165,11 @@ public final class WarehouseWalk {
      if(fallY-height(to)<.125&&clear(c,x,height(to),z))fallY=height(to);
      y=fallY;
     }
+   }
+   if(rise>0&&rise<=.6&&!channel&&!gap){
+    // Vanilla starts the low step at the old foot height before raising the body.
+    if(stepY<height(to)&&!clear(c,x,stepY,z))stepY=height(to);
+    y=stepY;
    }
    if(berryExit&&f<1&&berryFootprint(c,x,y,z)){
     if(!c.world.isSpaceEmpty(c.player,body(x,y,z)))return false;

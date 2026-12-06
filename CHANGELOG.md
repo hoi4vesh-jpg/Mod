@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.0-alpha.82
+- Validate the stairs and tool pickup together with a real supply chest. Scope single-player storage by save and dimension, and check half-step ascent from the lower tread.
+
 ## 0.1.0-alpha.81
 - Calculate stepped descents at the actual tread height and seek existing stairs before cutting an approach. Temporarily yield to movement keys during field construction.
 - Find suitable digging tools in both supply and construction chests before clearing hard blocks. Record the chest search and preserve existing treads in the survival regression.
