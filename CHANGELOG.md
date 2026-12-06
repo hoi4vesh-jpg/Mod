@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.79
+- Defer inaccessible or unsowable cells after checking the whole tile, allowing other fields to continue. Keep planting possible when inventory is full and let a temporary screen suspend and resume harvesting.
+- Record farm state, deferred tiles, missing tools and menu interruptions; recover stationary scan, act and pickup stages after prolonged inactivity.
+
 ## 0.1.0-alpha.78
 - Gate honey bottle collection on a full hive with a comparator and an isolated reference line. Keep observer-based collection for shears.
 
