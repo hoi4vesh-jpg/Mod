@@ -42,7 +42,9 @@ public final class RepairScenario implements ClientModInitializer {
    return;
   }
   if(!fixtureReady)return;
-  if(++ticks%100==0)System.out.println("REPAIR_PROGRESS stage="+stage+" tick="+ticks+" state="+CraftAssistantClient.FARM.status()+" player="+client.player.getPos()+" gui="+client.currentScreen);
+  if(++ticks%100==0)System.out.println("REPAIR_PROGRESS stage="+stage+" tick="+ticks+" state="+CraftAssistantClient.FARM.status()+" player="+client.player.getPos()+" gui="+client.currentScreen+" tracks="+plan.tracks()
+      +" ground="+client.world.getBlockState(gap.down())+" entities="+client.world.getEntitiesByClass(HopperMinecartEntity.class,
+      new Box(gap).expand(8),e->true).stream().map(e->e.getId()+"@"+e.getPos()+" v="+e.getVelocity()).toList());
   if(ticks>1100)throw new IllegalStateException("Survival repair timed out. "+CraftAssistantClient.FARM.status()+" hatch="+client.world.getBlockState(hatch)+" carts="+count(client,gap));
   if(!started){
    if(client.player.getBlockY()!=80||!client.world.getBlockState(hatch).isOf(Blocks.WHITE_STAINED_GLASS)
@@ -54,13 +56,13 @@ public final class RepairScenario implements ClientModInitializer {
   var world=client.world;
   if(!world.getBlockState(gap.up()).isOf(Blocks.DIRT)||!world.getBlockState(gap.up().south()).isOf(Blocks.WATER)||!world.getBlockState(gap.up().south()).getFluidState().isStill())
    throw new IllegalStateException("The wet bed was disturbed during a side repair");
-  if(world.getBlockState(hatch).isAir())sawOpen=true;
+  if(world.getBlockState(hatch).isAir()||stage==0&&world.getBlockState(hatch.east()).isAir())sawOpen=true;
   // A player removes an already completed block while the repair runs.
   if(sawOpen&&!disturbed&&stage==0){
    disturbed=true;var server=client.getServer();
    server.execute(()->server.getOverworld().removeBlock(plan.position(5,2,0),false));
   }
-  if(sawOpen&&(stage==0||world.getBlockState(hatch.north()).isAir()&&world.getBlockState(hatch.up()).isOf(Blocks.WHITE_STAINED_GLASS)&&world.getBlockState(hatch.up(2)).isOf(Blocks.WHITE_STAINED_GLASS))&&count(client,gap)==1&&world.getBlockState(hatch).isOf(Blocks.WHITE_STAINED_GLASS)
+  if(sawOpen&&(stage==0?world.getBlockState(hatch.east()).isOf(Blocks.WHITE_STAINED_GLASS):world.getBlockState(hatch.north()).isAir()&&world.getBlockState(hatch.up()).isOf(Blocks.WHITE_STAINED_GLASS)&&world.getBlockState(hatch.up(2)).isOf(Blocks.WHITE_STAINED_GLASS))&&count(client,gap)==1&&world.getBlockState(hatch).isOf(Blocks.WHITE_STAINED_GLASS)
       &&world.getBlockState(plan.position(5,2,0)).isOf(Blocks.WHITE_STAINED_GLASS)){
    if(++stable>=45){
     for(var cell:plan.cells())if(cell.block()==Blocks.RAIL&&count(client,cell.pos())!=1)throw new IllegalStateException("Incorrect cart count at "+cell.pos());

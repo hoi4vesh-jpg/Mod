@@ -39,7 +39,9 @@ final class BlueprintBuilder {
  private final Set<BlockPos> reopened=new HashSet<>();
  private final CartRecovery recovery=new CartRecovery();
  private final Map<BlockPos,BlockPos> surplusGaps=new LinkedHashMap<>();
- private long statusLogAt;
+ private long statusLogAt,inspectAt;
+ private final Map<BlockPos,Long> shortSince=new HashMap<>();
+ private final Set<BlockPos> shortRails=new HashSet<>();
  private final Set<BlockPos> waterWaitLogged=new HashSet<>();
  private String lastIssue="";
  private BlockPos routeTarget;
@@ -199,11 +201,15 @@ final class BlueprintBuilder {
   return CartRecovery.canAdd(count,segment.size(),moving)&&!traffic.containsKey(rail);
  }
  private void locateSurplus(MinecraftClient c,long now){
-  surplusGaps.clear();var seen=new HashSet<BlockPos>();
+  surplusGaps.clear();shortRails.clear();var seen=new HashSet<BlockPos>();
   for(var cell:plan.cells()){
    var rail=cell.pos();if(cell.block()!=Blocks.RAIL||!seen.add(rail))continue;
    var segment=plan.railSegment(rail);seen.addAll(segment);if(segment.size()<2)continue;
    var traffic=CartRecovery.traffic(c,segment);
+   int count=traffic.values().stream().mapToInt(List::size).sum();
+   if(count<segment.size()){
+    if(now-shortSince.computeIfAbsent(rail,k->now)>=40)shortRails.addAll(segment);
+   }else shortSince.remove(rail);
    if(traffic.values().stream().flatMap(List::stream).anyMatch(e->e.getVelocity().horizontalLengthSquared()>=.0064))continue;
    var gap=segment.stream().filter(p->!traffic.containsKey(p)&&c.world.getBlockState(p).isOf(Blocks.RAIL)
        &&now-missingCarts.getOrDefault(p,now)>=40).findFirst();
@@ -215,16 +221,25 @@ final class BlueprintBuilder {
   }
  }
  private void updateRepairs(MinecraftClient c,long now){
+  boolean trace=now>=inspectAt;if(trace)inspectAt=now+120;
   locateSurplus(c,now);
-  windows.entrySet().removeIf(entry->(!surplusGaps.containsKey(entry.getKey())&&settledCart(c,entry.getKey(),now))
+  windows.entrySet().removeIf(entry->(!shortRails.contains(entry.getKey())&&!surplusGaps.containsKey(entry.getKey())&&settledCart(c,entry.getKey(),now))
       ||!sideAccess(c,entry.getKey())&&!(buffered.contains(entry.getKey())&&canBuffer(c,entry.getKey())));
   buffered.retainAll(windows.keySet());
   shafts.removeIf(rail->settledCart(c,rail,now));
   for(var cell:plan.cells()){
    if(cell.block()!=Blocks.RAIL)continue;
    var rail=cell.pos();
-   if(!c.world.isChunkLoaded(rail)||hasCartEntity(c,rail)){missingCarts.remove(rail);continue;}
-   if(now-missingCarts.computeIfAbsent(rail,key->now)<40||!c.world.getBlockState(rail.down()).isOf(Blocks.HOPPER))continue;
+   boolean present=hasCartEntity(c,rail);
+   if(trace&&!present){
+    var window=plan.serviceWindow(rail);
+    farm.buildLog("TRACK_INSPECT rail="+rail.toShortString()+" shape="+c.world.getBlockState(rail)+" base="+c.world.getBlockState(rail.down())
+        +" present="+present+" missingTicks="+(now-missingCarts.getOrDefault(rail,now))+" bed="+c.world.getBlockState(rail.up())
+        +" side="+sideAccess(c,rail)+" window="+window+" protected="+protectedPosition(c,window)+" active="+windows.containsKey(rail)
+        +" carts="+CartRecovery.traffic(c,Set.of(rail)).values().stream().flatMap(List::stream).map(e->e.getId()+"@"+e.getPos()).toList());
+   }
+   if(!c.world.isChunkLoaded(rail)||present){missingCarts.remove(rail);continue;}
+   if(!shortRails.contains(rail)&&now-missingCarts.computeIfAbsent(rail,key->now)<40||!c.world.getBlockState(rail.down()).isOf(Blocks.HOPPER))continue;
    boolean closed=plan.cartAccess(rail).stream().anyMatch(pos->plan.at(pos)!=null&&plan.at(pos).matches(c.world.getBlockState(pos)));
    if(!closed)continue;
    if(windows.containsKey(rail)||shafts.contains(rail))continue;
