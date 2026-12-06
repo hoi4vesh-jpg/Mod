@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-alpha.75
+- Validate live rail geometry and neighboring tracks before placing or confirming a collector. Correct malformed legacy rails through the service opening.
+- Try shorter placement searches and staged turning scaffolds. Highlight blocked construction and unload targets.
+- Unbind removed chests by clicking the face bordering their former position.
+
 ## 0.1.0-alpha.74
 - Hide stale farm chest markers and revalidate unload destinations. After a failed walking route, clear a nearby two-block passage with a pickaxe and recalculate from the live world.
 

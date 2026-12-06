@@ -116,7 +116,13 @@ public final class FarmEdit {
    if(mode==Mode.WATER){if(first!=null||draft!=null){first=null;draft=null;}else {for(var z:cfg.water(scope))if(z.contains(pos)||z.contains(pos.up()))removals.add(z);}return ActionResult.FAIL;}
    if(mode==Mode.BUILD){first=null;buildSelection=null;return ActionResult.FAIL;}
    if(mode==Mode.ZONE){if(first!=null||draft!=null){first=null;draft=null;}else {var selected=cfg.zones(scope).stream().filter(z->z.contains(pos)||z.contains(ground(c,pos,z.crop()))).findFirst().orElse(null);if(selected!=null)removals.add(selected);}}
-   else if(StorageAssistant.container(c,pos)){chests.put(pos.toImmutable(),false);var other=StorageAssistant.otherChestHalf(c,pos);if(other!=null)chests.put(other,false);}
+   else {
+    var adjacent=pos.offset(dir);
+    var marked=cfg.reserved(scope,pos)||chests.containsKey(pos)?pos:adjacent;
+    if(!cfg.reserved(scope,marked)&&!chests.containsKey(marked))return ActionResult.FAIL;
+    chests.put(marked.toImmutable(),false);
+    var other=StorageAssistant.otherChestHalf(c,marked);if(other!=null)chests.put(other,false);
+   }
    player.sendMessage(Text.literal("[Ферма] Разметка снята"),true);return ActionResult.FAIL;
   });
   HudRenderCallback.EVENT.register((ctx,tick)->{
@@ -136,7 +142,7 @@ public final class FarmEdit {
    }else if(editing(c)){
     ctx.fill(5,5,280,42,0xCC172D23);ctx.drawTextWithShadow(c.textRenderer,"ФЕРМА • "+(mode==Mode.WATER?"Водозабор":mode==Mode.MATERIALS?"Стройматериалы":mode==Mode.ZONE?crop.label:mode==Mode.SUPPLY?"Семена / инструменты":"Сундуки урожая"),8,8,0xFFA8E6A4);
     ctx.drawTextWithShadow(c.textRenderer,(mode==Mode.ZONE||mode==Mode.WATER)?(first==null?"ПКМ — первый угол грунта":"ПКМ — второй угол грунта"):"ПКМ — назначить сундук",8,20,0xFFFFFFFF);
-    ctx.drawTextWithShadow(c.textRenderer,"ЛКМ — удалить | F6 — сохранить / меню",8,32,0xFFFFFFFF);
+    ctx.drawTextWithShadow(c.textRenderer,"ЛКМ — удалить (можно по полу) | F6 — сохранить",8,32,0xFFFFFFFF);
    }else if(f.hasJob()){
     int width=Math.min(270,c.getWindow().getScaledWidth()-12);ctx.fill(5,5,5+width,49,0xCC172D23);
     ctx.drawTextWithShadow(c.textRenderer,c.textRenderer.trimToWidth("ФЕРМА • "+f.status(),width-6),8,8,0xFFA8E6A4);

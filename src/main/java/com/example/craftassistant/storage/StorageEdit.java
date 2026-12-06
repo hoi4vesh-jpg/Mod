@@ -77,9 +77,9 @@ public final class StorageEdit {
             var mc=MinecraftClient.getInstance();if(!world.isClient||player!=mc.player||!active()||!scope.equals(StorageConfig.scope(mc)))return ActionResult.PASS;
             if(hand!=Hand.MAIN_HAND)return ActionResult.FAIL;
             var cfg=CraftAssistantClient.SORTER.config();
-            if(mode==Mode.PROTECT&&StorageAssistant.container(mc,pos)){cfg.unprotect(scope,pos);var other=StorageAssistant.otherChestHalf(mc,pos);if(other!=null)cfg.unprotect(scope,other);}
+            if(mode==Mode.PROTECT){var marked=cfg.excluded(scope,pos)?pos:pos.offset(direction);cfg.unprotect(scope,marked);var other=StorageAssistant.otherChestHalf(mc,marked);if(other!=null)cfg.unprotect(scope,other);}
             else if(zoneMode()||mode==Mode.REMOVE){if(first!=null){first=null;}else cfg.removeZoneAt(scope,pos);}
-            else if(StorageAssistant.container(mc,pos)){cfg.unbind(scope,pos);var other=StorageAssistant.otherChestHalf(mc,pos);if(other!=null)cfg.unbind(scope,other);}
+            else {var marked=cfg.points(scope).stream().anyMatch(p->p.pos().equals(pos))?pos:pos.offset(direction);cfg.unbind(scope,marked);var other=StorageAssistant.otherChestHalf(mc,marked);if(other!=null)cfg.unbind(scope,other);}
             player.sendMessage(Text.literal("[Склад] Разметка снята."),true);return ActionResult.FAIL;
         });
         UseBlockCallback.EVENT.register((player,world,hand,hit)->{

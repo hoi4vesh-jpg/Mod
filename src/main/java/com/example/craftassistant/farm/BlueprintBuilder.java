@@ -224,7 +224,7 @@ final class BlueprintBuilder {
   boolean trace=now>=inspectAt;if(trace)inspectAt=now+120;
   locateSurplus(c,now);
   windows.entrySet().removeIf(entry->(!shortRails.contains(entry.getKey())&&!surplusGaps.containsKey(entry.getKey())&&settledCart(c,entry.getKey(),now))
-      ||!sideAccess(c,entry.getKey())&&!(buffered.contains(entry.getKey())&&canBuffer(c,entry.getKey())));
+      ||!sideAccess(c,entry.getKey())&&plan.railSegment(entry.getKey()).size()==1&&!(buffered.contains(entry.getKey())&&canBuffer(c,entry.getKey())));
   buffered.retainAll(windows.keySet());
   shafts.removeIf(rail->settledCart(c,rail,now));
   for(var cell:plan.cells()){
@@ -241,9 +241,9 @@ final class BlueprintBuilder {
    if(!c.world.isChunkLoaded(rail)||present){missingCarts.remove(rail);continue;}
    if((!shortRails.contains(rail)&&now-missingCarts.computeIfAbsent(rail,key->now)<40)||!c.world.getBlockState(rail.down()).isOf(Blocks.HOPPER))continue;
    boolean closed=plan.cartAccess(rail).stream().anyMatch(pos->plan.at(pos)!=null&&plan.at(pos).matches(c.world.getBlockState(pos)));
-   if(!closed)continue;
+   if(!closed&&!wrongRail(c,rail,c.world.getBlockState(rail)))continue;
    if(windows.containsKey(rail)||shafts.contains(rail))continue;
-   if(sideAccess(c,rail)){
+   if(sideAccess(c,rail)||plan.railSegment(rail).size()>1){
     var window=plan.serviceWindow(rail);
     if(plan.at(window)==null||protectedPosition(c,window))continue;
     windows.put(rail,window);
@@ -308,6 +308,10 @@ final class BlueprintBuilder {
    if(state.isAir()&&observedClosed.remove(pos))reopened.add(entry.getKey());
    if(!state.isAir())observedClosed.add(pos);
    if(!state.isAir()&&clearable(c,pos,state)&&retry.getOrDefault(pos,0L)<=now&&clear(c,pos,completed))return true;
+   var rail=entry.getKey();var railState=c.world.getBlockState(rail);
+   if(state.isAir()&&wrongRail(c,rail,railState)&&!hasCartEntity(c,rail)&&retry.getOrDefault(rail,0L)<=now){
+    if(clear(c,rail,completed)){farm.buildLog("RAIL_CORRECT rail="+rail.toShortString()+" actual="+railState);return true;}
+   }
   }
   for(var entry:surplusGaps.entrySet()){
    var rail=entry.getKey();
@@ -347,12 +351,33 @@ final class BlueprintBuilder {
   }
   return cell.block()!=Blocks.WATER||plan.design!=Blueprint.Design.CANE||unsafeWaterBoundary(c,cell)==null;
  }
+ static boolean railShapeFits(Blueprint plan,BlockPos rail,net.minecraft.block.enums.RailShape shape){
+  var window=plan.serviceWindow(rail);
+  if(transverse(shape,window.getX()!=rail.getX()))return true;
+  return plan.railSegment(rail).size()==1&&transverse(shape,window.getX()==rail.getX());
+ }
+ private boolean trackReady(MinecraftClient c,BlockPos rail){
+  var segment=plan.railSegment(rail);
+  for(var p:segment){
+   var state=c.world.getBlockState(p);
+   if(!state.isOf(Blocks.RAIL)||!railShapeFits(plan,p,state.get(RailBlock.SHAPE)))return false;
+   for(var side:Direction.Type.HORIZONTAL)for(int dy=-1;dy<=1;dy++){
+    var neighbor=p.offset(side).add(0,dy,0);
+    if(!c.world.isChunkLoaded(neighbor)||!segment.contains(neighbor)&&AbstractRailBlock.isRail(c.world.getBlockState(neighbor)))return false;
+   }
+  }
+  return true;
+ }
+ private boolean wrongRail(MinecraftClient c,BlockPos pos,BlockState state){
+  return state.isOf(Blocks.RAIL)&&!railShapeFits(plan,pos,state.get(RailBlock.SHAPE))
+      &&plan.railSegment(pos).stream().allMatch(p->c.world.getBlockState(p).isOf(Blocks.RAIL));
+ }
  private boolean cart(MinecraftClient c,Blueprint.Cell cell){
   return cell.block()==Blocks.RAIL&&c.world.getBlockState(cell.pos()).isOf(Blocks.RAIL);
  }
  private boolean done(MinecraftClient c,Blueprint.Cell cell,BlockState state){
   if(!cell.matches(state))return false;
-  return cell.block()!=Blocks.RAIL||settledCart(c,cell.pos(),c.world.getTime());
+  return cell.block()!=Blocks.RAIL||trackReady(c,cell.pos())&&settledCart(c,cell.pos(),c.world.getTime());
  }
  static boolean cartOnRail(BlockPos rail,Vec3d entity){
   return (int)Math.floor(entity.x)==rail.getX()&&(int)Math.floor(entity.z)==rail.getZ()
@@ -559,24 +584,31 @@ final class BlueprintBuilder {
    if(columns.getOrDefault(BlockPos.asLong(x,0,z),Integer.MAX_VALUE)<candidate.phase())return true;
   return false;
  }
+ private boolean failedApproach(BlockPos pos,long now){
+  return cooldowns.entrySet().stream().anyMatch(entry->entry.getKey().target().equals(pos)&&entry.getValue()>now);
+ }
+ private long routeDeadline;
+ private final Map<BlockPos,Long> accessRetry=new HashMap<>();
  private boolean makeAccess(MinecraftClient c,BlockPos destination){
-  int rise=destination.getY()-c.player.getBlockY()-1;
-  if(rise<1||rise>12)return false;
+  int rise=destination.getY()-c.player.getBlockY();
+  if(rise<1||rise>16||destination.getSquaredDistance(c.player.getBlockPos())>144)return false;
   var feet=c.player.getBlockPos();
-  for(var direction:Direction.Type.HORIZONTAL){
-   var steps=new ArrayDeque<Blueprint.Cell>();
-   for(int i=1;i<=rise;i++){
-    var pos=feet.offset(direction,i).up(i-1);
+  var best=new ArrayDeque<Blueprint.Cell>();double score=Double.MAX_VALUE;
+  for(var direction:Direction.Type.HORIZONTAL)for(var bend:List.of(direction,direction.rotateYClockwise(),direction.rotateYCounterclockwise())){
+   var steps=new ArrayDeque<Blueprint.Cell>();var pos=feet;
+   for(int i=0;i<Math.min(5,rise);i++){
+    pos=pos.offset(i<2?direction:bend).up(i==0?0:1);
     if(plan.at(pos)!=null||plan.clearance().contains(pos)||protectedPosition(c,pos)
-        ||!c.world.getBlockState(pos).isAir()||!c.world.getBlockState(pos.up()).isAir()
-        ||!c.world.getBlockState(pos.up(2)).isAir())break;
+        ||accessRetry.getOrDefault(pos,0L)>c.world.getTime()||!c.world.getBlockState(pos).isAir()
+        ||!c.world.getBlockState(pos.up()).isAir()||!c.world.getBlockState(pos.up(2)).isAir()
+        ||i==0&&faces(c,new Blueprint.Cell(pos,plan.material(),null,0)).isEmpty())break;
     steps.add(new Blueprint.Cell(pos,plan.material(),null,0));
-   }
-   if(steps.size()==rise&&steps.getLast().pos().getSquaredDistance(destination)<feet.getSquaredDistance(destination)){
-    access.addAll(steps);farm.log("BLUEPRINT_ACCESS "+destination.toShortString()+" steps="+rise);return true;
+    double cost=pos.up().getSquaredDistance(destination);
+    if(cost<score&&cost<feet.getSquaredDistance(destination)){score=cost;best=new ArrayDeque<>(steps);}
    }
   }
-  return false;
+  if(best.isEmpty())return false;
+  access.addAll(best);farm.buildLog("ACCESS_PLAN target="+destination.toShortString()+" steps="+best);return true;
  }
  void tick(MinecraftClient c){
   long now=c.world.getTime();
@@ -597,13 +629,19 @@ final class BlueprintBuilder {
    if(routeTarget!=null&&plan.at(routeTarget)!=null&&done(c,plan.at(routeTarget),c.world.getBlockState(routeTarget))){
     walk.stop(c);moving=false;approach=null;routeTarget=null;return;
    }
-   var result=walk.tick(c);
+   boolean searchExpired=routeTarget!=null&&walk.planning()&&now>=routeDeadline;
+   var result=searchExpired?WarehouseWalk.Result.BLOCKED:walk.tick(c);
+   if(searchExpired)walk.stop(c);
    if(result==WarehouseWalk.Result.WALKING)return;
    if(result==WarehouseWalk.Result.BLOCKED){
-    if(walk.failure().contains("вмешательство")){farm.buildPause(c,"Ручное управление");return;}
+    if(!searchExpired&&walk.failure().contains("вмешательство")){farm.buildPause(c,"Ручное управление");return;}
     if(approach!=null&&routeTarget!=null)cooldowns.put(new WorkFace(routeTarget,approach),now+220);
     else if(approach!=null)blocked.put(approach,now+300);
-    farm.buildLog("ROUTE_BLOCKED target="+routeTarget+" approach="+approach+" feet="+c.player.getBlockPos()+" "+walk.failure());
+    if(!access.isEmpty()&&access.peek().pos().equals(routeTarget)){
+     accessRetry.put(routeTarget,now+300);access.clear();
+    }
+    farm.buildTarget(routeTarget,approach==null?null:approach.pos());
+    farm.buildLog("ROUTE_BLOCKED target="+routeTarget+" approach="+approach+" feet="+c.player.getBlockPos()+" "+(searchExpired?"лимит поиска подхода":walk.failure()));
    }
    moving=false;routeTarget=null;approach=null;return;
   }
@@ -612,7 +650,7 @@ final class BlueprintBuilder {
    if(placingCart){
     var pos=target.pos();
     if(c.player.getInventory().count(Items.HOPPER_MINECART)<cartInventory)confirmedCartUse.add(pos);
-    if(settledCart(c,pos,now)){
+    if(trackReady(c,pos)&&enclosedRail(c,pos)&&settledCart(c,pos,now)){
      waiting=false;placingCart=false;farm.buildLog("CART_READY "+pos.toShortString());target=null;return;
     }
     if(now<deadline)return;
@@ -641,6 +679,9 @@ final class BlueprintBuilder {
      farm.buildLog("SOIL_FALLBACK "+target.pos().toShortString()+" replacement=minecraft:dirt");
     }
     farm.log("BLUEPRINT_RETRY "+target.pos().toShortString()+" wanted="+needed(c,target)+" actual="+state+" below="+c.world.getBlockState(target.pos().down())+" via="+approach+" attempts="+failures);
+    if(!access.isEmpty()&&target.equals(access.peek())&&failures>=2){
+     accessRetry.put(target.pos(),now+300);access.clear();
+    }
     retry.put(target.pos(),now+40);waiting=false;target=null;
    }
    return;
@@ -660,7 +701,7 @@ final class BlueprintBuilder {
      placingCart=cart(c,cell);
      if(placingCart){
       if(hasCartEntity(c,cell.pos())){target=null;placingCart=false;return;}
-      if(!enclosedRail(c,cell.pos())||confirmedCartUse.contains(cell.pos())){
+      if(!trackReady(c,cell.pos())||!enclosedRail(c,cell.pos())||confirmedCartUse.contains(cell.pos())){
        deferCart(cell.pos(),confirmedCartUse.contains(cell.pos())?CartBlocker.SPENT:CartBlocker.STOPS,now);
        if(sneaking)c.options.sneakKey.setPressed(false);
        sneaking=false;placingCart=false;target=null;return;
@@ -724,6 +765,7 @@ final class BlueprintBuilder {
    if(temporary.isEmpty())farm.blueprintDone(c,plan);
    return;
   }
+  if(!access.isEmpty()&&!c.world.getBlockState(access.peek().pos()).isAir())access.clear();
   if(!access.isEmpty()){
    remaining.clear();remaining.add(access.peek());demand.merge(plan.material().asItem(),access.size(),Integer::sum);
   }
@@ -768,7 +810,7 @@ final class BlueprintBuilder {
    if(cell.block()==Blocks.RAIL&&!cart(c,cell)&&!c.world.getBlockState(p.down()).isOf(Blocks.HOPPER))continue;
    if(cart(c,cell)){
     // A cart already on the rail may be settling after the server synced entities.
-    if(hasCartEntity(c,p))continue;
+    if(!trackReady(c,p)||hasCartEntity(c,p))continue;
     if(!windows.containsKey(p)&&!shafts.contains(p)&&blockedColumn(c,p))continue;
     if(!roomOnTrack(c,p)){deferCart(p,CartBlocker.TRAFFIC,now);continue;}
     if(confirmedCartUse.contains(p)){deferCart(p,CartBlocker.SPENT,now);continue;}
@@ -794,8 +836,11 @@ final class BlueprintBuilder {
    }
   }
   if(occupied!=null&&walk.beginStepAside(c,occupied.pos())){moving=true;approach=null;return;}
+  if(route!=null&&access.isEmpty()&&routeCell.pos().getY()>c.player.getBlockY()+2
+      &&failedApproach(routeCell.pos(),now)
+      &&makeAccess(c,routeCell.pos()))return;
   if(route!=null&&walk.beginPlacement(c,route.pos(),route.side(),routeCell.pos(),!gate(c,routeCell)&&interactive(c,route.pos()))){
-   moving=true;approach=route;routeTarget=routeCell.pos();farm.buildLog("ROUTE_START target="+routeTarget+" from="+c.player.getBlockPos()+" approach="+route);farm.buildTarget(routeCell.pos(),route.pos());return;
+   moving=true;approach=route;routeTarget=routeCell.pos();routeDeadline=now+35;farm.buildLog("ROUTE_START target="+routeTarget+" from="+c.player.getBlockPos()+" approach="+route);farm.buildTarget(routeCell.pos(),route.pos());return;
   }
   if(missing!=null){
    if(missing.block()==Blocks.WATER&&water.begin(c))return;
@@ -808,7 +853,17 @@ final class BlueprintBuilder {
    farm.buildTarget(missing.pos(),null);explain(c,"Нужно: "+needed(c,missing).getName().getString()+" ×"+demand.getOrDefault(needed(c,missing),1),done);
   }else if(waterGap!=null){
    farm.buildTarget(waterGap,null);explain(c,"Вода ждёт опору • "+waterGap.toShortString(),done);
-  }else if(access.isEmpty()&&makeAccess(c,remaining.get(0).pos()))return;
-  else explain(c,"Нет подхода на этапе "+phase+" • "+remaining.get(0).pos().toShortString(),done);
+  }else if(access.isEmpty()){
+   for(var cell:remaining)if(dependenciesReady(c,cell)&&makeAccess(c,cell.pos()))return;
+   var issue=remaining.get(0);
+   farm.buildTarget(issue.pos(),null);
+   explain(c,"Нет подхода к "+issue.block().getName().getString()+" • "+issue.pos().toShortString(),done);
+  }
+  else {
+   var issue=remaining.get(0);
+   farm.buildTarget(issue.pos(),null);
+   explain(c,(issue.block()==Blocks.RAIL?"Проверь рельс, стыки и упоры":"Нет подхода к "+issue.block().getName().getString())
+       +" • "+issue.pos().toShortString(),done);
+  }
  }
 }

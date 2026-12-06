@@ -7,6 +7,16 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class BlueprintTest {
  @BeforeAll static void boot(){net.minecraft.SharedConstants.createGameVersion();net.minecraft.Bootstrap.initialize();}
+ @Test void collectorsRejectCurvesAndSlopesEvenOnAnIsolatedRail(){
+  var plan=Blueprint.create(Blueprint.Design.CANE,1,Blocks.STONE,BlockPos.ORIGIN);
+  var rail=plan.position(1,1,1);
+  assertFalse(BlueprintBuilder.railShapeFits(plan,rail,net.minecraft.block.enums.RailShape.NORTH_WEST));
+  assertFalse(BlueprintBuilder.railShapeFits(plan,rail,net.minecraft.block.enums.RailShape.ASCENDING_EAST));
+  assertTrue(BlueprintBuilder.railShapeFits(plan,rail,net.minecraft.block.enums.RailShape.NORTH_SOUTH));
+  var rotated=Blueprint.create(Blueprint.Design.CANE,1,Blocks.STONE,BlockPos.ORIGIN,1,true,Blocks.SAND,false);
+  assertTrue(BlueprintBuilder.railShapeFits(rotated,rotated.position(2,1,1),net.minecraft.block.enums.RailShape.NORTH_SOUTH));
+  assertFalse(BlueprintBuilder.railShapeFits(rotated,rotated.position(2,1,1),net.minecraft.block.enums.RailShape.EAST_WEST));
+ }
  @Test void rotationAndMirrorKeepHopperFacingBarrel(){
   var plan=Blueprint.create(Blueprint.Design.CANE,1,Blocks.STONE,BlockPos.ORIGIN,1,true,Blocks.SAND);
   var hopper=plan.at(plan.position(1,0,1));

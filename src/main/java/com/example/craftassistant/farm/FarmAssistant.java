@@ -146,10 +146,10 @@ public final class FarmAssistant {
  private ScreenHandler owned;private ItemStack pending=ItemStack.EMPTY;private int pendingSlot;
  public FarmConfig config(){return config;}public boolean active(){return active;}public boolean hasJob(){return active||paused;}public boolean paused(){return paused;}
  public String status(){return status;}public long checked(){return checked;}public long total(){return total;}public int harvested(){return harvested;}public int planted(){return planted;}public int tilled(){return tilled;}public int stored(){return stored;}
- public BlockPos target(){return builder!=null||blueprintBuilder!=null?buildTarget:travel==Travel.DROP&&stage==Stage.WALK?dropPos:task==null?null:task.target();}
+ public BlockPos target(){return passageBlock!=null?passageBlock:builder!=null||blueprintBuilder!=null?buildTarget:travel==Travel.DROP&&stage==Stage.WALK?dropPos:task==null?null:task.target();}
  public BlockPos approach(){
   var path=walk.preview();
-  return path.isEmpty()?(builder==null?null:buildApproach):BlockPos.ofFloored(path.get(path.size()-1));
+  return path.isEmpty()?(builder==null&&blueprintBuilder==null?null:buildApproach):BlockPos.ofFloored(path.get(path.size()-1));
  }
  void buildTarget(BlockPos target,BlockPos approach){buildTarget=target;buildApproach=approach;}
  public boolean canEditFields(){return !active&&builder==null&&!busyOther();}
