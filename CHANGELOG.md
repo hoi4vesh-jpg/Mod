@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.84
+
+- Complete a single hoe search across marked supply and harvest storage before going back to the field.
+- Sweep the full berry field for remaining drops and log an approximate yield alongside observed pickups.
+- Add a farm dashboard with elapsed time, actions by crop, and item pickup and storage totals.
+
 ## 0.1.0-alpha.83
 - Require a usable construction target from the lower stair landing and avoid one-way drops. Keep the builder on the accessible side of a dead-end descent.
 

@@ -95,7 +95,11 @@ public final class FarmScreen extends Screen{
    }
    btn("Назад",6,0,2,()->page(Page.SETTINGS));return;
   }
-  if(page==Page.REPORT){btn("Назад",6,0,2,()->page(Page.SETTINGS));return;}
+  if(page==Page.REPORT){
+   btn("‹",5,0,1,()->{offset=Math.max(0,offset-reportRows());refresh();});
+   btn("›",5,1,1,()->{if(offset+reportRows()<reportLines().size())offset+=reportRows();refresh();});
+   btn("Назад",6,0,2,()->page(Page.MAIN));return;
+  }
   if(page==Page.FIELD){
    btn(field.crop().label+" • "+field.minX()+", "+field.minZ(),0,0,2,()->{choosingCrop=true;page(Page.CROPS);});
    btn(config.enabled(field)?"Поле включено":"Поле выключено",1,0,2,()->{config.toggle(field);refresh();});
@@ -130,18 +134,43 @@ public final class FarmScreen extends Screen{
  @Override public void render(DrawContext ctx,int mouseX,int mouseY,float delta){
   renderBackground(ctx);ctx.fill(x-4,5,x+w+4,height-5,0xF017271E);ctx.fill(x-4,5,x+w+4,7,0xFF91D284);
   ctx.drawCenteredTextWithShadow(textRenderer,Text.literal("Фермерство").styled(s->s.withBold(true)),width/2,12,0xFFE0F3DC);
-  String sub=switch(page){case MAIN->"Зоны • урожай • автоматизация";case CROPS->"Выбери культуру";case FIELD->"Культура, очередь и состояние поля";case SIZE->"Размер поля в блоках";case ZONES->"Нажми название — изменить границы";case SETTINGS->"Посадка и режим работы";case SUPPLIES->"Сундуки, вода и материал опор";case REPORT->"Состояние и причины пропусков";case TRIALS->"Все включённые зоны • 5 минут на тактику";};
+  String sub=switch(page){case MAIN->"Зоны • урожай • автоматизация";case CROPS->"Выбери культуру";case FIELD->"Культура, очередь и состояние поля";case SIZE->"Размер поля в блоках";case ZONES->"Нажми название — изменить границы";case SETTINGS->"Посадка и режим работы";case SUPPLIES->"Сундуки, вода и материал опор";case REPORT->"Статистика текущего или последнего запуска";case TRIALS->"Все включённые зоны • 5 минут на тактику";};
   ctx.drawCenteredTextWithShadow(textRenderer,sub,width/2,25,0xFFA8BEB3);super.render(ctx,mouseX,mouseY,delta);
   if(page==Page.CROPS&&w>=300&&step>=19){int half=(w-6)/2;for(int i=0;i<FarmRules.Crop.values().length;i++){var cr=FarmRules.Crop.values()[i];ctx.drawItem(icon(cr),x+(i%2)*(half+6)+4,y+(i/2)*step);}}
   if(page==Page.MAIN&&w>=300&&step>=19)ctx.drawItem(icon(crop),x+4,y);
   if(page==Page.REPORT){
-   ctx.drawTextWithShadow(textRenderer,"Сбор: "+farm().harvested()+"  Посадка: "+farm().planted()+"  Вспашка: "+farm().tilled(),x+5,y+2,0xFFA8E6A4);
-   ctx.drawTextWithShadow(textRenderer,"Выгружено предметов: "+farm().stored(),x+5,y+14,0xFFFFFFFF);
-   int lineY=y+29;for(var entry:farm().warnings().entrySet().stream().sorted(java.util.Map.Entry.<String,Integer>comparingByValue().reversed()).limit(5).toList()){
-    ctx.drawTextWithShadow(textRenderer,textRenderer.trimToWidth(entry.getKey()+": "+entry.getValue(),w-10),x+5,lineY,0xFFE7C77A);lineY+=12;
+   long seconds=farm().reportSeconds();
+   ctx.drawTextWithShadow(textRenderer,"В работе "+duration(seconds)+"  •  Посажено "+farm().planted(),x+5,y+2,0xFFA8E6A4);
+   var lines=reportLines();
+   for(int i=offset;i<Math.min(lines.size(),offset+reportRows());i++){
+    ctx.drawTextWithShadow(textRenderer,textRenderer.trimToWidth(lines.get(i),w-10),x+5,y+15+(i-offset)*12,0xFFFFFFFF);
    }
   }
   String line=message.isBlank()?(farm().trialLabel().isBlank()?farm().status():farm().trialLabel()):message;ctx.drawCenteredTextWithShadow(textRenderer,textRenderer.trimToWidth(line,w-8),width/2,height-14,0xFFB4DBCC);
+ }
+ private int reportRows(){return (step*5-15)/12;}
+ private static String duration(long seconds){return String.format(java.util.Locale.ROOT,"%d:%02d",seconds/60,seconds%60);}
+ private java.util.List<String> reportLines(){
+  var farm=farm();
+  var lines=new java.util.ArrayList<String>();
+  var picked=farm.reportPicked();var stored=farm.reportStored();
+  var products=new java.util.TreeSet<>(picked.keySet());products.addAll(stored.keySet());
+  if(!products.isEmpty())lines.add("Предмет                 Подобрано / Сложено");
+  for(String item:products){
+   String name=Registries.ITEM.get(new Identifier("minecraft",item)).getName().getString();
+   lines.add(name+"  •  "+picked.getOrDefault(item,0)+" / "+stored.getOrDefault(item,0));
+  }
+  var harvested=farm.reportHarvested();
+  for(var crop:FarmRules.Crop.values()){
+   int count=harvested.getOrDefault(crop.name(),0);
+   long seconds=farm.reportCropSeconds(crop);
+   if(count>0||seconds>0)lines.add(crop.label+"  •  сборов "+count+"  •  "+duration(seconds));
+  }
+  if(!farm.lastBerryAudit().isBlank())lines.add(farm.lastBerryAudit());
+  farm.warnings().entrySet().stream().sorted(java.util.Map.Entry.<String,Integer>comparingByValue().reversed())
+      .forEach(entry->lines.add(entry.getKey()+" · "+entry.getValue()));
+  if(lines.isEmpty())lines.add("Пока нет данных о сборе");
+  return lines;
  }
  private void setMaterial(net.minecraft.block.Block block){message=farm().selectStructuralBlock(client,block);refresh();}
  private ItemStack icon(FarmRules.Crop c){return new ItemStack(Registries.ITEM.get(new Identifier("minecraft",c.seed)));}

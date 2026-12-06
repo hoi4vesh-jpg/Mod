@@ -137,6 +137,33 @@ public final class FarmAssistant {
  private boolean suspendedByMenu;
  private String farmProgress="";
  private long nextHoeRetry;
+ private boolean seekingHoe;
+ private final Set<BlockPos> checkedHoeChests=new HashSet<>();
+ private FarmReport report;
+ private boolean reportRunning;
+ private boolean berryAudit,berryAuditDone;
+ private int berryStartHarvested,berryStartPicked;
+ private String lastBerryAudit="";
+ public long reportSeconds(){return report==null?0:report.seconds();}
+ public Map<String,Integer> reportPicked(){return report==null?Map.of():Map.copyOf(report.picked);}
+ public Map<String,Integer> reportStored(){return report==null?Map.of():Map.copyOf(report.stored);}
+ public Map<String,Integer> reportHarvested(){return report==null?Map.of():Map.copyOf(report.harvested);}
+ public long reportCropSeconds(FarmRules.Crop crop){
+  return report==null?0:report.timeByCrop.getOrDefault(crop.name(),0L)/1_000_000_000L;
+ }
+ public String lastBerryAudit(){return lastBerryAudit;}
+ private void logReport(){
+  if(!reportRunning)return;
+  var times=new TreeMap<String,Long>();
+  report.timeByCrop.forEach((crop,nanos)->times.put(crop,nanos/1_000_000));
+  log("FARM_REPORT seconds="+report.seconds()+" harvested="+report.harvested+" picked="+report.picked
+      +" stored="+report.stored+" planted="+planted+" cropMs="+times);
+ }
+ private void recordHarvest(FarmRules.Crop crop){
+  harvested++;
+  if(reportRunning)report.harvested.merge(crop.name(),1,Integer::sum);
+  if(trial!=null)trial.harvested.merge(crop,1,Integer::sum);
+ }
  private java.util.function.Predicate<ItemStack> constructionItem;
  private final Set<BlockPos> changedBeds=new LinkedHashSet<>();
  private FarmConfig.Zone watchedZone;
@@ -173,7 +200,8 @@ public final class FarmAssistant {
   for(var z:zones)products.addAll(z.crop().products());
   for(var z:config.zones(scope))seeds.add(z.crop().seed);
   total=zones.stream().mapToLong(FarmConfig.Zone::size).sum();checked=0;zoneIndex=0;harvested=planted=tilled=stored=scanPass=unloaded=0;warnings.clear();lastWarnings=Map.of();frontierRetry.clear();frontier=null;blocked.clear();badChests.clear();task=null;
-  sweep=null;berryRemainder.clear();berryCleanup=false;unsown.clear();readyTasks.clear();cutSites.clear();missedDrops.clear();pickupTrips=collected=0;tileDropsChecked=false;seekingDrop=null;originalSlot=c.player.getInventory().selectedSlot;active=true;paused=false;stage=Stage.SCAN;delay=0;FarmEdit.stop();StorageEdit.stop();c.setScreen(null);status="Проверяю грядки";log("START zones="+zones.size()+" cells="+total);
+  report=new FarmReport();reportRunning=true;lastBerryAudit="";seekingHoe=false;checkedHoeChests.clear();
+  sweep=null;berryRemainder.clear();berryCleanup=berryAudit=berryAuditDone=false;unsown.clear();readyTasks.clear();cutSites.clear();missedDrops.clear();pickupTrips=collected=0;tileDropsChecked=false;seekingDrop=null;originalSlot=c.player.getInventory().selectedSlot;active=true;paused=false;stage=Stage.SCAN;delay=0;FarmEdit.stop();StorageEdit.stop();c.setScreen(null);status="Проверяю грядки";log("START zones="+zones.size()+" cells="+total);
  }
  private static double zoneDistance(MinecraftClient c,FarmConfig.Zone z){
   double dx=c.player.getX()-MathHelper.clamp(c.player.getX(),z.minX(),z.maxX()+1.);
@@ -412,6 +440,7 @@ public final class FarmAssistant {
   owned=null;mealChest=false;fetchingMeal=fetchingBuildTool=false;constructionItem=null;checkBackpack|=clearBackpack;clearBackpack=false;resumePickupAfterChest=false;
  }
  private void interrupt(MinecraftClient c){
+  if(reportRunning)report.suspend();
   passageBlock=null;buildDropWalk=buildUnloading=false;
   if(stage==Stage.BREAK)stage=changed(c)?Stage.VERIFY:Stage.ACT;
   if(stage==Stage.WALK&&travel==Travel.DROP){stage=Stage.PICKUP;seekingDrop=null;}
@@ -503,6 +532,7 @@ public final class FarmAssistant {
   checked=total=0;harvested=planted=tilled=stored=collected=0;warnings.clear();lastWarnings=Map.of();
  }
  private void finish(MinecraftClient c,String label){
+  logReport();reportRunning=false;seekingHoe=false;checkedHoeChests.clear();
   endTrial();release(c);returning=false;blueprintBuilder=null;watchedZone=null;changedBeds.clear();if(active)restoreSlot(c);active=paused=false;builder=null;task=null;status=label;
   log("STOP harvested="+harvested+" planted="+planted+" stored="+stored+" picked="+collected);
  }
@@ -649,7 +679,7 @@ public final class FarmAssistant {
   if(!liveChest(c,p))return false;
   var cfg=CraftAssistantClient.SORTER.config();if(cfg.excluded(scope,p))return false;
   var other=StorageAssistant.otherChestHalf(c,p);
-  return other==null||c.world.isChunkLoaded(other)&&!cfg.excluded(scope,other)&&(clearBackpack||buildUnloading||config.chests(scope,!supply).stream().noneMatch(x->x.pos().equals(other)));
+  return other==null||c.world.isChunkLoaded(other)&&!cfg.excluded(scope,other)&&(seekingHoe&&needHoe&&constructionItem==null||clearBackpack||buildUnloading||config.chests(scope,!supply).stream().noneMatch(x->x.pos().equals(other)));
  }
  private BlockHitResult chestHit(MinecraftClient c,BlockPos p){var hit=WarehouseWalk.visible(c,c.player.getEyePos(),p);if(hit!=null)return hit;var other=StorageAssistant.otherChestHalf(c,p);return other==null?null:WarehouseWalk.visible(c,c.player.getEyePos(),other);}
  boolean fetchBuildHoe(MinecraftClient c){
@@ -668,6 +698,34 @@ public final class FarmAssistant {
   if(visitChest(c,true,"",false))return true;
   constructionItem=null;return false;
  }
+ private void checkHoeChest(MinecraftClient c,BlockPos pos){
+  if(pos==null)return;
+  checkedHoeChests.add(pos);
+  var other=StorageAssistant.otherChestHalf(c,pos);
+  if(other!=null)checkedHoeChests.add(other);
+ }
+ private boolean seekHoe(MinecraftClient c){
+  if(find(c,FarmAssistant::hoe)>=0){
+   if(seekingHoe)log("FARM_HOE_FOUND chest="+chestPos);
+   seekingHoe=false;checkedHoeChests.clear();nextHoeRetry=0;
+   return false;
+  }
+  long now=c.world.getTime();
+  if(now<nextHoeRetry){status="Жду мотыгу • повторю поиск";return true;}
+  if(free(c)==0){
+   if(seekUnload(c,true,false))return true;
+   status="Нет места для мотыги";
+   nextHoeRetry=now+100;
+   return true;
+  }
+  if(!seekingHoe){seekingHoe=true;checkedHoeChests.clear();}
+  if(visitChest(c,true,"",true))return true;
+  log("FARM_HOE_EXHAUSTED checkedPositions="+checkedHoeChests.size());
+  warn("Не нашёл пригодную мотыгу в доступных сундуках");
+  c.player.sendMessage(Text.literal("[Ферма] В доступных сундуках нет пригодной мотыги. Повторю поиск через 15 секунд."),false);
+  seekingHoe=false;nextHoeRetry=now+300;status="Жду мотыгу • повторю поиск";
+  return true;
+ }
  private boolean visitChest(MinecraftClient c,boolean from,String seedId,boolean tool){
   supply=from;wantedSeed=seedId;needHoe=tool;
   var hand=c.player.getMainHandStack();
@@ -680,6 +738,12 @@ public final class FarmAssistant {
   if(fetchingMeal||fetchingBuildTool)sources.addAll(config.chests(scope,true));
   if(clearBackpack&&sources.isEmpty())sources.addAll(config.chests(scope,true));
   if(tool&&from&&constructionItem==null)sources.addAll(config.construction(scope));
+  boolean hoeSearch=tool&&from&&seekingHoe&&constructionItem==null;
+  if(hoeSearch){
+   var primary=hoeCandidates(c,sources);
+   if(visitHoeChests(c,primary))return true;
+   return visitHoeChests(c,hoeCandidates(c,config.chests(scope,false)));
+  }
   var candidates=sources.stream().map(FarmConfig.Chest::pos).filter(p->badChests.getOrDefault(p,0L)<=System.currentTimeMillis()&&chestValid(c,p)).sorted(Comparator.comparingDouble(p->c.player.squaredDistanceTo(Vec3d.ofCenter(p)))).toList();
   if(!from&&!returning&&!clearBackpack){unloadGoals=candidates;walk.worldChanged();}
   if(fetchingBuildTool)log("BUILD_TOOL_CHESTS configured="+sources.size()+" available="+candidates.size()
@@ -700,6 +764,24 @@ public final class FarmAssistant {
   if(!approaches.isEmpty()&&walk.begin(c,new ArrayList<>(approaches))){travel=Travel.CHEST;stage=Stage.WALK;status=clearBackpack?"Освобождаю место для урожая":returning?"Возвращаю вещи на стройсклад":constructionItem!=null?"Иду за стройматериалами":from?"Иду за посадочным материалом":"Иду выгружать урожай";return true;}
   return false;
  }
+ private List<BlockPos> hoeCandidates(MinecraftClient c,List<FarmConfig.Chest> sources){
+  return sources.stream().map(FarmConfig.Chest::pos).distinct()
+      .filter(p->!checkedHoeChests.contains(p)&&chestValid(c,p))
+      .sorted(Comparator.comparingDouble(p->c.player.squaredDistanceTo(Vec3d.ofCenter(p)))).toList();
+ }
+ private boolean visitHoeChests(MinecraftClient c,List<BlockPos> candidates){
+  for(var p:candidates)if(chestHit(c,p)!=null){openChest(c,p);return true;}
+  if(!candidates.isEmpty()&&!walk.canStart(c)){status="Жду опору, чтобы продолжить поиск мотыги";delay=3;return true;}
+  for(var p:candidates){
+   if(checkedHoeChests.contains(p))continue;
+   var other=StorageAssistant.otherChestHalf(c,p);
+   if(walk.begin(c,other==null?List.of(p):List.of(p,other))){
+    chestPos=p;travel=Travel.CHEST;stage=Stage.WALK;status="Ищу мотыгу в сундуках";return true;
+   }
+   checkHoeChest(c,p);
+  }
+  return false;
+ }
  private void openChest(MinecraftClient c,BlockPos p){
   if(!chestValid(c,p))return;
   var hit=chestHit(c,p);if(hit==null)return;
@@ -708,6 +790,11 @@ public final class FarmAssistant {
  }
  private void closeChest(MinecraftClient c,boolean retry){
   if(owned!=null&&c.player.currentScreenHandler==owned&&owned.getCursorStack().isEmpty())c.player.closeHandledScreen();owned=null;
+  if(seekingHoe&&needHoe&&constructionItem==null){
+   checkHoeChest(c,chestPos);
+   log("FARM_HOE_CHECK chest="+chestPos+" found="+(find(c,FarmAssistant::hoe)>=0));
+   stage=task!=null?Stage.ACT:Stage.SCAN;delay=2;return;
+  }
   if(retry&&chestPos!=null){long until=System.currentTimeMillis()+(constructionItem!=null?5000:30000);badChests.put(chestPos,until);var other=StorageAssistant.otherChestHalf(c,chestPos);if(other!=null)badChests.put(other,until);}
   if(buildUnloading){buildUnloading=false;buildDropRetry=c.world.getTime()+20;stage=Stage.SCAN;return;}
   if(clearBackpack&&retry&&find(c,s->extra(c,s))>=0){
@@ -730,7 +817,7 @@ public final class FarmAssistant {
   return h.getRows()==(StorageAssistant.otherChestHalf(c,chestPos)==null?3:6);
  }
  private void transfer(MinecraftClient c){
-  if(!validHandler(c)){pause(c,"Интерфейс сундука изменился");return;}
+  if(!validHandler(c)){if(seekingHoe&&needHoe&&owned!=null&&owned.getCursorStack().isEmpty())closeChest(c,true);else pause(c,"Интерфейс сундука изменился");return;}
   int boundary=((GenericContainerScreenHandler)owned).getRows()*9;
   var indices=new ArrayList<Integer>();
   for(int i=supply?0:boundary;i<(supply?boundary:owned.slots.size());i++)indices.add(i);
@@ -759,9 +846,11 @@ public final class FarmAssistant {
   if(checkBackpack){checkBackpack=false;if(seekUnload(c,true,false))return;}
   if(free(c)<=(tactic==Tactic.LOCAL?5:2)&&seekUnload(c,true,false))return;
   if(free(c)==0&&surplus(c)&&c.world.getTime()>=nextUnload)storageNotice(c);
+  if(zoneIndex<zones.size()&&seekHoe(c))return;
   for(int n=0;n<48;n++){
    if(zoneIndex>=zones.size()){
     if(c.world.getTime()>=nextUnload&&surplus(c)&&visitChest(c,false,"",false))return;
+    logReport();
     if(trial==null&&!config.continuous()){if(unloaded>0||!warnings.isEmpty()){zoneIndex=0;checked=0;unloaded=0;lastWarnings=Map.copyOf(warnings);pause(c,"Обход завершён с замечаниями: "+warnings);warnings.clear();return;}finish(c,"Обход завершён");return;}
     lastWarnings=Map.copyOf(warnings);scanPass++;log("PASS "+scanPass+" warnings="+warnings+" harvested="+harvested+" planted="+planted);zoneIndex=0;checked=0;unloaded=0;warnings.clear();stage=Stage.REST;delay=100;status="Ожидаю роста • новый обход через 5 сек";return;
    }
@@ -770,7 +859,9 @@ public final class FarmAssistant {
    boolean field=z.crop().kind==FarmRules.Kind.FIELD&&tactic!=Tactic.LOCAL;
    var replant=!field||tileDropsChecked?replantChanged(c,z):null;
    if(replant!=null){task=replant;stage=Stage.ACT;act(c);return;}
-   if(sweep==null){sweep=new FarmSweep(z,c.player.getBlockPos());tileCursor=0;tileDropsChecked=false;harvestFirst=!field&&!hasSeed(c,z.crop());checkedAtField=checked;}
+   if(sweep==null){sweep=new FarmSweep(z,c.player.getBlockPos());tileCursor=0;tileDropsChecked=false;harvestFirst=!field&&!hasSeed(c,z.crop());checkedAtField=checked;
+    berryStartHarvested=harvested;berryStartPicked=report.picked("sweet_berries");
+   }
    if(tileCursor>=sweep.cells().size()){
     if(field&&!tileDropsChecked&&!sweep.cells().isEmpty()){
      if(readyTasks.stream().anyMatch(FarmAssistant::harvest)&&approachField(c))return;
@@ -805,7 +896,16 @@ public final class FarmAssistant {
      if(!berryCleanup&&!berryRemainder.isEmpty()){
       berryCleanup=true;readyTasks.addAll(berryRemainder);berryRemainder.clear();continue;
      }
-     berryCleanup=false;unsown.clear();changedBeds.clear();watchedZone=null;zoneIndex++;sweep=null;continue;
+     if(z.crop()==FarmRules.Crop.BERRY){
+      if(!berryAuditDone){
+       berryAudit=true;berryAuditDone=true;missedDrops.clear();startPickup();return;
+      }
+      int bushes=harvested-berryStartHarvested;
+      int berries=report.picked("sweet_berries")-berryStartPicked;
+      lastBerryAudit="Ягоды, поле "+(zoneIndex+1)+" • "+berries+" шт. (оценка "+(bushes*3)+")";
+      log("FARM_BERRY_AUDIT zone="+(zoneIndex+1)+" bushes="+bushes+" expectedApprox="+(bushes*3)+" picked="+berries);
+     }
+     berryCleanup=berryAudit=berryAuditDone=false;unsown.clear();changedBeds.clear();watchedZone=null;zoneIndex++;sweep=null;continue;
     }
     if(field)unsown.clear();
     tileCursor=0;tileDropsChecked=false;centeredTile=false;edgePass=0;
@@ -903,7 +1003,7 @@ public final class FarmAssistant {
    if(!c.world.isChunkLoaded(pos))continue;
    var state=c.world.getBlockState(pos);
    if(state.isOf(Blocks.SWEET_BERRY_BUSH)&&state.get(SweetBerryBushBlock.AGE)==1){
-    harvested++;if(trial!=null)trial.harvested.merge(FarmRules.Crop.BERRY,1,Integer::sum);cutSites.put(pos,FarmRules.Crop.BERRY);
+    recordHarvest(FarmRules.Crop.BERRY);cutSites.put(pos,FarmRules.Crop.BERRY);
     log("ACTION USE BERRY "+pos);it.remove();
    }else if(c.world.getTime()>=click.deadline()){
     readyTasks.add(click.task());it.remove();
@@ -999,7 +1099,7 @@ public final class FarmAssistant {
     hand=Hand.OFF_HAND;
    }else{
     int i=till?find(c,FarmAssistant::hoe):seedSlot;
-    if(i<0){if(visitChest(c,true,"",true))return;skip(c,"Нет пригодной мотыги");return;}
+    if(i<0){seekHoe(c);return;}
     if(!select(c,i))return;
    }
   }else if(!harvestRoom(c,crop)){
@@ -1007,14 +1107,7 @@ public final class FarmAssistant {
    skip(c,"Недостаточно места для урожая");return;
   }else{
    int i=find(c,FarmAssistant::hoe);
-   if(i<0){
-    if(c.world.getTime()>=nextHoeRetry){
-     nextHoeRetry=c.world.getTime()+100;
-     if(visitChest(c,true,"",true))return;
-     log("FARM_TOOL_MISSING crop="+crop+" cell="+task.cell().toShortString());
-    }
-    skip(c,"Для сбора нужна пригодная мотыга");return;
-   }
+   if(i<0){seekHoe(c);return;}
    if(!select(c,i))return;
   }
   verifyPos=planting?task.target().offset(task.face()):task.target();
@@ -1102,10 +1195,9 @@ public final class FarmAssistant {
    plantingOnPickup=false;changedBeds.remove(task.cell());planted++;task=null;stage=Stage.PICKUP;return;
   }
   if(task.action()==FarmPlanner.Action.PLANT){changedBeds.remove(task.cell());planted++;task=null;if(cutSites.size()>=8&&taskCropNeedsEarlyPickup())startPickup();else stage=Stage.SCAN;return;}
-  harvested++;
   var crop=task.zone().crop();
+  recordHarvest(crop);
   cutSites.put(verifyPos,crop);
-  if(trial!=null)trial.harvested.merge(crop,1,Integer::sum);
   if(crop.kind==FarmRules.Kind.FIELD&&tactic!=Tactic.LOCAL){
    changedBeds.add(task.cell());task=null;stage=Stage.SCAN;return;
   }
@@ -1151,9 +1243,12 @@ public final class FarmAssistant {
    if(seekingDrop.isAlive())missedDrops.put(dropPos,now+(increase>0?60:120));
    seekingDrop=null;pickupWaiting=false;
   }
-  if(sweep==null||sweep.cells().isEmpty()){stage=Stage.SCAN;return;}
+  if(sweep==null||!berryAudit&&sweep.cells().isEmpty()){stage=Stage.SCAN;return;}
   missedDrops.entrySet().removeIf(e->e.getValue()<=now);
-  var crop=zones.get(zoneIndex).crop();var area=dropArea(sweep.cells(),crop.kind==FarmRules.Kind.COLUMN);
+  var zone=zones.get(zoneIndex);var crop=zone.crop();
+  var area=berryAudit
+      ?new Box(zone.minX(),zone.minY(),zone.minZ(),zone.maxX()+1,zone.maxY()+2,zone.maxZ()+1).expand(3.25,.75,3.25)
+      :dropArea(sweep.cells(),crop.kind==FarmRules.Kind.COLUMN);
   var search=area;
   for(var cut:cutSites.keySet())search=search.union(new Box(cut).expand(3.25,2,3.25));
   if(tactic!=Tactic.LOCAL&&tileDropsChecked&&crop.kind==FarmRules.Kind.FIELD&&plantWithinReach(c,zones.get(zoneIndex)))return;
@@ -1166,21 +1261,22 @@ public final class FarmAssistant {
   drops.sort(Comparator.comparing((ItemEntity e)->!id(e.getStack()).equals(crop.seed))
       .thenComparingDouble(e->e.squaredDistanceTo(c.player)/(1+Math.min(16,e.getStack().getCount())*.15)));
   for(var candidate:drops){
-   if(pickupTrips>=(crop.kind==FarmRules.Kind.FIELD?96:24))break;
+   if(pickupTrips>=(berryAudit||crop.kind==FarmRules.Kind.FIELD?96:24))break;
    var pos=candidate.getPos();var here=c.player.getPos();
    if(!roomFor(c,candidate.getStack())){
     if(seekUnload(c,true,true))return;
     continue;
    }
    boolean nearby=PickupReach.overlaps(here.x,here.y,here.z,pos.x,pos.y,pos.z);
-   if(!nearby&&crop==FarmRules.Crop.BERRY&&(!candidate.isOnGround()||Math.abs(pos.y-here.y)>1.25))continue;
-   if(!nearby&&!walk.beginPickup(c,pos))continue;
+   if(!nearby&&crop==FarmRules.Crop.BERRY&&(!candidate.isOnGround()||!berryAudit&&Math.abs(pos.y-here.y)>1.25))continue;
+   if(!nearby&&!walk.beginPickup(c,pos,berryAudit))continue;
    seekingDrop=candidate;seekingStack=candidate.getStack().copy();pickupBefore=count(c,seekingStack);
    pickupTrips++;dropPos=candidate.getBlockPos();status="Подбираю урожай";
    if(nearby){pickupWaiting=true;delay=6;}
    else {travel=Travel.DROP;stage=Stage.WALK;}
    return;
   }
+  if(berryAudit)log("FARM_BERRY_SWEEP zone="+(zoneIndex+1)+" remainingCandidates="+drops.size()+" trips="+pickupTrips);
   cutSites.clear();stage=Stage.SCAN;
  }
  private boolean plantWithinReach(MinecraftClient c,FarmConfig.Zone zone){
@@ -1285,7 +1381,7 @@ public final class FarmAssistant {
       +" cell="+tileCursor+" checked="+checked+"/"+total+" task="+(task==null?"none":task.action()+"@"+task.cell().toShortString())
       +" free="+free(c)+" ready="+readyTasks.size()+" unsown="+unsown.size()+" delay="+delay+" status="+status
       +" chest="+chestPos+" routeNodes="+walk.expanded()+" seedSourceCount="+config.chests(scope,true).size()+" harvestChestCount="+config.chests(scope,false).size()+" warnings="+warnings+" unchangedTicks="+(now-lastFarmProgress));
-  if(now-lastFarmProgress>=480&&c.currentScreen==null&&!eating
+  if(now-lastFarmProgress>=480&&c.currentScreen==null&&!eating&&!seekingHoe&&now>=nextHoeRetry
       &&(stage==Stage.SCAN||stage==Stage.ACT||stage==Stage.PICKUP)){
    log("FARM_RECOVER stage="+stage+" task="+task);
    if(task!=null)blocked.put(task.cell(),System.currentTimeMillis()+10000);
@@ -1304,7 +1400,7 @@ public final class FarmAssistant {
    if(!active)return;
   }
   if(!c.player.isAlive()){log("FARM_DEATH "+c.player.getBlockPos().toShortString());pause(c,"Персонаж погиб");return;}
-  if(c.currentScreen instanceof GameMenuScreen){if(trial!=null)trial.suspend();c.setScreen(null);return;}
+  if(c.currentScreen instanceof GameMenuScreen){if(reportRunning)report.suspend();if(trial!=null)trial.suspend();c.setScreen(null);return;}
   if(c.currentScreen instanceof com.example.craftassistant.ui.FarmScreen
       ||hasBlueprintJob()&&c.currentScreen instanceof com.example.craftassistant.ui.BuildingScreen){if(trial!=null)trial.suspend();interrupt(c);return;}
   if(blueprintBuilder!=null&&blueprintBuilder.expectsCartMenu(c)){blueprintBuilder.tick(c);return;}
@@ -1312,6 +1408,11 @@ public final class FarmAssistant {
    boolean harvesting=builder==null&&blueprintBuilder==null&&!returning;
    log("FARM_MENU_PAUSE screen="+c.currentScreen.getClass().getName()+" stage="+stage);
    pause(c,"Открыто другое меню");suspendedByMenu=harvesting;return;
+  }
+  if(reportRunning){
+   boolean chest=stage==Stage.CHEST_OPEN||stage==Stage.CHEST_TRANSFER||stage==Stage.CHEST_WAIT;
+   String crop=!seekingHoe&&!chest&&stage!=Stage.REST&&zoneIndex<zones.size()?zones.get(zoneIndex).crop().name():null;
+   report.tick(System.nanoTime(),crop,trialInventory(c),!chest);
   }
   if(trial!=null){
    boolean chest=stage==Stage.CHEST_OPEN||stage==Stage.CHEST_TRANSFER||stage==Stage.CHEST_WAIT;
@@ -1345,6 +1446,7 @@ public final class FarmAssistant {
   if(delay>0){delay--;return;}
   if(mealChest){
    mealChest=false;
+   if(seekingHoe&&needHoe&&constructionItem==null){seekHoe(c);return;}
    if(visitChest(c,supply,wantedSeed,needHoe))return;
    closeChest(c,false);return;
   }
@@ -1368,7 +1470,7 @@ public final class FarmAssistant {
   }
   switch(stage){
    case SCAN -> scan(c);
-   case ACT -> act(c);
+   case ACT -> {if(!(seekingHoe||nextHoeRetry>0)||!seekHoe(c))act(c);}
    case REST -> {stage=Stage.SCAN;scan(c);}
    case WALK -> {
     if(travel==Travel.BERRY_ROW){
@@ -1382,7 +1484,7 @@ public final class FarmAssistant {
         &&plantWithinReach(c,zones.get(zoneIndex))){walk.stop(c);seekingDrop=null;pickupWaiting=false;return;}
     if(travel==Travel.DROP&&seekingDrop!=null&&seekingDrop.isAlive()&&seekingDrop.getBlockPos().getSquaredDistance(dropPos)>2){
     dropPos=seekingDrop.getBlockPos();
-    if(!walk.beginPickup(c,seekingDrop.getPos())){stage=Stage.PICKUP;seekingDrop=null;}
+    if(!walk.beginPickup(c,seekingDrop.getPos(),berryAudit)){stage=Stage.PICKUP;seekingDrop=null;}
     return;
    }
    if(travel==Travel.DROP && seekingDrop!=null && (!seekingDrop.isAlive() ||
@@ -1405,11 +1507,15 @@ public final class FarmAssistant {
       travel=Travel.ESCAPE;status="Выхожу из ямы";return;
      }
      if(travel==Travel.TASK||travel==Travel.ASIDE||travel==Travel.ESCAPE){skip(c,"Нет маршрута к грядке");return;}
-     if(travel==Travel.CHEST){if(constructionItem!=null){if(builder!=null&&!fetchingMeal)builder.deferSupplies(c);fetchingMeal=fetchingBuildTool=false;constructionItem=null;stage=Stage.SCAN;}else if(clearBackpack||buildUnloading)closeChest(c,true);else if(!returning&&!supply){if(clearUnloadPassage(c))return;storageNotice(c);closeChest(c,false);}else pause(c,"Нет маршрута к сундуку: "+walk.failure());return;}
+     if(travel==Travel.CHEST){if(seekingHoe&&needHoe&&constructionItem==null)closeChest(c,true);else if(constructionItem!=null){if(builder!=null&&!fetchingMeal)builder.deferSupplies(c);fetchingMeal=fetchingBuildTool=false;constructionItem=null;stage=Stage.SCAN;}else if(clearBackpack||buildUnloading)closeChest(c,true);else if(!returning&&!supply){if(clearUnloadPassage(c))return;storageNotice(c);closeChest(c,false);}else pause(c,"Нет маршрута к сундуку: "+walk.failure());return;}
      if(travel==Travel.DROP){missedDrops.put(dropPos,c.world.getTime()+200);seekingDrop=null;stage=Stage.PICKUP;return;}
     }
     if(travel==Travel.FIELD_CENTER){stage=Stage.SCAN;}
     else if(travel==Travel.FRONTIER){if(frontier!=null&&!c.world.isChunkLoaded(frontier)){long key=net.minecraft.util.math.ChunkPos.toLong(frontier.getX()>>4,frontier.getZ()>>4);frontierRetry.put(key,System.currentTimeMillis()+30000);warn("Нет прохода к незагруженному участку");}frontier=null;stage=Stage.SCAN;delay=3;}
+    else if(travel==Travel.CHEST&&seekingHoe&&needHoe&&constructionItem==null){
+     if(chestValid(c,chestPos)&&chestHit(c,chestPos)!=null)openChest(c,chestPos);
+     else closeChest(c,true);
+    }
     else if(travel==Travel.CHEST){if(!visitChest(c,supply,wantedSeed,needHoe)){if(constructionItem!=null){fetchingMeal=fetchingBuildTool=false;constructionItem=null;stage=Stage.SCAN;}else if(clearBackpack||buildUnloading)closeChest(c,true);else if(!returning&&!supply){storageNotice(c);closeChest(c,true);}else pause(c,"Сундук недоступен");}}
     else if(travel==Travel.DROP){stage=Stage.PICKUP;pickupWaiting=true;delay=6;}
     else {if(travel==Travel.TASK){chooseReachedTask(c);harvestOnArrival(c);}stage=Stage.ACT;}
@@ -1441,7 +1547,7 @@ public final class FarmAssistant {
    }
    case CHEST_TRANSFER -> transfer(c);
    case CHEST_WAIT -> {
-    if(!validHandler(c)){pause(c,"Сундук изменился");return;}
+    if(!validHandler(c)){if(seekingHoe&&needHoe&&owned!=null&&owned.getCursorStack().isEmpty())closeChest(c,true);else pause(c,"Сундук изменился");return;}
     long n=count(c,pending);if(supply?n>before:n<before){if(constructionItem!=null||returning){
       if(supply)loadedConstruction=true;
       log("BUILD_CHEST_"+(supply?"TAKE":"RETURN")+" chest="+chestPos.toShortString()+" item="+Registries.ITEM.getId(pending.getItem())+" name="+pending.getName().getString()+" count="+Math.abs(n-before));
@@ -1449,6 +1555,7 @@ public final class FarmAssistant {
      if(clearBackpack&&!supply)log("FARM_BACKPACK_DEPOSIT chest="+chestPos.toShortString()+" item="+id(pending)+" count="+(before-n));
      if(!supply&&!clearBackpack&&!buildUnloading){
       stored+=(int)(before-n);
+      if(reportRunning)report.stored.merge(id(pending),(int)(before-n),Integer::sum);
       if(trial!=null)trial.stored.merge(id(pending),(int)(before-n),Integer::sum);
      }stage=Stage.CHEST_TRANSFER;return;}
     if(--timeout<=0){closeChest(c,true);warn("Перенос не подтверждён");}

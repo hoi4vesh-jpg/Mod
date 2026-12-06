@@ -283,7 +283,11 @@ public final class WarehouseWalk {
   startSearch(c);return true;
  }
  private Vec3d pickupPoint;
+ private int pickupSearchBudget;
  public boolean beginPickup(MinecraftClient c,Vec3d point){
+  return beginPickup(c,point,false);
+ }
+ public boolean beginPickup(MinecraftClient c,Vec3d point,boolean finalSweep){
   stop(c);if(!ready(c)||point.squaredDistanceTo(c.player.getPos())>2304)return false;
   var item=BlockPos.ofFloored(point);
   if(farmSafe){
@@ -298,6 +302,7 @@ public final class WarehouseWalk {
    }
    if(!approach)return false;
   }
+  pickupSearchBudget=finalSweep?1500:point.squaredDistanceTo(c.player.getPos())<=49?96:320;
   pickupPoint=point;goals=List.of(item);frontierSearch=true;pickupSearch=true;
   requiredFace=null;replans=0;startSearch(c);return true;
  }
@@ -319,7 +324,7 @@ public final class WarehouseWalk {
    if(placement!=null&&new net.minecraft.util.math.Box(placement).intersects(body(p.x()+.5,height(p),p.z()+.5)))return false;
    var eye=new Vec3d(p.x()+.5,height(p)+((lowerSide||crouchEye)?1.27:1.62),p.z()+.5);
    return goals.stream().filter(t->eye.squaredDistanceTo(Vec3d.ofCenter(t))<=25).anyMatch(t->visible(c,eye,t,requiredFace,lowerSide)!=null);
-  },p->goals.stream().mapToDouble(t->dist(p,t)).min().orElse(0),pickupSearch?(pickupPoint.squaredDistanceTo(c.player.getPos())<=49?96:320):steppingAside||escapingPit?72:10000);
+  },p->goals.stream().mapToDouble(t->dist(p,t)).min().orElse(0),pickupSearch?pickupSearchBudget:steppingAside||escapingPit?72:10000);
  }
  private Result recover(MinecraftClient c,String why){
   failure=why;
