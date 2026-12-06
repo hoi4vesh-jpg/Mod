@@ -10,12 +10,22 @@ public final class Blueprint {
  public enum Design{
   BAMBOO("Растения","Бамбук"),CANE("Растения","Сахарный тростник"),
   XP("Опыт","Спавнер • ручное добивание"),LOOT("Лут мобов","Спавнер • костёр"),
+  HONEY("Пчёлы","Пчёлы • мёд"),COMB("Пчёлы","Пчёлы • соты"),
+  BLAZE("Ифриты","Ифриты • компактная камера"),BLAZE_WIDE("Ифриты","Ифриты • широкая камера"),
   HUT("Дома","Садовый домик"),LODGE("Дома","Мастерская");
   public final String category,label;
   Design(String category,String label){this.category=category;this.label=label;}
   public boolean plants(){return this==BAMBOO||this==CANE;}
   public boolean mobs(){return this==XP||this==LOOT;}
-  public int limit(){return plants()?8:mobs()?3:1;}
+  public boolean bees(){return this==HONEY||this==COMB;}
+  public boolean blaze(){return this==BLAZE||this==BLAZE_WIDE;}
+  public int limit(){return plants()?8:bees()?4:this==BLAZE_WIDE?3:mobs()?3:1;}
+  public String setup(){return switch(this){
+   case HONEY -> "Засели ульи и заполни все 9 слотов каждого раздатчика бутылочками.";
+   case COMB -> "Засели ульи и положи ножницы в раздатчики.";
+   case BLAZE,BLAZE_WIDE -> "Используй спавнеры ифритов. Добивай ифритов мечом через щель.";
+   default -> "";
+  };}
  }
  public record Cell(BlockPos pos,Block block,Direction facing,int phase){
   public Item item(){return block==Blocks.WATER?Items.WATER_BUCKET:block.asItem();}
@@ -28,6 +38,7 @@ public final class Blueprint {
    if(block instanceof CampfireBlock)return s.get(CampfireBlock.LIT);
    if(block instanceof SlabBlock)return s.get(SlabBlock.TYPE)==net.minecraft.block.enums.SlabType.BOTTOM;
    if(facing==null)return true;
+   if(block instanceof BeehiveBlock)return s.get(BeehiveBlock.FACING)==facing;
    return block==Blocks.HOPPER?s.get(HopperBlock.FACING)==facing:s.get(FacingBlock.FACING)==facing;
   }
  }
@@ -85,6 +96,8 @@ public final class Blueprint {
   if(design==Design.CANE&&longCane)plan.caneRow(count*4);
   else if(design.plants())for(int n=0;n<count;n++)plan.row(n*6);
   else if(design.mobs())plan.chamber();
+  else if(design.bees())plan.apiary();
+  else if(design.blaze())plan.blazeRoom();
   else plan.house(design==Design.HUT?5:8);
   plan.clear.removeAll(plan.cells.keySet());
   return plan;
@@ -259,6 +272,53 @@ public final class Blueprint {
    }
   }
   put(1,1,1,Blocks.TORCH);
+ }
+ private void apiary(){
+  int end=modules*3+1;
+  volume(0,0,0,end,4,4);
+  for(int x=0;x<=end;x++)for(int z=0;z<=4;z++){
+   boolean edge=x==0||x==end||z==0||z==4;
+   put(x,0,z,FRAME);
+   if(z<=2)put(x,4,z,Blocks.GLASS,null,88);
+   if(edge)for(int y=1;y<=3;y++)put(x,y,z,Blocks.GLASS,null,z==4&&y>=2?89:70+y);
+  }
+  for(int n=0;n<modules;n++){
+   int x=n*3+2;
+   put(x,0,3,Blocks.BARREL,null,10);
+   put(x,0,2,Blocks.HOPPER,Direction.SOUTH,12);
+   put(x,1,1,Blocks.DIRT,null,20);
+   put(x,2,1,Blocks.DANDELION,null,35);
+   put(x,2,2,Blocks.BEEHIVE,Direction.NORTH,40);
+   put(x,2,3,Blocks.OBSERVER,Direction.NORTH,45);
+   put(x,2,4,Blocks.COBBLESTONE,null,42);
+   put(x,3,2,Blocks.DISPENSER,Direction.DOWN,50);
+   put(x,3,3,Blocks.REDSTONE_WIRE,null,51);
+   put(x,3,4,Blocks.REDSTONE_WIRE,null,51);
+   // Service ledge for filling the dispenser; the flight chamber stays sealed.
+   put(x-1,2,2,Blocks.GLASS,null,67);put(x+1,2,2,Blocks.GLASS,null,67);
+   put(x-1,3,2,Blocks.GLASS,null,68);put(x+1,3,2,Blocks.GLASS,null,68);
+   put(x,1,2,Blocks.HOPPER,Direction.DOWN,14);
+  }
+ }
+ private void blazeRoom(){
+  int far=design==Design.BLAZE?10:14;
+  volume(0,0,0,far,6,10);
+  for(int x=0;x<=far;x++)for(int z=0;z<=10;z++){
+   boolean wall=x==0||x==far||z==0||z==10;
+   put(x,0,z,FRAME);
+   put(x,6,z,FRAME,null,98);
+   if(wall)for(int y=1;y<=5;y++)put(x,y,z,FRAME,null,60+y);
+  }
+  for(int x=1;x<far;x++){
+   put(x,1,10,Blocks.STONE_SLAB,null,64);
+   put(x,0,10,Blocks.BARREL,null,10);
+   put(x,0,9,Blocks.HOPPER,Direction.SOUTH,12);
+  }
+  for(int i=0;i<modules;i++){
+   int x=new int[]{5,8,11}[i];
+   put(x,0,4,FRAME);
+   put(x,1,4,Blocks.SPAWNER,null,80);
+  }
  }
  private void chamber(){
   volume(0,0,0,10,7,10);

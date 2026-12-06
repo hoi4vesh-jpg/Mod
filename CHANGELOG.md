@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-alpha.77
+- Recover construction drops at 20% milestones and deposit collected materials when inventory fills.
+- Select aisle paving separately; inspect the full perimeter before offering a field plan and trim obstructed edges.
+- Add modular honey and honeycomb builds and two dry blaze spawner layouts.
+
 ## 0.1.0-alpha.76
 - Retry construction supply trips and validate local irrigation before tilling. Fill multiple empty buckets per visit.
 - Harvest and verify reseeding one field tile at a time; plant within reach during drop collection.

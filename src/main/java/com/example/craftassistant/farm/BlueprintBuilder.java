@@ -500,7 +500,7 @@ final class BlueprintBuilder {
   for(var side:List.of(Direction.DOWN,Direction.WEST,Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.UP)){
    if(cell.block()==Blocks.HOPPER&&side!=cell.facing())continue;
    if((cell.block()==Blocks.BAMBOO||cell.block()==Blocks.SUGAR_CANE||cell.block()==Blocks.REDSTONE_WIRE
-        ||cell.block() instanceof LanternBlock||cell.block() instanceof TorchBlock||cell.block() instanceof SlabBlock||cell.block()==Blocks.RAIL)&&side!=Direction.DOWN)continue;
+        ||cell.block()==Blocks.DANDELION||cell.block() instanceof LanternBlock||cell.block() instanceof TorchBlock||cell.block() instanceof SlabBlock||cell.block()==Blocks.RAIL)&&side!=Direction.DOWN)continue;
    var pos=cell.pos().offset(side);var state=c.world.getBlockState(pos);
    if(state.isReplaceable()||state.getOutlineShape(c.world,pos).isEmpty())continue;
    if(cell.block()==Blocks.WATER&&state.getBlock() instanceof FluidFillable)continue;
@@ -521,13 +521,13 @@ final class BlueprintBuilder {
   var delta=hit.getPos().subtract(c.player.getEyePos());
   float yaw=(float)Math.toDegrees(Math.atan2(-delta.x,delta.z));
   float pitch=(float)-Math.toDegrees(Math.atan2(delta.y,Math.hypot(delta.x,delta.z)));
-  if(cell.block()==Blocks.OBSERVER||cell.block()==Blocks.PISTON){
+  if(cell.block()==Blocks.OBSERVER||cell.block()==Blocks.PISTON||cell.block() instanceof BeehiveBlock||cell.block()==Blocks.DISPENSER){
    // Ask the actual item for its state at this yaw (observer and piston face opposite ways).
-   pitch=0;c.player.setPitch(pitch);
+   pitch=cell.block()==Blocks.DISPENSER?-90:0;c.player.setPitch(pitch);
    yaw=cell.facing().asRotation();c.player.setYaw(yaw);
    var context=new ItemPlacementContext(c.player,Hand.MAIN_HAND,c.player.getMainHandStack(),hit);
    var predicted=cell.block().getPlacementState(context);
-   if(predicted!=null&&!cell.matches(predicted))yaw+=180;
+   if(predicted!=null&&!cell.matches(predicted)){if(cell.block()==Blocks.DISPENSER)pitch=-pitch;else yaw+=180;}
   }
   c.player.setYaw(yaw);c.player.setPitch(pitch);
  }
@@ -619,6 +619,7 @@ final class BlueprintBuilder {
    if(!state.equals(miningState)||hit==null||now>=deadline){
     c.interactionManager.cancelBlockBreaking();
     if(state.equals(miningState)){retry.put(mining,now+60);farm.log("BLUEPRINT_CLEAR_RETRY "+mining.toShortString());}
+    if(state.isAir())farm.buildDrop(mining,miningState);
     mining=null;
    }else c.interactionManager.updateBlockBreakingProgress(mining,hit.getSide());
    return;
@@ -742,6 +743,7 @@ final class BlueprintBuilder {
    if(cell.block()==Blocks.RAIL&&!cart(c,cell)&&!hasCartEntity(c,cell.pos()))demand.merge(Items.HOPPER_MINECART,1,Integer::sum);
   }
   int completed=plan.cells().size()-remaining.size();
+  if(farm.collectBuildDrops(c,completed,remaining.isEmpty()))return;
   if(serviceAccess(c,now,completed))return;
   remaining.removeIf(cell->heldOpen(cell.pos()));
   if(repairPlug!=null){remaining.add(repairPlug);demand.merge(repairPlug.item(),1,Integer::sum);}
@@ -788,7 +790,7 @@ final class BlueprintBuilder {
   for(var cell:remaining){
    if(cell.phase()!=phase){
     if(!access.isEmpty())break;
-    if(plan.design.mobs()&&cell.phase()>=78||hasEarlierNearbyWork(cell,columns))continue;
+    if((plan.design.mobs()||plan.design.blaze())&&cell.phase()>=78||hasEarlierNearbyWork(cell,columns))continue;
    }
    var p=cell.pos();
    if(!c.world.isChunkLoaded(p)){farm.buildPause(c,"Подойди ближе к "+p.toShortString());return;}

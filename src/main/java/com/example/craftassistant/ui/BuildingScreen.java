@@ -79,8 +79,8 @@ public final class BuildingScreen extends Screen{
  }
  private void anchorHere(){
   if(client.crosshairTarget instanceof BlockHitResult h&&h.getType()==HitResult.Type.BLOCK){
-   origin=design.mobs()&&client.world.getBlockState(h.getBlockPos()).isOf(Blocks.SPAWNER)
-       ?h.getBlockPos().subtract(Blueprint.create(design,modules,material,BlockPos.ORIGIN,turns,mirrored,soil).position(5,5,4)):h.getBlockPos().up();longCane=true;message="";refresh();
+   origin=(design.mobs()||design.blaze())&&client.world.getBlockState(h.getBlockPos()).isOf(Blocks.SPAWNER)
+       ?h.getBlockPos().subtract(Blueprint.create(design,modules,material,BlockPos.ORIGIN,turns,mirrored,soil).position(5,design.blaze()?1:5,4)):h.getBlockPos().up();longCane=true;message="";refresh();
   }else message="Наведи прицел на блок основания и снова открой меню";
  }
  private void rebuildPreview(){
@@ -99,11 +99,11 @@ public final class BuildingScreen extends Screen{
   rebuildPreview();
   int half=(w-4)/2,third=(w-8)/3;
   button(design.category+" ▾",left,0,half,()->{
-   var next=switch(design){case BAMBOO,CANE->Blueprint.Design.XP;case XP->Blueprint.Design.LOOT;case LOOT->Blueprint.Design.HUT;default->Blueprint.Design.BAMBOO;};
+   var next=switch(design){case BAMBOO,CANE->Blueprint.Design.XP;case XP->Blueprint.Design.LOOT;case LOOT->Blueprint.Design.BLAZE;case BLAZE,BLAZE_WIDE->Blueprint.Design.HONEY;case HONEY,COMB->Blueprint.Design.HUT;default->Blueprint.Design.BAMBOO;};
    message="Выбран проект";select(next);
   });
-  button(design.label+" ▾",left+half+4,0,half,()->{message="Выбран проект";select(switch(design){case BAMBOO->Blueprint.Design.CANE;case CANE->Blueprint.Design.BAMBOO;case HUT->Blueprint.Design.LODGE;case LODGE->Blueprint.Design.HUT;default->design;});});
-  button((design.mobs()?"Спавнеры":design==Blueprint.Design.CANE&&longCane?"Длина ×4":"Модули")+"  "+modules+" / "+design.limit(),left,1,half,()->{modules=modules%design.limit()+1;refresh();});
+  button(design.label+" ▾",left+half+4,0,half,()->{message="Выбран проект";select(switch(design){case BAMBOO->Blueprint.Design.CANE;case CANE->Blueprint.Design.BAMBOO;case HONEY->Blueprint.Design.COMB;case COMB->Blueprint.Design.HONEY;case BLAZE->Blueprint.Design.BLAZE_WIDE;case BLAZE_WIDE->Blueprint.Design.BLAZE;case HUT->Blueprint.Design.LODGE;case LODGE->Blueprint.Design.HUT;default->design;});});
+  button(((design.mobs()||design.blaze())?"Спавнеры":design==Blueprint.Design.CANE&&longCane?"Длина ×4":"Модули")+"  "+modules+" / "+design.limit(),left,1,half,()->{modules=modules%design.limit()+1;refresh();});
   button("Материалы проекта",left+half+4,1,half,()->client.setScreen(new BuildingBlocksScreen(this,drawing,choices->{
    palette.clear();palette.putAll(choices);
    material=choices.getOrDefault(BuildPalette.Role.FRAME,material);
@@ -112,7 +112,7 @@ public final class BuildingScreen extends Screen{
   button("Начало под прицелом",left,2,half,this::anchorHere);
   button("Макет в мире "+(visible?"✓":"—"),left+half+4,2,half,()->{visible=!visible;refresh();});
   button(shopping?"Чертёж по слоям":"Ведомость материалов",left,3,half,()->{shopping=!shopping;offset=0;refresh();});
-  button(shopping?"Следующие материалы":"Слой  "+(layer+1)+"  ›",left+half+4,3,half,()->{if(shopping)offset+=4;else layer=(layer+1)%(design.mobs()?8:drawing.tracks()?7:design.plants()?6:5);refresh();});
+  button(shopping?"Следующие материалы":"Слой  "+(layer+1)+"  ›",left+half+4,3,half,()->{if(shopping)offset+=4;else layer=(layer+1)%(design.mobs()?8:design.blaze()?7:drawing.tracks()?7:design.plants()?6:5);refresh();});
   int y=height-25;
   var farm=CraftAssistantClient.FARM;
   int fifth=(w-20)/6;
@@ -160,7 +160,7 @@ public final class BuildingScreen extends Screen{
     if(mx>=x&&mx<x+size&&my>=z&&my<z+size)ctx.drawTextWithShadow(textRenderer,cell.block().getName().getString(),left+5,bottom-5,0xFFFFFFFF);
    }
   }
-  String hint=message.isEmpty()?(origin==null?"Наведи прицел на северо-западный угол площадки":"Начало "+origin.toShortString()):message;
+  String hint=message.isEmpty()&&!design.setup().isEmpty()?design.setup():message.isEmpty()?(origin==null?"Наведи прицел на северо-западный угол площадки":"Начало "+origin.toShortString()):message;
   ctx.drawCenteredTextWithShadow(textRenderer,textRenderer.trimToWidth(hint,w-4),width/2,height-37,0xFFFFDA98);
   if(origin!=null&&!shopping)ctx.drawCenteredTextWithShadow(textRenderer,textRenderer.trimToWidth(CONTROLS,w),width/2,height-48,0xFFB7CFDC);
   super.render(ctx,mx,my,delta);

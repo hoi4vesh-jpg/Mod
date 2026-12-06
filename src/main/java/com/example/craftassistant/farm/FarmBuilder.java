@@ -13,7 +13,7 @@ import java.util.*;
 
 /** One player interaction at a time; each planning pass reads the actual construction site. */
 final class FarmBuilder {
-    enum Work { CLEAR, ACCESS_CLEAR, FRAME, SEAL, DIRT, SAND, SOUL_SAND, LOG, WATER, LIGHT, TILL, FENCE, ROOF }
+    enum Work { PATH, CLEAR, ACCESS_CLEAR, FRAME, SEAL, DIRT, SAND, SOUL_SAND, LOG, WATER, LIGHT, TILL, FENCE, ROOF }
     record Job(Work work, BlockPos pos) {}
     private record Approach(BlockPos support, Direction face) {}
     private final FarmAssistant farm;
@@ -44,10 +44,10 @@ final class FarmBuilder {
     private boolean escapingPit;
     void deferSupplies(MinecraftClient c){supplyRetry=c.world.getTime()+200;}
     private final Set<BlockPos> steps;
-    private final Block structuralBlock;
+    private final Block structuralBlock,pathBlock;
 
     FarmBuilder(FarmAssistant farm,FarmConfig.Zone zone,WarehouseWalk walk,List<BlockPos> steps) {
-        this.farm=farm;this.zone=zone;this.walk=walk;this.water=new BuildWaterSupply(farm,walk,zone.scope());this.steps=Set.copyOf(steps);this.structuralBlock=farm.config().structuralBlock();
+        this.farm=farm;this.zone=zone;this.walk=walk;this.water=new BuildWaterSupply(farm,walk,zone.scope());this.steps=Set.copyOf(steps);this.structuralBlock=farm.config().structuralBlock();this.pathBlock=farm.config().pathBlock();
     }
 
     static boolean canBuildWith(MinecraftClient c,Block block){
@@ -75,6 +75,14 @@ final class FarmBuilder {
             var pending=nextFor(z,p,c.world::getBlockState);
             if(pending!=null&&pending.work()==Work.CLEAR&&c.world.getBlockState(pending.pos()).getHardness(c.world,pending.pos())<0)
                 return "Неразрушаемый блок: "+pending.pos().toShortString();
+        }
+        for(var p:BlockPos.iterate(new BlockPos(area.minX(),z.minY(),area.minZ()),new BlockPos(area.maxX(),z.minY(),area.maxZ()))){
+            if(z.contains(p))continue;
+            for(int dy=0;dy<=2;dy++){
+                var pos=p.up(dy);String error=siteError(c,config,z,pos);
+                if(!error.isEmpty())return error;
+                if(dy==0&&config.pathBlock()!=null&&c.world.getBlockState(pos).getHardness(c.world,pos)<0)return "Нельзя заменить основание дорожки: "+pos.toShortString();
+            }
         }
         return "";
     }
@@ -234,6 +242,7 @@ final class FarmBuilder {
         return switch(j.work()) {
             case CLEAR,ACCESS_CLEAR -> s.isAir() || (j.pos().getY()<=zone.minY() && s.isOf(Blocks.WATER));
             case DIRT -> s.isOf(Blocks.DIRT);
+            case PATH -> s.isOf(pathBlock);
             case FRAME, SEAL -> s.isOf(structuralBlock);
             case SAND -> s.isOf(Blocks.SAND);
             case SOUL_SAND -> s.isOf(Blocks.SOUL_SAND);
@@ -261,6 +270,7 @@ final class FarmBuilder {
             case TILL -> s.getItem() instanceof HoeItem;
             case WATER -> s.isOf(Items.WATER_BUCKET);
             case DIRT -> s.isOf(Items.DIRT);
+            case PATH -> s.isOf(pathBlock.asItem());
             case FRAME,SEAL -> s.isOf(structuralBlock.asItem());
             case SAND -> s.isOf(Items.SAND);
             case SOUL_SAND -> s.isOf(Items.SOUL_SAND);
@@ -328,6 +338,12 @@ final class FarmBuilder {
         return needs;
     }
 
+    static int workColumns(FarmConfig.Zone zone,List<BlockPos> steps){
+        return (FarmLayout.width(zone)+2)*(FarmLayout.length(zone)+2)+(int)steps.stream().distinct()
+                .filter(p->p.getY()!=zone.minY()||p.getX()<zone.minX()-1||p.getX()>zone.maxX()+1
+                        ||p.getZ()<zone.minZ()-1||p.getZ()>zone.maxZ()+1).count();
+    }
+
     private boolean scanSite(MinecraftClient c) {
         pending.clear();
         for (int i=0;i<zone.floorSize();i++) {
@@ -374,8 +390,12 @@ final class FarmBuilder {
             var foot=top.down();int depth=1;
             while(depth<=4&&c.world.isChunkLoaded(foot)&&replaceableFluid(c.world.getBlockState(foot))){foot=foot.down();depth++;}
             if(depth<=5&&c.world.isChunkLoaded(foot)&&c.world.getBlockState(foot).isSideSolidFullSquare(c.world,foot,Direction.UP)){
-                if(depth>1||next==null)next=new Job(Work.FRAME,foot.up());
+                if(depth>1||next==null&&pathBlock==null)next=new Job(Work.FRAME,foot.up());
             }
+        }
+        if(next==null&&pathBlock!=null&&!zone.contains(ground)&&!steps.contains(ground)){
+            var surface=c.world.getBlockState(ground);
+            if(!surface.isOf(pathBlock))next=new Job(replaceableFluid(surface)?Work.PATH:Work.CLEAR,ground);
         }
         if(next==null)pending.remove(ground);
         else pending.put(ground,next);
@@ -405,9 +425,10 @@ final class FarmBuilder {
 
     private void plan(MinecraftClient c) {
         if((!scanned||pending.isEmpty())&&!scanSite(c))return;
+        if(farm.collectBuildDrops(c,Math.max(0,(int)farm.total()-pending.size()),pending.isEmpty()))return;
         if(pending.isEmpty()){farm.buildDone(c,zone);return;}
         var jobs=new ArrayList<>(pending.values());
-        int completed=Math.max(0,(int)zone.floorSize()-pending.size());
+        int completed=Math.max(0,(int)farm.total()-pending.size());
         if(!checkedMaterials){
             String missing=materials(c,zone).shortage(stock(c));
             if(!missing.isEmpty())c.player.sendMessage(net.minecraft.text.Text.literal("[Ферма] Для завершения нужно добавить: "+missing),false);
@@ -481,12 +502,12 @@ final class FarmBuilder {
         return breaking(j)||j.work()==Work.SEAL||j.work()==Work.FRAME||j.work()==Work.LIGHT?1:2;
     }
     private static int phase(Work w) {
-        return switch(w) {case SEAL->-2;case CLEAR,ACCESS_CLEAR->0;case FRAME->1;case DIRT,SAND,SOUL_SAND->1;case WATER->2;case LIGHT->0;case LOG,FENCE->3;case TILL->4;case ROOF->5;};
+        return switch(w) {case SEAL->-2;case CLEAR,ACCESS_CLEAR->0;case FRAME->1;case PATH,DIRT,SAND,SOUL_SAND->1;case WATER->2;case LIGHT->0;case LOG,FENCE->3;case TILL->4;case ROOF->5;};
     }
 
     private static String describe(Work w) {
         return switch(w) {case SEAL->"Закрываю лаву";case CLEAR->"Расчищаю участок";case ACCESS_CLEAR->"Готовлю проход к этажу";case FRAME->"Строю опору и настил";case DIRT,SAND,SOUL_SAND->"Укладываю грунт";case LOG->"Ставлю опору для какао";case WATER->"Ставлю источник воды";
-            case LIGHT->"Устанавливаю факел";case TILL->"Вспахиваю грядку";
+            case PATH->"Укладываю дорожку";case LIGHT->"Устанавливаю факел";case TILL->"Вспахиваю грядку";
             case FENCE->"Ставлю опору над ягодами";case ROOF->"Закрываю ягодный ряд люками";};
     }
 
@@ -497,6 +518,7 @@ final class FarmBuilder {
             var needed=job;var state=c.world.getBlockState(job.pos());
             var demand=materials(c,zone).counts;
             long frames=pending.values().stream().filter(j->j.work()==Work.FRAME||j.work()==Work.SEAL).count();
+            if(pathBlock!=null)demand.merge(pathBlock.asItem(),(int)pending.values().stream().filter(j->j.work()==Work.PATH).count(),Integer::sum);
             if(frames>0)demand.merge(structuralBlock.asItem(),(int)frames,Integer::sum);
             if(farm.fetchConstruction(c,stack->(!stack.hasNbt()&&demand.getOrDefault(family(stack),0)>stock(c).getOrDefault(family(stack),0))
                     ||usable(needed,state,stack,false)&&slot(c,needed,false)<0
@@ -619,7 +641,7 @@ final class FarmBuilder {
         if (done(c,job)) {
             if (++stable>=2) {
                 farm.log("BUILD_ACTION "+job.work()+" "+job.pos().toShortString()+" ticks="+(c.world.getTime()-began));
-                if (breaking(job)) c.interactionManager.cancelBlockBreaking();
+                if (breaking(job)){c.interactionManager.cancelBlockBreaking();farm.buildDrop(job.pos(),before);}
                 retries.remove(job);cooldowns.remove(job);
                 refresh(c,ground(job));checking=false;job=null;unreachable.clear();
             }

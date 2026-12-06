@@ -71,6 +71,12 @@ public final class FarmScreen extends Screen{
    btn("Семена и мотыги ("+config.chests(scope,true).size()+")",0,1,1,()->edit(FarmEdit.Mode.SUPPLY));
    btn("Стройматериалы ("+config.construction(scope).size()+")",1,0,1,()->edit(FarmEdit.Mode.MATERIALS));
    btn("Водозабор ("+config.water(scope).size()+")",1,1,1,()->edit(FarmEdit.Mode.WATER));
+   btn("Дорожка • "+(config.pathBlock()==null?"как есть":config.pathBlock().getName().getString()),5,1,1,()->{
+    if(client.player!=null&&client.player.getMainHandStack().getItem() instanceof net.minecraft.item.BlockItem item)
+     message=farm().selectPathBlock(client,item.getBlock());
+    else message="Возьми блок дорожки в основную руку перед открытием F6";
+    refresh();
+   });
    btn("Опоры • "+config.structuralBlock().getName().getString(),2,0,2,()->{
     if(client.player!=null&&client.player.getMainHandStack().getItem() instanceof net.minecraft.item.BlockItem item)
      setMaterial(item.getBlock());

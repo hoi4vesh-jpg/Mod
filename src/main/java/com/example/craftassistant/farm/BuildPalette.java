@@ -42,9 +42,10 @@ public final class BuildPalette {
   var result=new ArrayList<>(List.of(Role.FRAME));
   if(!design.mobs())result.add(Role.WALL);
   if(design.plants())result.add(design==Blueprint.Design.CANE?Role.CANE_SOIL:Role.BAMBOO_SOIL);
-  if(design.mobs()||design.plants())result.add(Role.OUTPUT);
+  if(design.mobs()||design.plants()||design.bees()||design.blaze())result.add(Role.OUTPUT);
+  if(design.blaze())result.add(Role.SLAB);
   if(design.mobs()){result.add(Role.SLAB);result.add(Role.GATE);if(design==Blueprint.Design.LOOT)result.add(Role.FIRE);}
-  if(!design.mobs()&&!design.plants())result.add(Role.LIGHT);
+  if(!design.mobs()&&!design.plants()&&!design.bees()&&!design.blaze())result.add(Role.LIGHT);
   return List.copyOf(result);
  }
  public static Map<Role,Block> decode(Map<String,String> ids){

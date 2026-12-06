@@ -7,6 +7,25 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class BlueprintTest {
  @BeforeAll static void boot(){net.minecraft.SharedConstants.createGameVersion();net.minecraft.Bootstrap.initialize();}
+ @Test void beeModulesHaveIndependentHarvestersAndAnOutputBelowTheHive(){
+  for(var design:java.util.List.of(Blueprint.Design.HONEY,Blueprint.Design.COMB)){
+   var plan=Blueprint.create(design,2,Blocks.COBBLESTONE,BlockPos.ORIGIN);
+   for(int x:new int[]{2,5}){
+    assertEquals(Blocks.BEEHIVE,plan.at(plan.position(x,2,2)).block());
+    assertEquals(Direction.DOWN,plan.at(plan.position(x,3,2)).facing());
+    assertEquals(Blocks.OBSERVER,plan.at(plan.position(x,2,3)).block());
+    assertEquals(Direction.DOWN,plan.at(plan.position(x,1,2)).facing());
+    assertEquals(Blocks.BARREL,plan.at(plan.position(x,0,3)).block());
+   }
+  }
+ }
+ @Test void blazeRoomsUseDryManualKillWindows(){
+  var design=Blueprint.Design.BLAZE_WIDE;
+  var plan=Blueprint.create(design,3,Blocks.COBBLESTONE,BlockPos.ORIGIN);
+  assertEquals(3,plan.cells().stream().filter(c->c.block()==Blocks.SPAWNER).count());
+  assertTrue(plan.cells().stream().noneMatch(c->c.block()==Blocks.WATER||c.block()==Blocks.CAMPFIRE));
+  assertEquals(Blocks.STONE_SLAB,plan.at(plan.position(5,1,10)).block());
+ }
  @Test void collectorsRejectCurvesAndSlopesEvenOnAnIsolatedRail(){
   var plan=Blueprint.create(Blueprint.Design.CANE,1,Blocks.STONE,BlockPos.ORIGIN);
   var rail=plan.position(1,1,1);
