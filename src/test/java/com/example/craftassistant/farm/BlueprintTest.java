@@ -13,9 +13,13 @@ class BlueprintTest {
    for(int x:new int[]{2,5}){
     assertEquals(Blocks.BEEHIVE,plan.at(plan.position(x,2,2)).block());
     assertEquals(Direction.DOWN,plan.at(plan.position(x,3,2)).facing());
-    assertEquals(Blocks.OBSERVER,plan.at(plan.position(x,2,3)).block());
+    assertEquals(design==Blueprint.Design.HONEY?Blocks.COMPARATOR:Blocks.OBSERVER,plan.at(plan.position(x,2,3)).block());
+    if(design==Blueprint.Design.HONEY){
+     assertEquals(Blocks.REDSTONE_BLOCK,plan.at(plan.position(x+1,2,-8)).block());
+     for(int z=-7;z<=3;z++)assertEquals(Blocks.REDSTONE_WIRE,plan.at(plan.position(x+1,2,z)).block());
+    }
     assertEquals(Direction.DOWN,plan.at(plan.position(x,1,2)).facing());
-    assertEquals(Blocks.BARREL,plan.at(plan.position(x,0,3)).block());
+    assertEquals(Blocks.BARREL,plan.at(plan.position(x,0,4)).block());
    }
   }
  }

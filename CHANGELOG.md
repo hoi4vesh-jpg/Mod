@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.0-alpha.78
+- Gate honey bottle collection on a full hive with a comparator and an isolated reference line. Keep observer-based collection for shears.
+
 ## 0.1.0-alpha.77
 - Recover construction drops at 20% milestones and deposit collected materials when inventory fills.
 - Select aisle paving separately; inspect the full perimeter before offering a field plan and trim obstructed edges.

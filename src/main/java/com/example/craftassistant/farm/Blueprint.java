@@ -38,6 +38,7 @@ public final class Blueprint {
    if(block instanceof CampfireBlock)return s.get(CampfireBlock.LIT);
    if(block instanceof SlabBlock)return s.get(SlabBlock.TYPE)==net.minecraft.block.enums.SlabType.BOTTOM;
    if(facing==null)return true;
+   if(block==Blocks.COMPARATOR)return s.get(ComparatorBlock.FACING)==facing;
    if(block instanceof BeehiveBlock)return s.get(BeehiveBlock.FACING)==facing;
    return block==Blocks.HOPPER?s.get(HopperBlock.FACING)==facing:s.get(FacingBlock.FACING)==facing;
   }
@@ -275,27 +276,45 @@ public final class Blueprint {
  }
  private void apiary(){
   int end=modules*3+1;
-  volume(0,0,0,end,4,4);
-  for(int x=0;x<=end;x++)for(int z=0;z<=4;z++){
-   boolean edge=x==0||x==end||z==0||z==4;
+  boolean honey=design==Design.HONEY;
+  int front=honey?-9:0,roof=honey?5:4;
+  volume(0,0,front,end,roof,4);
+  for(int x=0;x<=end;x++)for(int z=front;z<=4;z++){
+   boolean edge=x==0||x==end||z==front||z==4;
    put(x,0,z,FRAME);
-   if(z<=2)put(x,4,z,Blocks.GLASS,null,88);
-   if(edge)for(int y=1;y<=3;y++)put(x,y,z,Blocks.GLASS,null,z==4&&y>=2?89:70+y);
+   if(z<=2)put(x,roof,z,Blocks.GLASS,null,88);
+   if(edge)for(int y=1;y<roof;y++)put(x,y,z,Blocks.GLASS,null,z==4&&y>=2?89:70+y);
   }
   for(int n=0;n<modules;n++){
    int x=n*3+2;
-   put(x,0,3,Blocks.BARREL,null,10);
+   put(x,0,4,Blocks.BARREL,null,10);
+   put(x,0,3,Blocks.HOPPER,Direction.SOUTH,11);
    put(x,0,2,Blocks.HOPPER,Direction.SOUTH,12);
    put(x,1,1,Blocks.DIRT,null,20);
    put(x,2,1,Blocks.DANDELION,null,35);
    put(x,2,2,Blocks.BEEHIVE,Direction.NORTH,40);
-   put(x,2,3,Blocks.OBSERVER,Direction.NORTH,45);
    put(x,2,4,Blocks.COBBLESTONE,null,42);
    put(x,3,2,Blocks.DISPENSER,Direction.DOWN,50);
-   put(x,3,3,Blocks.REDSTONE_WIRE,null,51);
    put(x,3,4,Blocks.REDSTONE_WIRE,null,51);
-   // Service ledge for filling the dispenser; the flight chamber stays sealed.
-   put(x-1,2,2,Blocks.GLASS,null,67);put(x+1,2,2,Blocks.GLASS,null,67);
+   if(honey){
+    put(x,1,3,FRAME,null,20);
+    put(x,2,3,Blocks.COMPARATOR,Direction.NORTH,45);
+    put(x,3,3,FRAME,null,50);
+    put(x,4,2,Blocks.REDSTONE_WIRE,null,51);
+    put(x,4,3,Blocks.REDSTONE_WIRE,null,51);
+    // Eleven wires give a side input of five. Glass prevents the reference line
+    // from locking the hopper beneath the hive.
+    for(int z=-8;z<=3;z++){
+     put(x+1,1,z,Blocks.TINTED_GLASS,null,20);
+     put(x+1,2,z,z==-8?Blocks.REDSTONE_BLOCK:Blocks.REDSTONE_WIRE,null,52);
+    }
+    put(x,4,1,Blocks.GLASS,null,75);
+   }else{
+    put(x,2,3,Blocks.OBSERVER,Direction.NORTH,45);
+    put(x,3,3,Blocks.REDSTONE_WIRE,null,51);
+    put(x+1,2,2,Blocks.GLASS,null,67);
+   }
+   put(x-1,2,2,Blocks.GLASS,null,67);
    put(x-1,3,2,Blocks.GLASS,null,68);put(x+1,3,2,Blocks.GLASS,null,68);
    put(x,1,2,Blocks.HOPPER,Direction.DOWN,14);
   }

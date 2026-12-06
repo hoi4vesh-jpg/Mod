@@ -500,7 +500,7 @@ final class BlueprintBuilder {
   for(var side:List.of(Direction.DOWN,Direction.WEST,Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.UP)){
    if(cell.block()==Blocks.HOPPER&&side!=cell.facing())continue;
    if((cell.block()==Blocks.BAMBOO||cell.block()==Blocks.SUGAR_CANE||cell.block()==Blocks.REDSTONE_WIRE
-        ||cell.block()==Blocks.DANDELION||cell.block() instanceof LanternBlock||cell.block() instanceof TorchBlock||cell.block() instanceof SlabBlock||cell.block()==Blocks.RAIL)&&side!=Direction.DOWN)continue;
+        ||cell.block()==Blocks.COMPARATOR||cell.block()==Blocks.DANDELION||cell.block() instanceof LanternBlock||cell.block() instanceof TorchBlock||cell.block() instanceof SlabBlock||cell.block()==Blocks.RAIL)&&side!=Direction.DOWN)continue;
    var pos=cell.pos().offset(side);var state=c.world.getBlockState(pos);
    if(state.isReplaceable()||state.getOutlineShape(c.world,pos).isEmpty())continue;
    if(cell.block()==Blocks.WATER&&state.getBlock() instanceof FluidFillable)continue;
@@ -521,7 +521,7 @@ final class BlueprintBuilder {
   var delta=hit.getPos().subtract(c.player.getEyePos());
   float yaw=(float)Math.toDegrees(Math.atan2(-delta.x,delta.z));
   float pitch=(float)-Math.toDegrees(Math.atan2(delta.y,Math.hypot(delta.x,delta.z)));
-  if(cell.block()==Blocks.OBSERVER||cell.block()==Blocks.PISTON||cell.block() instanceof BeehiveBlock||cell.block()==Blocks.DISPENSER){
+  if(cell.block()==Blocks.OBSERVER||cell.block()==Blocks.PISTON||cell.block() instanceof BeehiveBlock||cell.block()==Blocks.COMPARATOR||cell.block()==Blocks.DISPENSER){
    // Ask the actual item for its state at this yaw (observer and piston face opposite ways).
    pitch=cell.block()==Blocks.DISPENSER?-90:0;c.player.setPitch(pitch);
    yaw=cell.facing().asRotation();c.player.setYaw(yaw);

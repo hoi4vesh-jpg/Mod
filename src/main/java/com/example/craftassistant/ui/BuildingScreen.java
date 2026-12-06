@@ -112,7 +112,7 @@ public final class BuildingScreen extends Screen{
   button("Начало под прицелом",left,2,half,this::anchorHere);
   button("Макет в мире "+(visible?"✓":"—"),left+half+4,2,half,()->{visible=!visible;refresh();});
   button(shopping?"Чертёж по слоям":"Ведомость материалов",left,3,half,()->{shopping=!shopping;offset=0;refresh();});
-  button(shopping?"Следующие материалы":"Слой  "+(layer+1)+"  ›",left+half+4,3,half,()->{if(shopping)offset+=4;else layer=(layer+1)%(design.mobs()?8:design.blaze()?7:drawing.tracks()?7:design.plants()?6:5);refresh();});
+  button(shopping?"Следующие материалы":"Слой  "+(layer+1)+"  ›",left+half+4,3,half,()->{if(shopping)offset+=4;else layer=(layer+1)%(1+drawing.cells().stream().mapToInt(cell->cell.pos().getY()-drawing.origin.getY()).max().orElse(0));refresh();});
   int y=height-25;
   var farm=CraftAssistantClient.FARM;
   int fifth=(w-20)/6;
