@@ -18,6 +18,22 @@ class FarmBuilderTest {
     }
     private void set(BlockPos p, Block block) {blocks.put(p,block.getDefaultState());}
 
+    @Test void distantSiteUsesShortHorizontalLegsBeforeFinalApproach() {
+        var from=new BlockPos(-4000,59,-3100);
+        var site=new BlockPos(-3817,55,-3060);
+        var waypoint=FarmBuilder.travelWaypoint(from,site);
+        assertEquals(from.getY(),waypoint.getY());
+        assertTrue(waypoint.getSquaredDistance(from)<32*32);
+        assertTrue(waypoint.getSquaredDistance(site)<from.getSquaredDistance(site));
+        assertEquals(site,FarmBuilder.travelWaypoint(site.up(4),site));
+    }
+
+    @Test void descentClearsFromAboveAndLeavesTheLandingSupport() {
+        var landing=new BlockPos(-3817,55,-3060);
+        assertEquals(java.util.List.of(landing.up(2),landing.up(),landing),FarmBuilder.descentClearance(landing));
+        assertFalse(FarmBuilder.descentClearance(landing).contains(landing.down()));
+    }
+
     @Test void hydrationIsHorizontalAndNeverUsesWaterBelowTheBed() {
         var p=new BlockPos(10,63,-20);
         assertTrue(FarmBuilder.hasIrrigation(p,p.add(4,1,-4)::equals));

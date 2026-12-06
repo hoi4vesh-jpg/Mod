@@ -30,6 +30,7 @@ public final class RepairScenario implements ClientModInitializer {
    if(System.currentTimeMillis()-launch>120000)throw new IllegalStateException("Fixture did not load. Screen "+client.currentScreen);
    return;
   }
+  if(stage==2){excavate(client);return;}
   if(plan==null){
    plan=Blueprint.create(Blueprint.Design.CANE,1,Blocks.COBBLESTONE,new BlockPos(stage*24,80,0),0,false,Blocks.DIRT,stage==1,
        Map.of(BuildPalette.Role.WALL,Blocks.WHITE_STAINED_GLASS,BuildPalette.Role.OUTPUT,Blocks.CHEST));
@@ -85,9 +86,42 @@ public final class RepairScenario implements ClientModInitializer {
      System.out.println("REPAIR_SIDE_OK");CraftAssistantClient.FARM.reset(client);
      stage++;grown=false;delivered=false;plan=null;started=false;sawOpen=false;disturbed=false;fixtureReady=false;stable=0;ticks=0;return;
     }
-    System.out.println("CRAFT_ASSISTANT_SURVIVAL_REPAIR_OK");client.scheduleStop();
+    CraftAssistantClient.FARM.reset(client);
+    stage=2;started=false;fixtureReady=false;ticks=0;
+    var server=client.getServer();var uuid=client.player.getUuid();
+    server.execute(()->{
+     var w=server.getOverworld();
+     for(var p:BlockPos.iterate(47,84,-6,148,84,6))w.setBlockState(p,Blocks.STONE.getDefaultState());
+     for(var p:BlockPos.iterate(131,80,-6,148,83,6))w.setBlockState(p,Blocks.STONE.getDefaultState());
+     var player=server.getPlayerManager().getPlayer(uuid);
+     player.getInventory().clear();player.giveItemStack(new ItemStack(Items.DIAMOND_PICKAXE));
+     player.teleport(w,52.5,85,.5,0,0);
+     fixtureReady=true;
+    });
    }
   }else stable=0;
+ }
+ private void excavate(MinecraftClient client){
+  if(!fixtureReady)return;
+  var farm=CraftAssistantClient.FARM;
+  if(++ticks>2000)throw new IllegalStateException("Approach to lower farm timed out: "+farm.status()+" at "+client.player.getPos());
+  if(!started){
+   if(client.player.getBlockX()!=52||client.player.getBlockY()!=85||!client.world.getBlockState(new BlockPos(52,84,0)).isOf(Blocks.STONE))return;
+   var scope=com.example.craftassistant.storage.StorageConfig.scope(client);
+   var zone=com.example.craftassistant.farm.FarmConfig.Zone.of(scope,new BlockPos(134,80,-4),new BlockPos(142,80,4),
+       com.example.craftassistant.farm.FarmRules.Crop.WART);
+   String error=farm.rebuild(client,zone,null);
+   if(!error.isEmpty())throw new IllegalStateException("Lower site did not start: "+error);
+   started=true;System.out.println("FARM_DESCENT_SCENARIO_STARTED");return;
+  }
+  if(ticks%100==0)System.out.println("FARM_DESCENT_PROGRESS "+client.player.getPos()+" "+farm.status());
+  if(client.player.getBlockX()<131||client.player.getBlockY()>82)return;
+  for(var p:BlockPos.iterate(134,82,-4,142,82,4)){
+   if(client.world.getBlockState(p).isAir()){
+    System.out.println("FARM_DESCENT_SCENARIO_OK");
+    System.out.println("CRAFT_ASSISTANT_SURVIVAL_REPAIR_OK");client.scheduleStop();return;
+   }
+  }
  }
  private int count(MinecraftClient c,BlockPos rail){
   return c.world.getEntitiesByClass(HopperMinecartEntity.class,new Box(rail),e->rail.equals(e.getBlockPos())).size();

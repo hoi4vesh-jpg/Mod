@@ -375,10 +375,10 @@ public final class FarmAssistant {
       ||!z.scope().equals(StorageConfig.scope(c)))return "Сначала заверши другую задачу";
   if(plan.beds()==0)return "В выделении нет места для этой культуры. Выбери участок шире или длиннее";
   String error=FarmBuilder.checkSite(c,z,config,previous);
-  if(!error.isEmpty())return error;
+  if(!error.isEmpty()&&!error.equals(FarmBuilder.UNLOADED_SITE))return error;
   FarmEdit.stop();StorageEdit.stop();world=c.world;scope=z.scope();originalSlot=c.player.getInventory().selectedSlot;
   replacing=previous;buildTarget(null,null);zones=List.of(z);
-  resetBuildDrops();builder=new FarmBuilder(this,z,walk,steps);active=true;paused=false;stage=Stage.SCAN;task=null;
+  resetBuildDrops();builder=new FarmBuilder(this,z,walk,steps,previous);active=true;paused=false;stage=Stage.SCAN;task=null;
   badChests.clear();warnings.clear();lastWarnings=Map.of();checked=0;total=FarmBuilder.workColumns(z,steps);harvested=planted=tilled=stored=collected=0;
   delay=0;c.setScreen(null);status="Проверяю стройплощадку";log("BUILD_START "+z+" "+layoutSummary(plan));
   c.player.sendMessage(Text.literal("[Ферма] "+layoutSummary(plan)),false);

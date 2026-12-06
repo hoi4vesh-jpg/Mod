@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.80
+- Route distant field construction in segments and validate terrain once loaded. Search groups of excavation targets and cut a safe one-block descent inside the selected footprint when needed.
+- Keep clearing independently of missing materials, distinguish route calculation from movement and retry an inaccessible site without cancelling the project.
+
 ## 0.1.0-alpha.79
 - Defer inaccessible or unsowable cells after checking the whole tile, allowing other fields to continue. Keep planting possible when inventory is full and let a temporary screen suspend and resume harvesting.
 - Record farm state, deferred tiles, missing tools and menu interruptions; recover stationary scan, act and pickup stages after prolonged inactivity.
