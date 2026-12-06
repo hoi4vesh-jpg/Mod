@@ -161,7 +161,7 @@ public final class FarmAssistant {
   if(c.player==null||c.world==null||busyOther()||StorageConfig.scope(c).isEmpty())return;
   if(hasJob()){resume(c);return;}
   if(c.player.currentScreenHandler!=c.player.playerScreenHandler)return;
-  selectedCrop=only;tactic=Tactic.CENTER;checkBackpack=true;clearBackpack=false;resumePickupAfterChest=false;nextBackpackCheck=0;edgePass=0;centeredTile=false;plantingOnPickup=false;afterNearby=null;nextMeal=nextBerryClick=nextBerryRow=0;
+  nextUnload=0;nextEscape=0;selectedCrop=only;tactic=Tactic.CENTER;checkBackpack=true;clearBackpack=false;resumePickupAfterChest=false;nextBackpackCheck=0;edgePass=0;centeredTile=false;plantingOnPickup=false;afterNearby=null;nextMeal=nextBerryClick=nextBerryRow=0;
   zones=config.zones(StorageConfig.scope(c)).stream().filter(config::enabled).filter(z->only==null||z.crop()==only).filter(z->z.size()>0&&z.size()<=262144).sorted(Comparator.comparingInt((FarmConfig.Zone z)->config.priority(z.crop())).thenComparingDouble(z->zoneDistance(c,z))).toList();
   if(zones.isEmpty()){status="Нет выбранных зон";return;}
   changedBeds.clear();watchedZone=null;scope=StorageConfig.scope(c);world=c.world;products.clear();seeds.clear();
@@ -486,14 +486,29 @@ public final class FarmAssistant {
   String id=Registries.ITEM.getId(stack.getItem()).getPath();
   return !products.contains(id)&&!seeds.contains(id);
  }
+ private boolean extra(MinecraftClient c,ItemStack stack){
+  if(stack.getItem() instanceof HoeItem){
+   int better=0,index=find(c,v->v==stack);
+   for(int i=0;i<36;i++){var other=c.player.getInventory().getStack(i);if(other!=stack&&hoe(other)
+      &&(other.getMaxDamage()-other.getDamage()>stack.getMaxDamage()-stack.getDamage()
+      ||other.getMaxDamage()-other.getDamage()==stack.getMaxDamage()-stack.getDamage()&&i<index))better++;}
+   return worn(stack)||better>=2;
+  }
+  return stack.getItem() instanceof MiningToolItem||stack.getItem() instanceof ShearsItem||backpackExtra(stack,products,seeds);
+ }
+ private long nextUnload,nextEscape;
+ private void storageNotice(MinecraftClient c){
+  if(c.world.getTime()>=nextUnload)c.player.sendMessage(Text.literal("[Ферма] Нет места или маршрута к сундукам урожая. Повторю выгрузку через 10 секунд."),false);
+  nextUnload=c.world.getTime()+200;
+ }
  private boolean seekUnload(MinecraftClient c,boolean extras,boolean pickup){
   if(extras&&c.world.getTime()>=nextBackpackCheck
-      &&find(c,s->backpackExtra(s,products,seeds))>=0&&!config.construction(scope).isEmpty()){
+      &&find(c,s->extra(c,s))>=0&&(!config.construction(scope).isEmpty()||!config.chests(scope,true).isEmpty())){
    nextBackpackCheck=c.world.getTime()+200;clearBackpack=true;
    if(visitChest(c,false,"",false)){resumePickupAfterChest=pickup;return true;}
    clearBackpack=false;
   }
-  if(surplus(c)&&visitChest(c,false,"",false)){resumePickupAfterChest=pickup;return true;}
+  if(c.world.getTime()>=nextUnload&&surplus(c)){if(visitChest(c,false,"",false)){resumePickupAfterChest=pickup;return true;}storageNotice(c);}
   return false;
  }
  private boolean surplus(MinecraftClient c){return find(c,s->depositable(c,s))>=0;}
@@ -502,7 +517,7 @@ public final class FarmAssistant {
   var b=c.world.getBlockState(p).getBlock();if(!(b instanceof ChestBlock)&&!(b instanceof BarrelBlock))return false;
   var cfg=CraftAssistantClient.SORTER.config();if(cfg.excluded(scope,p))return false;
   var other=StorageAssistant.otherChestHalf(c,p);
-  return other==null||c.world.isChunkLoaded(other)&&!cfg.excluded(scope,other)&&config.chests(scope,!supply).stream().noneMatch(x->x.pos().equals(other));
+  return other==null||c.world.isChunkLoaded(other)&&!cfg.excluded(scope,other)&&(clearBackpack||config.chests(scope,!supply).stream().noneMatch(x->x.pos().equals(other)));
  }
  private BlockHitResult chestHit(MinecraftClient c,BlockPos p){var hit=WarehouseWalk.visible(c,c.player.getEyePos(),p);if(hit!=null)return hit;var other=StorageAssistant.otherChestHalf(c,p);return other==null?null:WarehouseWalk.visible(c,c.player.getEyePos(),other);}
  boolean fetchBuildHoe(MinecraftClient c){
@@ -524,6 +539,7 @@ public final class FarmAssistant {
    if(!select(c,safe)){stage=task!=null?Stage.ACT:Stage.SCAN;return true;}
   }
   var sources=new ArrayList<>(constructionItem==null&&!returning&&!clearBackpack?config.chests(scope,from):config.construction(scope));
+  if(clearBackpack&&sources.isEmpty())sources.addAll(config.chests(scope,true));
   if(tool&&from&&constructionItem==null)sources.addAll(config.construction(scope));
   var candidates=sources.stream().map(FarmConfig.Chest::pos).filter(p->badChests.getOrDefault(p,0L)<=System.currentTimeMillis()&&chestValid(c,p)).sorted(Comparator.comparingDouble(p->c.player.squaredDistanceTo(Vec3d.ofCenter(p)))).toList();
   if(tool)log("FARM_HOE_CHESTS configured="+sources.size()+" available="+candidates.size());
@@ -550,7 +566,7 @@ public final class FarmAssistant {
  private void closeChest(MinecraftClient c,boolean retry){
   if(owned!=null&&c.player.currentScreenHandler==owned&&owned.getCursorStack().isEmpty())c.player.closeHandledScreen();owned=null;
   if(retry&&chestPos!=null){long until=System.currentTimeMillis()+30000;badChests.put(chestPos,until);var other=StorageAssistant.otherChestHalf(c,chestPos);if(other!=null)badChests.put(other,until);}
-  if(clearBackpack&&retry&&find(c,s->backpackExtra(s,products,seeds))>=0){
+  if(clearBackpack&&retry&&find(c,s->extra(c,s))>=0){
    log("FARM_BACKPACK_NEXT previous="+chestPos);
    // Keep the cleanup transaction active until every configured destination is tried.
    stage=Stage.SCAN;delay=2;return;
@@ -575,23 +591,23 @@ public final class FarmAssistant {
     else if(needHoe? !hoe(s)||find(c,FarmAssistant::hoe)>=0:!seed(s,wantedSeed)||count(c,wantedSeed)>=config.reserve())continue;
     if(free(c)==0&&!needHoe&&count(c,s)<1)continue;
    }else{
-    if(slot.inventory!=c.player.getInventory()||slot.getIndex()<0||slot.getIndex()>=36||!(returning?buildReturn(s):clearBackpack?backpackExtra(s,products,seeds):depositable(c,s)))continue;
+    if(slot.inventory!=c.player.getInventory()||slot.getIndex()<0||slot.getIndex()>=36||!(returning?buildReturn(s):clearBackpack?extra(c,s):depositable(c,s)))continue;
     boolean room=false;for(int k=0;k<boundary;k++){var dest=owned.getSlot(k);var existing=dest.getStack();if(dest.canInsert(s)&&(existing.isEmpty()||ItemStack.canCombine(existing,s)&&existing.getCount()<dest.getMaxItemCount(s))){room=true;break;}}
     if(!room)continue;
    }
    if(needHoe&&free(c)==0){warn("Нет места для мотыги");break;}
    pending=s.copy();before=count(c,pending);pendingSlot=i;c.interactionManager.clickSlot(owned.syncId,i,0,SlotActionType.QUICK_MOVE,c.player);stage=Stage.CHEST_WAIT;timeout=35;delay=tactic==Tactic.LOCAL&&!supply&&!returning?3:4;return;
   }
-  boolean done=constructionItem!=null?loadedConstruction:supply?(needHoe?find(c,FarmAssistant::hoe)>=0:count(c,wantedSeed)>0):returning?find(c,FarmAssistant::buildReturn)<0:clearBackpack?find(c,s->backpackExtra(s,products,seeds))<0:!surplus(c);
+  boolean done=constructionItem!=null?loadedConstruction:supply?(needHoe?find(c,FarmAssistant::hoe)>=0:count(c,wantedSeed)>0):returning?find(c,FarmAssistant::buildReturn)<0:clearBackpack?find(c,s->extra(c,s))<0:!surplus(c);
   closeChest(c,!done);
  }
  private void scan(MinecraftClient c){
   if(checkBackpack){checkBackpack=false;if(seekUnload(c,true,false))return;}
   if(free(c)<=(tactic==Tactic.LOCAL?5:2)&&seekUnload(c,true,false))return;
-  if(free(c)==0&&surplus(c)){pause(c,"Инвентарь заполнен — нужен доступный сундук урожая");return;}
+  if(free(c)==0&&surplus(c)){if(c.world.getTime()>=nextUnload)storageNotice(c);delay=20;return;}
   for(int n=0;n<48;n++){
    if(zoneIndex>=zones.size()){
-    if(surplus(c)&&visitChest(c,false,"",false))return;
+    if(c.world.getTime()>=nextUnload&&surplus(c)&&visitChest(c,false,"",false))return;
     if(trial==null&&!config.continuous()){if(unloaded>0||!warnings.isEmpty()){zoneIndex=0;checked=0;unloaded=0;lastWarnings=Map.copyOf(warnings);pause(c,"Обход завершён с замечаниями: "+warnings);warnings.clear();return;}finish(c,"Обход завершён");return;}
     lastWarnings=Map.copyOf(warnings);scanPass++;log("PASS "+scanPass+" warnings="+warnings+" harvested="+harvested+" planted="+planted);zoneIndex=0;checked=0;unloaded=0;warnings.clear();stage=Stage.REST;delay=100;status="Ожидаю роста • новый обход через 5 сек";return;
    }
@@ -1140,16 +1156,17 @@ public final class FarmAssistant {
     var result=walk.tick(c);if(result==WarehouseWalk.Result.WALKING){if(walk.planning())status="Строю маршрут • "+walk.expanded()+" узлов";return;}
     if(result==WarehouseWalk.Result.BLOCKED){log("ROUTE_BLOCKED "+travel+" "+walk.failure()+" feet="+c.player.getPos()+" block="+FarmPlanner.id(c.world.getBlockState(c.player.getBlockPos())));
      if(walk.failure().contains("вмешательство")){pause(c,"Ручное управление — ферма на паузе");return;}
-     if((travel==Travel.TASK||travel==Travel.ASIDE)&&walk.beginPitEscape(c)){
+     if((travel==Travel.TASK||travel==Travel.ASIDE)&&c.world.getTime()>=nextEscape&&walk.beginPitEscape(c)){
+      nextEscape=c.world.getTime()+100;
       travel=Travel.ESCAPE;status="Выхожу из ямы";return;
      }
      if(travel==Travel.TASK||travel==Travel.ASIDE||travel==Travel.ESCAPE){skip(c,"Нет маршрута к грядке");return;}
-     if(travel==Travel.CHEST){if(constructionItem!=null){if(builder!=null)builder.deferSupplies(c);constructionItem=null;stage=Stage.SCAN;}else if(clearBackpack)closeChest(c,true);else pause(c,"Нет маршрута к сундуку: "+walk.failure());return;}
+     if(travel==Travel.CHEST){if(constructionItem!=null){if(builder!=null)builder.deferSupplies(c);constructionItem=null;stage=Stage.SCAN;}else if(clearBackpack)closeChest(c,true);else if(!returning&&!supply){storageNotice(c);closeChest(c,true);}else pause(c,"Нет маршрута к сундуку: "+walk.failure());return;}
      if(travel==Travel.DROP){missedDrops.put(dropPos,c.world.getTime()+200);seekingDrop=null;stage=Stage.PICKUP;return;}
     }
     if(travel==Travel.FIELD_CENTER){stage=Stage.SCAN;}
     else if(travel==Travel.FRONTIER){if(frontier!=null&&!c.world.isChunkLoaded(frontier)){long key=net.minecraft.util.math.ChunkPos.toLong(frontier.getX()>>4,frontier.getZ()>>4);frontierRetry.put(key,System.currentTimeMillis()+30000);warn("Нет прохода к незагруженному участку");}frontier=null;stage=Stage.SCAN;delay=3;}
-    else if(travel==Travel.CHEST){if(!visitChest(c,supply,wantedSeed,needHoe)){if(constructionItem!=null){constructionItem=null;stage=Stage.SCAN;}else if(clearBackpack)closeChest(c,true);else pause(c,"Сундук недоступен");}}
+    else if(travel==Travel.CHEST){if(!visitChest(c,supply,wantedSeed,needHoe)){if(constructionItem!=null){constructionItem=null;stage=Stage.SCAN;}else if(clearBackpack)closeChest(c,true);else if(!returning&&!supply){storageNotice(c);closeChest(c,true);}else pause(c,"Сундук недоступен");}}
     else if(travel==Travel.DROP){stage=Stage.PICKUP;pickupWaiting=true;delay=6;}
     else {if(travel==Travel.TASK){chooseReachedTask(c);harvestOnArrival(c);}stage=Stage.ACT;}
    }

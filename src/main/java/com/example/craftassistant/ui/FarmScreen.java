@@ -23,7 +23,7 @@ public final class FarmScreen extends Screen{
   addDrawableChild(WarehouseButton.builder(Text.literal(label).styled(s->s.withFont(new Identifier("minecraft","uniform"))),b->action.run()).dimensions(bx,y+row*step,bw,step-3).build());
  }
  private boolean editable(){if(farm().hasJob()||FarmAssistant.busyOther()){message="Сначала останови текущую задачу";return false;}return true;}
- private void edit(FarmEdit.Mode mode){if(editable())FarmEdit.start(client,mode,crop);}
+ private void edit(FarmEdit.Mode mode){if(mode==FarmEdit.Mode.BUILD&&!editable())return;FarmEdit.start(client,mode,crop);}
  @Override protected void init(){
   w=Math.min(416,width-16);x=(width-w)/2;y=39;step=Math.max(13,Math.min(26,(height-59)/7));
   var config=farm().config();String scope=StorageConfig.scope(client);
@@ -33,7 +33,8 @@ public final class FarmScreen extends Screen{
    btn("Снабжение и вода",2,0,1,()->page(Page.SUPPLIES));btn("Настройки",2,1,1,()->page(Page.SETTINGS));
    boolean editing=FarmEdit.canResume(client);
    btn(farm().hasJob()?"Продолжить задачу":editing?"Продолжить выделение":"Запустить все фермы",3,0,2,()->{
-    if(farm().hasJob())farm().resume(client);
+    if(farm().hasJob()&&FarmEdit.dirty())client.setScreen(new net.minecraft.client.gui.screen.ConfirmScreen(ok->{if(ok){FarmEdit.stop();farm().resume(client);}else client.setScreen(this);},Text.literal("Продолжить без сохранения?"),Text.literal("Изменения разметки будут отменены.")));
+    else if(farm().hasJob()){FarmEdit.stop();farm().resume(client);}
     else if(editing)FarmEdit.resume(client);
     else if(!FarmAssistant.busyOther())farm().start(client,null);
     else message="Сначала останови другую автоматизацию";

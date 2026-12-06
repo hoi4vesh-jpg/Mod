@@ -16,32 +16,39 @@ public final class FarmEdit {
  private static String scope="";private static BlockPos first;private static boolean visible=true;
  private static FarmConfig.Zone resizing,resizeOriginal,buildSelection,draft;
  public static boolean canSave(MinecraftClient c){
-  return active()&&scope.equals(StorageConfig.scope(c))&&(draft!=null||mode==Mode.RESIZE||mode==Mode.MATERIALS||mode==Mode.HARVEST||mode==Mode.SUPPLY);
+  return active()&&scope.equals(StorageConfig.scope(c))&&(!removals.isEmpty()||draft!=null||mode==Mode.RESIZE||mode==Mode.MATERIALS||mode==Mode.HARVEST||mode==Mode.SUPPLY);
  }
  public static String save(MinecraftClient c){
   if(!canSave(c))return "Выбери оба угла";
   var cfg=CraftAssistantClient.FARM.config();
   boolean ok=switch(mode){
-   case ZONE -> cfg.add(draft);
-   case WATER -> cfg.addWater(draft);
+   case ZONE -> draft==null||cfg.add(draft);
+   case WATER -> draft==null||cfg.addWater(draft);
    case RESIZE -> cfg.resize(resizeOriginal,resizing);
    default -> true;
   };
   if(!ok)return "Пересечение зон или превышен допустимый размер";
-  stop();return "Разметка сохранена";
+  for(var z:removals)if(mode==Mode.WATER)cfg.removeWater(scope,z.cell(0));else cfg.remove(z);
+  chests.forEach((pos,add)->{if(add)cfg.chest(scope,pos,mode==Mode.SUPPLY,mode==Mode.MATERIALS);else cfg.removeChest(scope,pos);});
+  boolean resume=resumeJob;stop();if(resume)CraftAssistantClient.FARM.resume(c);return "Разметка сохранена";
  }
- private static boolean suspended;
+ private static boolean suspended,resumeJob;
+ private static final java.util.Map<BlockPos,Boolean> chests=new java.util.LinkedHashMap<>();
+ public static boolean dirty(){return first!=null||draft!=null||!chests.isEmpty()||resizing!=null&&!resizing.equals(resizeOriginal)||!removals.isEmpty();}
+ private static final java.util.Set<FarmConfig.Zone> removals=new java.util.LinkedHashSet<>();
+ private static void begin(MinecraftClient c){boolean resume=resumeJob||CraftAssistantClient.FARM.hasJob()&&!CraftAssistantClient.FARM.paused();CraftAssistantClient.FARM.stop(c);stop();resumeJob=resume;}
+
  private static final boolean[] pressed=new boolean[6];
  public static boolean active(){return mode!=null;}public static boolean visible(){return visible;}public static void toggle(){visible=!visible;}
  public static void suspend(){if(active())suspended=true;}
  public static boolean canResume(MinecraftClient c){return suspended&&active()&&scope.equals(StorageConfig.scope(c));}
  public static void resume(MinecraftClient c){
-  if(!canResume(c)||CraftAssistantClient.FARM.hasJob()||FarmAssistant.busyOther())return;
+  if(!canResume(c)||CraftAssistantClient.FARM.hasJob()&&!CraftAssistantClient.FARM.paused()||FarmAssistant.busyOther())return;
   suspended=false;c.setScreen(null);
   if(buildSelection!=null)propose(c,buildSelection);
  }
- public static void stop(){suspended=false;mode=null;first=null;resizing=resizeOriginal=buildSelection=draft=null;scope="";java.util.Arrays.fill(pressed,false);}
- public static void resize(MinecraftClient c,FarmConfig.Zone z){if(c.player==null||FarmAssistant.busyOther()||CraftAssistantClient.FARM.hasJob()||!z.scope().equals(StorageConfig.scope(c)))return;stop();StorageEdit.stop();mode=Mode.RESIZE;crop=z.crop();scope=z.scope();resizing=resizeOriginal=z;c.setScreen(null);}
+ public static void stop(){removals.clear();chests.clear();resumeJob=false;suspended=false;mode=null;first=null;resizing=resizeOriginal=buildSelection=draft=null;scope="";java.util.Arrays.fill(pressed,false);}
+ public static void resize(MinecraftClient c,FarmConfig.Zone z){if(c.player==null||FarmAssistant.busyOther()||!z.scope().equals(StorageConfig.scope(c)))return;begin(c);StorageEdit.stop();mode=Mode.RESIZE;crop=z.crop();scope=z.scope();resizing=resizeOriginal=z;c.setScreen(null);}
  public static void tick(MinecraftClient c){
   if(mode!=Mode.RESIZE||resizing==null||c.player==null||!editing(c)||c.currentScreen!=null)return;
   int[] keys={262,263,265,264,266,267};var forward=c.player.getHorizontalFacing();var dirs=new Direction[]{forward.rotateYClockwise(),forward.rotateYCounterclockwise(),forward,forward.getOpposite(),Direction.UP,Direction.DOWN};
@@ -55,10 +62,10 @@ public final class FarmEdit {
   if(next.size()<=262144&&CraftAssistantClient.FARM.config().zones(scope).stream().noneMatch(o->!o.equals(resizeOriginal)&&o.overlaps(next)))resizing=next;else c.player.sendMessage(Text.literal("[Ферма] Пересечение или превышен лимит зоны"),true);
  }
  public static void start(MinecraftClient c,Mode m,FarmRules.Crop selected){
-  if(c.player==null||StorageConfig.scope(c).isEmpty()||FarmAssistant.busyOther()||CraftAssistantClient.FARM.hasJob())return;
-  stop();StorageEdit.stop();mode=m;crop=selected;scope=StorageConfig.scope(c);first=null;c.setScreen(null);
+  if(c.player==null||StorageConfig.scope(c).isEmpty()||FarmAssistant.busyOther()||m==Mode.BUILD&&CraftAssistantClient.FARM.hasJob())return;
+  begin(c);StorageEdit.stop();mode=m;crop=selected;scope=StorageConfig.scope(c);first=null;c.setScreen(null);
  }
- private static boolean editing(MinecraftClient c){return active()&&!suspended&&scope.equals(StorageConfig.scope(c))&&!CraftAssistantClient.FARM.hasJob()&&!FarmAssistant.busyOther();}
+ private static boolean editing(MinecraftClient c){return active()&&!suspended&&scope.equals(StorageConfig.scope(c))&&(!CraftAssistantClient.FARM.hasJob()||CraftAssistantClient.FARM.paused())&&!FarmAssistant.busyOther();}
  private static BlockPos ground(MinecraftClient c,BlockPos p){return ground(c,p,crop);}
  private static BlockPos ground(MinecraftClient c,BlockPos p,FarmRules.Crop crop){
   if(crop.kind==FarmRules.Kind.COCOA)return p;
@@ -97,8 +104,8 @@ public final class FarmEdit {
    }else if(StorageAssistant.container(c,pos)&&(world.getBlockState(pos).getBlock() instanceof ChestBlock||world.getBlockState(pos).getBlock() instanceof BarrelBlock)){
     var other=StorageAssistant.otherChestHalf(c,pos);
     if(CraftAssistantClient.SORTER.config().excluded(scope,pos)||other!=null&&CraftAssistantClient.SORTER.config().excluded(scope,other)){player.sendMessage(Text.literal("[Ферма] Сундук защищён складом"),true);return ActionResult.FAIL;}
-    cfg.chest(scope,pos,mode==Mode.SUPPLY,mode==Mode.MATERIALS);if(other!=null)cfg.chest(scope,other,mode==Mode.SUPPLY,mode==Mode.MATERIALS);
-    player.sendMessage(Text.literal("[Ферма] Назначено: "+(mode==Mode.MATERIALS?"Стройматериалы":mode==Mode.SUPPLY?"Семена и инструменты":"Урожай")),true);
+    chests.put(pos.toImmutable(),true);if(other!=null)chests.put(other,true);
+    player.sendMessage(Text.literal("[Ферма] Выбрано до сохранения: "+(mode==Mode.MATERIALS?"Стройматериалы":mode==Mode.SUPPLY?"Семена и инструменты":"Урожай")),true);
    }
    return ActionResult.FAIL;
   });
@@ -106,10 +113,10 @@ public final class FarmEdit {
    var c=MinecraftClient.getInstance();if(!world.isClient||player!=c.player||!editing(c))return ActionResult.PASS;
    if(hand!=Hand.MAIN_HAND||mode==Mode.RESIZE)return ActionResult.FAIL;
    var cfg=CraftAssistantClient.FARM.config();
-   if(mode==Mode.WATER){if(first!=null||draft!=null){first=null;draft=null;}else {cfg.removeWater(scope,pos.up());cfg.removeWater(scope,pos);}return ActionResult.FAIL;}
+   if(mode==Mode.WATER){if(first!=null||draft!=null){first=null;draft=null;}else {for(var z:cfg.water(scope))if(z.contains(pos)||z.contains(pos.up()))removals.add(z);}return ActionResult.FAIL;}
    if(mode==Mode.BUILD){first=null;buildSelection=null;return ActionResult.FAIL;}
-   if(mode==Mode.ZONE){if(first!=null||draft!=null){first=null;draft=null;}else {var selected=cfg.zones(scope).stream().filter(z->z.contains(pos)||z.contains(ground(c,pos,z.crop()))).findFirst().orElse(null);if(selected!=null)cfg.remove(selected);}}
-   else if(StorageAssistant.container(c,pos)){cfg.removeChest(scope,pos);var other=StorageAssistant.otherChestHalf(c,pos);if(other!=null)cfg.removeChest(scope,other);}
+   if(mode==Mode.ZONE){if(first!=null||draft!=null){first=null;draft=null;}else {var selected=cfg.zones(scope).stream().filter(z->z.contains(pos)||z.contains(ground(c,pos,z.crop()))).findFirst().orElse(null);if(selected!=null)removals.add(selected);}}
+   else if(StorageAssistant.container(c,pos)){chests.put(pos.toImmutable(),false);var other=StorageAssistant.otherChestHalf(c,pos);if(other!=null)chests.put(other,false);}
    player.sendMessage(Text.literal("[Ферма] Разметка снята"),true);return ActionResult.FAIL;
   });
   HudRenderCallback.EVENT.register((ctx,tick)->{
@@ -138,41 +145,47 @@ public final class FarmEdit {
     ctx.fill(8,44,5+width-3,46,0xFF304438);if(f.total()>0)ctx.fill(8,44,8+(int)((width-6)*Math.min(1,f.checked()/(double)f.total())),46,0xFF74C46A);
    }
   });
-  WorldRenderEvents.AFTER_ENTITIES.register(context->{
-   var c=MinecraftClient.getInstance();if(c.player==null||c.world==null||context.consumers()==null)return;
+  WorldRenderEvents.LAST.register(context->{
+   var c=MinecraftClient.getInstance();if(c.player==null||c.world==null)return;
    var f=CraftAssistantClient.FARM;var route=f.route();var target=f.target();var approach=f.approach();var blueprint=com.example.craftassistant.ui.BuildingScreen.overlay(c);
    if(!visible&&!editing(c)&&target==null&&route.isEmpty()&&blueprint==null)return;
-   var matrices=context.matrixStack();var cam=context.camera().getPos();matrices.push();matrices.translate(-cam.x,-cam.y,-cam.z);
-   var vertices=context.consumers().getBuffer(RenderLayer.getLines());String sc=StorageConfig.scope(c);
+   var buffers=overlayBuffers();var matrices=context.matrixStack();var cam=context.camera().getPos();matrices.push();matrices.translate(-cam.x,-cam.y,-cam.z);
+   String sc=StorageConfig.scope(c);
    if(blueprint!=null)for(var cell:blueprint.cells()){
     if(cell.pos().getSquaredDistance(c.player.getBlockPos())<4096&&!cell.matches(c.world.getBlockState(cell.pos())))
-     ghost(matrices,context.consumers().getBuffer(RenderLayer.getDebugQuads()),cell.pos(),cell.block()==blueprint.material()?0x8AB1BA:0xF5C367);
+     ghost(matrices,buffers.getBuffer(RenderLayer.getDebugQuads()),cell.pos(),cell.block()==blueprint.material()?0x8AB1BA:0xF5C367);
    }
    if(visible||editing(c)){
+    if(scope.equals(sc))chests.forEach((pos,add)->draw(matrices,buffers.getBuffer(RenderLayer.getLines()),new Box(pos).expand(.09),add?0xFFDC60:0xEA5050));
     int number=0;
-    for(var z:f.config().zones(sc)){number++;var box=new Box(z.minX(),z.minY(),z.minZ(),z.maxX()+1,z.maxY()+2,z.maxZ()+1);if(box.expand(96).contains(c.player.getPos()))draw(matrices,vertices,box,z.crop().color);
+    for(var z:f.config().zones(sc)){number++;var box=new Box(z.minX(),z.minY(),z.minZ(),z.maxX()+1,z.maxY()+2,z.maxZ()+1);if(box.expand(96).contains(c.player.getPos()))draw(matrices,buffers.getBuffer(RenderLayer.getLines()),box,z.crop().color);
      if(mode==Mode.RESIZE&&editing(c)&&box.expand(48).contains(c.player.getPos())){
       String label=Integer.toString(number);
       matrices.push();matrices.translate(box.getCenter().x,box.maxY+.35,box.getCenter().z);
       matrices.multiply(context.camera().getRotation());matrices.scale(-.032f,-.032f,.032f);
       c.textRenderer.draw(label,-c.textRenderer.getWidth(label)/2f,0,z.equals(resizing)?0xFFFFD66E:0xBFFFFFFF,true,
-       matrices.peek().getPositionMatrix(),context.consumers(),net.minecraft.client.font.TextRenderer.TextLayerType.SEE_THROUGH,0x35000000,15728880);
+       matrices.peek().getPositionMatrix(),buffers,net.minecraft.client.font.TextRenderer.TextLayerType.SEE_THROUGH,0x35000000,15728880);
       matrices.pop();
      }
     }
-    for(boolean supply:new boolean[]{false,true})for(var chest:f.config().chests(sc,supply))if(c.player.squaredDistanceTo(Vec3d.ofCenter(chest.pos()))<4096)draw(matrices,vertices,new Box(chest.pos()).expand(.03),supply?0xE2B85A:0x74C46A);
+    for(boolean supply:new boolean[]{false,true})for(var chest:f.config().chests(sc,supply))if(c.player.squaredDistanceTo(Vec3d.ofCenter(chest.pos()))<4096)draw(matrices,buffers.getBuffer(RenderLayer.getLines()),new Box(chest.pos()).expand(.03),supply?0xE2B85A:0x74C46A);
     for(var chest:f.config().construction(sc))if(c.player.squaredDistanceTo(Vec3d.ofCenter(chest.pos()))<4096)
-     draw(matrices,vertices,new Box(chest.pos()).expand(.04),0x6CB7FF);
-    for(var water:f.config().water(sc))draw(matrices,vertices,new Box(water.minX(),water.minY(),water.minZ(),water.maxX()+1,water.maxY()+1,water.maxZ()+1),0x38C9ED);
-    if(draft!=null&&draft.scope().equals(sc))draw(matrices,vertices,new Box(draft.minX(),draft.minY(),draft.minZ(),draft.maxX()+1,draft.maxY()+2,draft.maxZ()+1),0xFFE185);
-    if(editing(c)&&resizing!=null){var z=resizing;draw(matrices,vertices,new Box(z.minX(),z.minY(),z.minZ(),z.maxX()+1,z.maxY()+2,z.maxZ()+1).expand(.035),0x88EE78);}
-    if(editing(c)&&first!=null){draw(matrices,vertices,new Box(first).expand(.04),crop.color);if(c.crosshairTarget instanceof net.minecraft.util.hit.BlockHitResult hit){var z=FarmConfig.Zone.of(sc,first,mode==Mode.BUILD?hit.getBlockPos():ground(c,hit.getBlockPos()),crop);draw(matrices,vertices,new Box(z.minX(),z.minY(),z.minZ(),z.maxX()+1,z.maxY()+2,z.maxZ()+1),crop.color);}}
+     draw(matrices,buffers.getBuffer(RenderLayer.getLines()),new Box(chest.pos()).expand(.04),0x6CB7FF);
+    for(var water:f.config().water(sc))draw(matrices,buffers.getBuffer(RenderLayer.getLines()),new Box(water.minX(),water.minY(),water.minZ(),water.maxX()+1,water.maxY()+1,water.maxZ()+1),0x38C9ED);
+    if(draft!=null&&draft.scope().equals(sc))draw(matrices,buffers.getBuffer(RenderLayer.getLines()),new Box(draft.minX(),draft.minY(),draft.minZ(),draft.maxX()+1,draft.maxY()+2,draft.maxZ()+1),0xFFE185);
+    if(editing(c)&&resizing!=null){var z=resizing;draw(matrices,buffers.getBuffer(RenderLayer.getLines()),new Box(z.minX(),z.minY(),z.minZ(),z.maxX()+1,z.maxY()+2,z.maxZ()+1).expand(.035),0x88EE78);}
+    if(editing(c)&&first!=null){draw(matrices,buffers.getBuffer(RenderLayer.getLines()),new Box(first).expand(.04),crop.color);if(c.crosshairTarget instanceof net.minecraft.util.hit.BlockHitResult hit){var z=FarmConfig.Zone.of(sc,first,mode==Mode.BUILD?hit.getBlockPos():ground(c,hit.getBlockPos()),crop);draw(matrices,buffers.getBuffer(RenderLayer.getLines()),new Box(z.minX(),z.minY(),z.minZ(),z.maxX()+1,z.maxY()+2,z.maxZ()+1),crop.color);}}
    }
-   if(target!=null)draw(matrices,vertices,new Box(target).expand(.035),0xFFBD55);
-   if(approach!=null&&!approach.equals(target))draw(matrices,vertices,new Box(approach).expand(.025),0x58DEFF);
-   for(int i=1;i<route.size();i++){var a=route.get(i-1);var b=route.get(i);int steps=Math.max(1,(int)Math.ceil(a.distanceTo(b)*5));for(int k=0;k<=steps;k++){var v=a.lerp(b,k/(double)steps);draw(matrices,vertices,new Box(v.x-.045,v.y-.025,v.z-.045,v.x+.045,v.y+.025,v.z+.045),0x88EE78);}}
-   matrices.pop();
+   if(target!=null)draw(matrices,buffers.getBuffer(RenderLayer.getLines()),new Box(target).expand(.035),0xFFBD55);
+   if(approach!=null&&!approach.equals(target))draw(matrices,buffers.getBuffer(RenderLayer.getLines()),new Box(approach).expand(.025),0x58DEFF);
+   for(int i=1;i<route.size();i++){var a=route.get(i-1);var b=route.get(i);int steps=Math.max(1,(int)Math.ceil(a.distanceTo(b)*5));for(int k=0;k<=steps;k++){var v=a.lerp(b,k/(double)steps);draw(matrices,buffers.getBuffer(RenderLayer.getLines()),new Box(v.x-.045,v.y-.025,v.z-.045,v.x+.045,v.y+.025,v.z+.045),0x88EE78);}}
+   buffers.draw();matrices.pop();
   });
+ }
+ private static VertexConsumerProvider.Immediate overlay;
+ private static VertexConsumerProvider.Immediate overlayBuffers(){
+  if(overlay==null)overlay=VertexConsumerProvider.immediate(new BufferBuilder(4096));
+  return overlay;
  }
  private static final int[][] CUBE_FACES={{0,1,3,2},{4,6,7,5},{0,4,5,1},{2,3,7,6},{0,2,6,4},{1,5,7,3}};
  private static void ghost(net.minecraft.client.util.math.MatrixStack matrices,VertexConsumer out,BlockPos pos,int rgb){

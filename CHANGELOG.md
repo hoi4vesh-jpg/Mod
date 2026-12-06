@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.73
+- Stage farm storage edits, resume paused work after saving, and reacquire overlay lines after switching render layers.
+- Retry harvest unloading, report unavailable storage and return spare mining tools to storage.
+
 ## 0.1.0-alpha.72
 - Hold isolated carts behind a temporary bumper while servicing the dry front of a wet bed. Close the facade and dismantle a builder-placed bumper when done.
 - Confirm rail placement separately from cart arrival, avoid searching for a route into closed collectors and check interactive supports.
