@@ -25,8 +25,9 @@ final class FarmBuilder {
     private RouteAttempt attempt;
     private List<RouteAttempt> clearingRoute=List.of();
     private BlockPos accessStep,approachOrigin;
-    private boolean travelingToSite,descending,approachBlocked,accessMining;
-    private long nextApproach,nextPlan,routeStarted;
+    private boolean travelingToSite,descending,approachBlocked,accessMining,existingDescent;
+    private long nextApproach,nextPlan,routeStarted,nextExistingDescent,manualUntil;
+    private final Map<Item,Long> toolRetry=new HashMap<>();
 
     private final Set<RouteAttempt> unreachable = new HashSet<>();
     private boolean walking, checking, aimed;
@@ -97,7 +98,7 @@ final class FarmBuilder {
     void interrupt(MinecraftClient c) {
         walk.stop(c);releaseSneak(c);
         if (c.interactionManager!=null && job!=null && breaking(job)) c.interactionManager.cancelBlockBreaking();
-        walking=checking=aimed=escapingPit=travelingToSite=descending=accessMining=false;accessStep=null;clearingRoute=List.of();water.interrupt();job=null;unreachable.clear();checkedMaterials=false;pending.clear();missingSupply.clear();scanned=false;
+        walking=checking=aimed=escapingPit=travelingToSite=descending=accessMining=existingDescent=false;accessStep=null;clearingRoute=List.of();water.interrupt();job=null;unreachable.clear();checkedMaterials=false;pending.clear();missingSupply.clear();scanned=false;
     }
 
     private FarmLayout.Cell role(BlockPos p) {return FarmLayout.cell(zone,p);}
@@ -471,6 +472,16 @@ final class FarmBuilder {
         }
         return true;
     }
+    private boolean followExistingDescent(MinecraftClient c,int completed){
+        var feet=c.player.getBlockPos();var entry=siteEntry(feet);
+        if(feet.getY()<=entry.getY()+1||c.world.getTime()<nextExistingDescent||!walk.beginLowerLanding(c,entry))return false;
+        nextExistingDescent=c.world.getTime()+200;
+        approachOrigin=feet;descending=true;existingDescent=true;
+        farm.buildTarget(entry,null);farm.buildStatus("Ищу готовый спуск к стройке",completed);
+        farm.log("BUILD_LOOK_FOR_STAIRS from="+feet.toShortString()+" landing="+entry.toShortString());
+        return true;
+    }
+
     private boolean openDescent(MinecraftClient c,int completed){
         var feet=c.player.getBlockPos();
         if(!c.player.isOnGround()||feet.getY()<=zone.minY()+1||feet.getY()>zone.minY()+32)return false;
@@ -555,7 +566,7 @@ final class FarmBuilder {
         if (occupied!=null && !unreachable.contains(new RouteAttempt(occupied,null)) && walk.beginStepAside(c,occupied.pos())) {
             job=occupied;farm.buildTarget(job.pos(),null);attempt=new RouteAttempt(job,null);walking=true;farm.buildStatus("Освобождаю место для работы",completed);return;
         }
-        if(approachBlocked&&openDescent(c,completed))return;
+        if(approachBlocked&&(followExistingDescent(c,completed)||openDescent(c,completed)))return;
         if (routeJob!=null) {
             if(!stocked.contains(routeJob)&&!breaking(routeJob)){
                 if(routeJob.work()==Work.WATER&&water.begin(c))return;
@@ -588,7 +599,7 @@ final class FarmBuilder {
         Job blocked=jobs.get(0);
         farm.buildTarget(blocked.pos(),null);
         if(c.world.getTime()>=pitRetry&&walk.beginPitEscape(c)){escapingPit=true;farm.buildStatus("Выхожу из ямы",completed);return;}
-        if(openDescent(c,completed))return;
+        if(followExistingDescent(c,completed)||openDescent(c,completed))return;
         nextPlan=c.world.getTime()+100;unreachable.clear();
         farm.log("BUILD_ACCESS_WAIT feet="+c.player.getBlockPos().toShortString()+" target="+blocked.pos().toShortString()+" jobs="+pending.size());
         farm.buildStatus("Нет прохода к "+blocked.pos().toShortString()+" • повторю поиск",completed);
@@ -651,6 +662,23 @@ final class FarmBuilder {
         if(!error.isEmpty()){farm.buildPause(c,error);return;}
         int index=slot(c,job,false);
         if(index<0&&job.work()==Work.WATER&&water.begin(c))return;
+        if(index<0&&breaking(job)){
+            var state=c.world.getBlockState(job.pos());
+            if(state.isToolRequired()||job.work()==Work.ACCESS_CLEAR){
+                long now=c.world.getTime();var material=state.getBlock().asItem();
+                if(now>=toolRetry.getOrDefault(material,0L)){
+                    toolRetry.put(material,now+100);
+                    boolean started=farm.fetchBuildTool(c,s->usable(new Job(Work.CLEAR,BlockPos.ORIGIN),state,s,false));
+                    farm.log("BUILD_TOOL_REQUEST block="+job.pos().toShortString()+" state="+state+" started="+started);
+                    if(started){accessMining=false;job=null;return;}
+                }
+                if(state.isToolRequired()){
+                    cooldowns.put(job,now+60);
+                    farm.buildStatus("Нужен инструмент для "+state.getBlock().getName().getString(),Math.max(0,(int)farm.total()-pending.size()));
+                    accessMining=false;job=null;return;
+                }
+            }
+        }
         if(index<0&&!breaking(job)&&restock(c,job))return;
         if(index<0&&breaking(job))index=slot(c,job,true);
         if(index<0&&breaking(job)){
@@ -707,7 +735,17 @@ final class FarmBuilder {
         releaseSneak(c);deadline=50;checking=true;
     }
 
+    private void yieldMovement(MinecraftClient c){
+        if(c.world.getTime()>=manualUntil)farm.buildLog("BUILD_MANUAL feet="+c.player.getBlockPos().toShortString());
+        interrupt(c);manualUntil=c.world.getTime()+20;
+        farm.buildStatus("Ручное управление • продолжу после отпускания клавиш",Math.max(0,(int)farm.total()-pending.size()));
+    }
+
     void tick(MinecraftClient c) {
+        if(c.world.getTime()<manualUntil){
+            if(walk.manualInput(c)||c.options.forwardKey.isPressed())manualUntil=c.world.getTime()+20;
+            return;
+        }
         if(water.active()){water.tick(c);return;}
         if(travelingToSite||descending){
             var result=walk.tick(c);
@@ -716,15 +754,15 @@ final class FarmBuilder {
                 return;
             }
             if(result==WarehouseWalk.Result.BLOCKED&&walk.failure().contains("вмешательство")){
-                farm.buildPause(c,"Ручное управление");return;
+                yieldMovement(c);return;
             }
             var at=c.player.getBlockPos();
             farm.log("BUILD_ACCESS_ROUTE result="+result+" from="+approachOrigin.toShortString()+" to="+at.toShortString()+" reason="+walk.failure());
             if(travelingToSite)nextApproach=c.world.getTime()+(at.equals(approachOrigin)?100:5);
-            if(descending&&result==WarehouseWalk.Result.BLOCKED){
+            if(descending&&result==WarehouseWalk.Result.BLOCKED&&!existingDescent){
                 nextPlan=c.world.getTime()+20;landingRetry.put(accessStep,c.world.getTime()+160);accessStep=null;
             }else if(descending){unreachable.clear();accessStep=null;}
-            travelingToSite=descending=false;return;
+            travelingToSite=descending=existingDescent=false;return;
         }
         if(escapingPit){
             var result=walk.tick(c);
@@ -742,7 +780,7 @@ final class FarmBuilder {
                 return;
             }
             if (result==WarehouseWalk.Result.BLOCKED) {
-                if (walk.failure().contains("вмешательство")) {farm.buildPause(c,"Ручное управление");return;}
+                if (walk.failure().contains("вмешательство")) {yieldMovement(c);return;}
                 farm.log("BUILD_ROUTE_BLOCKED "+job+" approach="+attempt.approach()+" reason="+walk.failure());
                 if(clearingRoute.isEmpty())unreachable.add(attempt);
                 else unreachable.addAll(clearingRoute);
@@ -752,7 +790,7 @@ final class FarmBuilder {
             }
             clearingRoute=List.of();walking=false;job=null;return;
         }
-        if (walk.manualInput(c) || c.options.forwardKey.isPressed()) {farm.buildPause(c,"Ручное управление");return;}
+        if (walk.manualInput(c) || c.options.forwardKey.isPressed()) {yieldMovement(c);return;}
         if (aimed) {
             aimed=false;
             var ray=c.player.raycast(4.5,1,false);

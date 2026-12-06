@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.81
+- Calculate stepped descents at the actual tread height and seek existing stairs before cutting an approach. Temporarily yield to movement keys during field construction.
+- Find suitable digging tools in both supply and construction chests before clearing hard blocks. Record the chest search and preserve existing treads in the survival regression.
+
 ## 0.1.0-alpha.80
 - Route distant field construction in segments and validate terrain once loaded. Search groups of excavation targets and cut a safe one-block descent inside the selected footprint when needed.
 - Keep clearing independently of missing materials, distinguish route calculation from movement and retry an inaccessible site without cancelling the project.

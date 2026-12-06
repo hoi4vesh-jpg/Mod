@@ -30,6 +30,7 @@ public final class RepairScenario implements ClientModInitializer {
    if(System.currentTimeMillis()-launch>120000)throw new IllegalStateException("Fixture did not load. Screen "+client.currentScreen);
    return;
   }
+  if(stage==3){stairsAndTools(client);return;}
   if(stage==2){excavate(client);return;}
   if(plan==null){
    plan=Blueprint.create(Blueprint.Design.CANE,1,Blocks.COBBLESTONE,new BlockPos(stage*24,80,0),0,false,Blocks.DIRT,stage==1,
@@ -119,9 +120,52 @@ public final class RepairScenario implements ClientModInitializer {
   for(var p:BlockPos.iterate(134,82,-4,142,82,4)){
    if(client.world.getBlockState(p).isAir()){
     System.out.println("FARM_DESCENT_SCENARIO_OK");
-    System.out.println("CRAFT_ASSISTANT_SURVIVAL_REPAIR_OK");client.scheduleStop();return;
+    farm.reset(client);stage=3;started=false;fixtureReady=false;ticks=0;
+    var server=client.getServer();var uuid=client.player.getUuid();
+    server.execute(()->{
+     var w=server.getOverworld();
+     for(var floor:BlockPos.iterate(168,80,-6,196,80,6))w.setBlockState(floor,Blocks.STONE.getDefaultState());
+     for(var floor:BlockPos.iterate(168,84,-1,175,84,1))w.setBlockState(floor,Blocks.STONE.getDefaultState());
+     for(int i=1;i<=8;i++){
+      int height=84-i/2;
+      w.setBlockState(new BlockPos(175+i,height,0),i%2==0?Blocks.STONE.getDefaultState():Blocks.STONE_SLAB.getDefaultState());
+     }
+     for(int x=175;x<=183;x++)for(int y=81;y<=86;y++){
+      w.setBlockState(new BlockPos(x,y,-1),Blocks.STONE.getDefaultState());
+      w.setBlockState(new BlockPos(x,y,1),Blocks.STONE.getDefaultState());
+     }
+     w.setBlockState(new BlockPos(171,85,0),Blocks.CHEST.getDefaultState());
+     if(w.getBlockEntity(new BlockPos(171,85,0)) instanceof net.minecraft.inventory.Inventory chest)
+      chest.setStack(0,new ItemStack(Items.DIAMOND_PICKAXE));
+     w.setBlockState(new BlockPos(187,82,0),Blocks.STONE.getDefaultState());
+     var player=server.getPlayerManager().getPlayer(uuid);
+     player.getInventory().clear();player.teleport(w,174.5,85,.5,0,0);
+     fixtureReady=true;
+    });return;
    }
   }
+ }
+ private void stairsAndTools(MinecraftClient client){
+  if(!fixtureReady)return;
+  var farm=CraftAssistantClient.FARM;
+  var rock=new BlockPos(187,82,0);
+  if(++ticks>1800)throw new IllegalStateException("Stairs and tool pickup timed out: "+farm.status()+" at "+client.player.getPos()+" pick="+client.player.getInventory().count(Items.DIAMOND_PICKAXE));
+  if(!started){
+   if(client.player.getBlockX()!=174||!client.world.getBlockState(rock).isOf(Blocks.STONE))return;
+   var scope=com.example.craftassistant.storage.StorageConfig.scope(client);
+   farm.config().chest(scope,new BlockPos(171,85,0),true,false);
+   var zone=com.example.craftassistant.farm.FarmConfig.Zone.of(scope,new BlockPos(185,80,-3),new BlockPos(193,80,3),
+       com.example.craftassistant.farm.FarmRules.Crop.WART);
+   String error=farm.rebuild(client,zone,null);
+   if(!error.isEmpty())throw new IllegalStateException("Stair site did not start: "+error);
+   started=true;System.out.println("FARM_STAIRS_TOOL_STARTED");return;
+  }
+  if(ticks%100==0)System.out.println("FARM_STAIRS_TOOL_PROGRESS "+client.player.getPos()+" "+farm.status());
+  if(!client.world.getBlockState(rock).isAir()||client.player.getInventory().count(Items.DIAMOND_PICKAXE)!=1)return;
+  for(int i=1;i<=8;i++)if(!client.world.getBlockState(new BlockPos(175+i,84-i/2,0)).isOf(i%2==0?Blocks.STONE:Blocks.STONE_SLAB))
+   throw new IllegalStateException("Existing tread was removed at step "+i);
+  System.out.println("FARM_STAIRS_TOOL_OK");
+  System.out.println("CRAFT_ASSISTANT_SURVIVAL_REPAIR_OK");client.scheduleStop();
  }
  private int count(MinecraftClient c,BlockPos rail){
   return c.world.getEntitiesByClass(HopperMinecartEntity.class,new Box(rail),e->rail.equals(e.getBlockPos())).size();
