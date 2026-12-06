@@ -292,6 +292,13 @@ final class BlueprintBuilder {
      if(c.world.getBlockState(stop).isAir()&&retry.getOrDefault(stop,0L)<=now)bumperTask=new Blueprint.Cell(stop,plan.material(),null,0);
      continue;
     }
+    // From a floor two levels below the top of the bumper the player cannot look
+    // down into the rail bay. Build the first stair before searching for its face.
+    var step=stop.add(stop.subtract(pos)).down();
+    if(c.player.getBlockY()<stop.getY()&&plan.at(step)==null&&!protectedPosition(c,step)
+        &&c.world.getBlockState(step).isAir()&&solid(c,step.down())&&retry.getOrDefault(step,0L)<=now){
+     bumperTask=new Blueprint.Cell(step,plan.material(),null,0);continue;
+    }
     if(!bufferReady(c,rail))continue;
     for(int y=2;y>=1;y--){
      var head=pos.up(y);var pane=plan.at(head);
@@ -332,6 +339,7 @@ final class BlueprintBuilder {
   }
   if(cartBed(cell)&&!done(c,plan.at(pos.down()),c.world.getBlockState(pos.down())))return false;
   if(cell.block()==Blocks.RAIL){
+   if(!windows.containsKey(pos)&&!shafts.contains(pos)&&blockedColumn(c,pos))return false;
    if(!plan.at(pos.down()).matches(c.world.getBlockState(pos.down())))return false;
    if(windows.containsKey(pos)&&!c.world.getBlockState(windows.get(pos)).isAir())return false;
    if(buffered.contains(pos)&&!bufferReady(c,pos))return false;
