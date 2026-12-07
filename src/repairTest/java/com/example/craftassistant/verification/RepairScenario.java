@@ -30,6 +30,7 @@ public final class RepairScenario implements ClientModInitializer {
    if(System.currentTimeMillis()-launch>120000)throw new IllegalStateException("Fixture did not load. Screen "+client.currentScreen);
    return;
   }
+  if(stage==4){foodAndBerries(client);return;}
   if(stage==3){stairsAndTools(client);return;}
   if(stage==2){excavate(client);return;}
   if(plan==null){
@@ -172,6 +173,48 @@ public final class RepairScenario implements ClientModInitializer {
   for(int i=1;i<=8;i++)if(!client.world.getBlockState(new BlockPos(175+i,84-i/2,0)).isOf(i%2==0?Blocks.STONE:Blocks.STONE_SLAB))
    throw new IllegalStateException("Existing tread was removed at step "+i);
   System.out.println("FARM_STAIRS_TOOL_OK");
+  farm.reset(client);stage=4;ticks=0;started=false;fixtureReady=false;sawOpen=false;
+  var server=client.getServer();var uuid=client.player.getUuid();
+  server.execute(()->{
+   var world=server.getOverworld();
+   for(var pos:BlockPos.iterate(new BlockPos(200,80,-5),new BlockPos(224,80,5)))
+    world.setBlockState(pos,Blocks.DIRT.getDefaultState());
+   for(int x=210;x<=215;x++)
+    world.setBlockState(new BlockPos(x,81,1),Blocks.SWEET_BERRY_BUSH.getDefaultState().with(SweetBerryBushBlock.AGE,3));
+   world.setBlockState(new BlockPos(203,81,0),Blocks.CHEST.getDefaultState());
+   var foodChest=new BlockPos(209,81,-2);
+   world.setBlockState(foodChest,Blocks.CHEST.getDefaultState());
+   if(world.getBlockEntity(foodChest) instanceof net.minecraft.inventory.Inventory inventory)
+    inventory.setStack(0,new ItemStack(Items.GOLDEN_CARROT,8));
+   var player=server.getPlayerManager().getPlayer(uuid);
+   player.getInventory().clear();player.getInventory().setStack(0,new ItemStack(Items.IRON_HOE));
+   player.teleport(world,205.5,81,.5,0,0);
+   player.getHungerManager().setFoodLevel(7);
+   fixtureReady=true;
+  });
+ }
+ private void foodAndBerries(MinecraftClient client){
+  if(!fixtureReady)return;
+  var farm=CraftAssistantClient.FARM;
+  var bush=new BlockPos(210,81,1);
+  int hunger=client.player.getHungerManager().getFoodLevel();
+  if(++ticks>900)throw new IllegalStateException("Food or berry harvest timed out: "+farm.status()+" hunger="+hunger+" pos="+client.player.getPos());
+  if(!started){
+   if(client.player.getBlockX()!=205||hunger!=7||!client.world.getBlockState(bush).isOf(Blocks.SWEET_BERRY_BUSH))return;
+   var scope=com.example.craftassistant.storage.StorageConfig.scope(client);
+   farm.config().chest(scope,new BlockPos(203,81,0),true,true);
+   farm.config().chest(scope,new BlockPos(209,81,-2),true,true);
+   var crop=com.example.craftassistant.farm.FarmRules.Crop.BERRY;
+   var zone=com.example.craftassistant.farm.FarmConfig.Zone.of(scope,bush.down(),new BlockPos(215,80,1),crop);
+   if(!farm.config().add(zone))throw new IllegalStateException("Berry field setup failed");
+   farm.start(client,crop);started=true;return;
+  }
+  if(client.player.currentScreenHandler instanceof net.minecraft.screen.GenericContainerScreenHandler chest
+      &&client.player.getBlockX()==205&&chest.getSlot(0).getStack().isEmpty())sawOpen=true;
+  if(hunger<13||client.player.getInventory().count(Items.SWEET_BERRIES)==0
+      ||client.world.getBlockState(bush).get(SweetBerryBushBlock.AGE)!=1)return;
+  if(!sawOpen)throw new IllegalStateException("Expected the first, empty food chest to be checked");
+  System.out.println("FARM_FOOD_AND_BERRIES_OK");
   System.out.println("CRAFT_ASSISTANT_SURVIVAL_REPAIR_OK");client.scheduleStop();
  }
  private int count(MinecraftClient c,BlockPos rail){

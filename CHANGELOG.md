@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.85
+
+- Check marked construction and supply chests in one food search and resume the interrupted farm action after eating.
+- Give meals their own client-tick timers and log blocked attempts and food transfers.
+- Follow berry rows in a fixed direction and collect nearby drops in batches and at the end of the field.
+
 ## 0.1.0-alpha.84
 
 - Complete a single hoe search across marked supply and harvest storage before going back to the field.

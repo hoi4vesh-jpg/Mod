@@ -20,6 +20,27 @@ class FarmRouteAndLayoutTest {
         assertEquals(zone.size(), seen.size());
     }
 
+    @Test void manualBerrySweepFollowsActualRowsInsteadOfSelectionShape() {
+        var zone=FarmConfig.Zone.of("s",new BlockPos(0,55,0),new BlockPos(8,55,23),FarmRules.Crop.BERRY);
+        var player=new BlockPos(6,56,19);
+        boolean alongX=FarmSweep.berryRunsAlongX(zone,player,p->p.getZ()%2==1);
+        assertTrue(alongX);
+        assertFalse(FarmSweep.berryRunsAlongX(zone,player,p->p.getX()%2==1));
+        var sweep=new FarmSweep(zone,player,alongX);
+        var seen=new HashSet<BlockPos>();
+        while(sweep.nextTile(player)){
+            assertEquals(1,sweep.cells().stream().mapToInt(BlockPos::getZ).distinct().count());
+            assertTrue(sweep.cells().stream().allMatch(seen::add));
+        }
+        assertEquals(zone.size(),seen.size());
+    }
+
+    @Test void berryRowDirectionKeepsTheStartingEndUntilTheRowIsFinished() {
+        var ends=java.util.List.of(new BlockPos(1,55,3),new BlockPos(8,55,3),new BlockPos(12,55,3));
+        assertEquals(-1,FarmSweep.berryDirection(ends,new BlockPos(11,55,2),true));
+        assertEquals(1,FarmSweep.berryDirection(ends,new BlockPos(3,55,2),true));
+    }
+
     @Test void newWartFieldsKeepBedsNearLitAisles() {
         var selection=FarmConfig.Zone.of("s",new BlockPos(0,20,0),new BlockPos(18,20,25),FarmRules.Crop.WART);
         var plan=FarmLayout.plan(selection);
