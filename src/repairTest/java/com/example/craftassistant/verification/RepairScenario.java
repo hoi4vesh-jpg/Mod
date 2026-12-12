@@ -1,6 +1,7 @@
 package com.example.craftassistant.verification;
 
 import com.example.craftassistant.CraftAssistantClient;
+import com.example.craftassistant.storage.*;
 import com.example.craftassistant.farm.Blueprint;
 import com.example.craftassistant.farm.BuildPalette;
 import java.util.Comparator;
@@ -31,6 +32,7 @@ public final class RepairScenario implements ClientModInitializer {
    if(System.currentTimeMillis()-launch>120000)throw new IllegalStateException("Fixture did not load. Screen "+client.currentScreen);
    return;
   }
+  if(stage==7){warehouse(client);return;}
   if(stage==6){craftRecovery(client);return;}
   if(stage==5){
    if(++ticks<3)return;
@@ -249,6 +251,76 @@ public final class RepairScenario implements ClientModInitializer {
    throw new IllegalStateException("Craft conservation failed "+craft.status()+" replay="+rejectedPickup+" repair="+alteredGrid
      +" ingots="+inventory.count(Items.IRON_INGOT)+" blocks="+inventory.count(Items.IRON_BLOCK));
   System.out.println("CRAFT_GRID_RECOVERY_OK 199 -> 22 + 1 ticks="+ticks);
+  if(client.currentScreen!=null)client.player.closeHandledScreen();
+  stage=7;ticks=0;started=false;fixtureReady=false;
+  var server=client.getServer();var uuid=client.player.getUuid();
+  server.execute(()->{
+   var world=server.getOverworld();var player=server.getPlayerManager().getPlayer(uuid);
+   player.getInventory().clear();player.currentScreenHandler.sendContentUpdates();
+   for(var floor:BlockPos.iterate(new BlockPos(215,80,-3),new BlockPos(234,80,4))){
+    world.setBlockState(floor,Blocks.STONE.getDefaultState());
+    for(int h=1;h<=3;h++)world.setBlockState(floor.up(h),Blocks.AIR.getDefaultState());
+   }
+   player.teleport(world,217.5,81,.5,0,0);
+   for(var p:java.util.List.of(input,stone,wood,ignored))
+    world.setBlockState(p,Blocks.CHEST.getDefaultState());
+   var chest=(net.minecraft.inventory.Inventory)world.getBlockEntity(input);
+   chest.setStack(0,new ItemStack(Items.COBBLESTONE,64));
+   chest.setStack(1,new ItemStack(Items.COBBLESTONE,7));
+   chest.setStack(2,new ItemStack(Items.OAK_LOG,25));
+   ((net.minecraft.inventory.Inventory)world.getBlockEntity(ignored)).setStack(0,new ItemStack(Items.DIAMOND,4));
+   fixtureReady=true;
+  });
+ }
+ private final BlockPos input=new BlockPos(218,81,2),stone=new BlockPos(224,81,2),wood=new BlockPos(231,81,2),ignored=new BlockPos(221,81,2);
+ private boolean walked,sawTarget;
+ private volatile String warehouseResult;
+ private void warehouse(MinecraftClient client){
+  var sorter=CraftAssistantClient.SORTER;var cfg=sorter.config();String sc=StorageConfig.scope(client);
+  if(++ticks>1300)throw new IllegalStateException("Warehouse timeout: "+sorter.status()+" target="+sorter.target());
+  if(!started){
+   if(!fixtureReady||client.currentScreen!=null||!StorageAssistant.container(client,wood)||client.player.getInventory().count(Items.IRON_BLOCK)>0)return;
+   cfg.addZone(sc,input,stone,null,false,true);
+   var local=cfg.selected(sc,input);
+   var zone=local.withBlock(ignored,false).withBlock(wood,true);
+   cfg.resize(local,zone,Map.of(input,new StorageConfig.Role(null,true,false),wood,new StorageConfig.Role(StorageRules.Category.WOOD,false,false)));
+   cfg.addZone(sc,input.add(4000,0,0),stone.add(4000,0,0),null,false,true);
+   if(!zone.equals(cfg.selected(sc,input)))throw new IllegalStateException("Remote warehouse selected");
+   cfg.visible(true);
+   StorageEdit.resizeInWorld(client,zone,zone);
+   started=true;ticks=0;return;
+  }
+  if(ticks<8)return;
+  if(ticks==8){
+   StorageEdit.endResize();sorter.start(client,StorageAssistant.Source.AUTO);return;
+  }
+  if(ticks%100==0)System.out.println("WAREHOUSE_PROGRESS "+sorter.status()+" pos="+client.player.getPos()+" goal="+sorter.target());
+  if(sorter.suspended())throw new IllegalStateException("Unexpected warehouse pause "+sorter.status());
+  if(sorter.active()){
+   walked|=client.player.getX()>222;
+   if(sorter.target()!=null){
+    sawTarget=true;
+    if(!java.util.List.of(input,stone,wood).contains(sorter.target()))throw new IllegalStateException("Wrong target "+sorter.target());
+   }
+   return;
+  }
+  if(warehouseResult==null){
+   if(!walked||!sawTarget||sorter.surveyedCount()!=3||cfg.destination(sc,stone)!=StorageRules.Category.STONE
+     ||cfg.destination(sc,wood)!=StorageRules.Category.WOOD||cfg.generated(sc,wood))
+    throw new IllegalStateException("Warehouse assignment failed "+sorter.status()+" surveyed="+sorter.surveyedCount());
+   warehouseResult="checking";var server=client.getServer();
+   server.execute(()->{
+    var world=server.getOverworld();
+    var a=(net.minecraft.inventory.Inventory)world.getBlockEntity(input);
+    var b=(net.minecraft.inventory.Inventory)world.getBlockEntity(stone);
+    var d=(net.minecraft.inventory.Inventory)world.getBlockEntity(wood);
+    var e=(net.minecraft.inventory.Inventory)world.getBlockEntity(ignored);
+    warehouseResult=a.isEmpty()+" "+b.count(Items.COBBLESTONE)+" "+d.count(Items.OAK_LOG)+" "+e.count(Items.DIAMOND);
+   });return;
+  }
+  if(warehouseResult.equals("checking"))return;
+  if(!warehouseResult.equals("true 71 25 4"))throw new IllegalStateException("Warehouse contents "+warehouseResult+" "+sorter.status());
+  System.out.println("WAREHOUSE_SORT_OK "+warehouseResult+" ticks="+ticks);
   System.out.println("CRAFT_ASSISTANT_SURVIVAL_REPAIR_OK");client.scheduleStop();
  }
  private void foodAndBerries(MinecraftClient client){

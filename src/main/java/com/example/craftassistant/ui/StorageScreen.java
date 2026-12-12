@@ -70,7 +70,19 @@ public final class StorageScreen extends Screen {
             .dimensions(x+half+6,y+step*2,half,bh).build());
         addDrawableChild(WarehouseButton.builder(Text.literal("Автозона"),b->edit(com.example.craftassistant.storage.StorageEdit.Mode.AUTO_ZONE)).dimensions(x,y+step*3,half,bh).build());
         addDrawableChild(WarehouseButton.builder(Text.literal("Границы зон"),b->{if(!CraftAssistantClient.SORTER.hasJob())client.setScreen(new ZoneResizeScreen());else message="Сначала останови задачу.";}).dimensions(x+half+6,y+step*3,half,bh).build());
-        addDrawableChild(WarehouseButton.builder(Text.literal(CraftAssistantClient.SORTER.hasJob()?"Продолжить задачу":"Автосортировка зоны").styled(s->s.withColor(0x62C7FA)),b->{if(CraftAssistantClient.SORTER.hasJob())CraftAssistantClient.SORTER.resume(client);else start(StorageAssistant.Source.AUTO);}).dimensions(x,y+step*4,w,bh).build());
+        var zone=cfg.selected(StorageConfig.scope(client),client.player.getBlockPos());
+        var zones=cfg.zones(StorageConfig.scope(client));
+        boolean job=CraftAssistantClient.SORTER.hasJob();
+        int pad=job?0:26;
+        if(!job){
+            addDrawableChild(WarehouseButton.builder(Text.literal("<"),b->cycle(-1)).dimensions(x,y+step*4,24,bh).build());
+            addDrawableChild(WarehouseButton.builder(Text.literal(">"),b->cycle(1)).dimensions(x+w-24,y+step*4,24,bh).build());
+        }
+        String launch=job?"Продолжить задачу":zone==null?"Сначала выдели автозону":"Автосортировка • №"+(zones.indexOf(zone)+1);
+        addDrawableChild(WarehouseButton.builder(Text.literal(launch),b->{
+            if(CraftAssistantClient.SORTER.hasJob())CraftAssistantClient.SORTER.resume(client);
+            else start(StorageAssistant.Source.AUTO);
+        }).dimensions(x+pad,y+step*4,w-2*pad,bh).build());
         int third=(w-8)/3;
         addDrawableChild(WarehouseButton.builder(Text.literal("Инвентарь"),b->start(StorageAssistant.Source.INVENTORY)).dimensions(x,y+step*5,third,bh).build());
         addDrawableChild(WarehouseButton.builder(Text.literal("Кирка"),b->start(StorageAssistant.Source.PICKAXE)).dimensions(x+third+4,y+step*5,third,bh).build());
@@ -80,6 +92,13 @@ public final class StorageScreen extends Screen {
         addDrawableChild(WarehouseButton.builder(Text.literal("Зоны: "+(com.example.craftassistant.storage.StorageEdit.visible()?"видны":"скрыты")),b->{com.example.craftassistant.storage.StorageEdit.toggleVisible();b.setMessage(Text.literal("Зоны: "+(com.example.craftassistant.storage.StorageEdit.visible()?"видны":"скрыты")));}).dimensions(x,y+step*7,half,bh).build());
         addDrawableChild(WarehouseButton.builder(Text.literal("Назад"),b->client.setScreen(new CraftAssistantScreen())).dimensions(x+half+6,y+step*7,half,bh).build());
     }
+    private void cycle(int by){
+        var cfg=CraftAssistantClient.SORTER.config();var sc=StorageConfig.scope(client);var here=client.player.getBlockPos();
+        var near=cfg.zones(sc).stream().filter(z->z.automatic()&&z.distanceSquared(here)<=4096).toList();
+        if(near.isEmpty()){message="Рядом нет автозон.";return;}
+        cfg.select(near.get(Math.floorMod(near.indexOf(cfg.selected(sc,here))+by,near.size())));
+        clearChildren();init();
+    }
     private void edit(com.example.craftassistant.storage.StorageEdit.Mode mode){
         if(CraftAssistantClient.FARM.hasJob()||CraftAssistantClient.SORTER.hasJob()||CraftAssistantClient.AUTOMATION.isActive()||CraftAssistantClient.QUICK_AUTOMATION.isActive()){message="Сначала останови автоматизацию.";return;}
         com.example.craftassistant.storage.StorageEdit.start(client,mode,category);
@@ -87,6 +106,8 @@ public final class StorageScreen extends Screen {
     private void start(StorageAssistant.Source source){
         if(CraftAssistantClient.AUTOMATION.isActive()||CraftAssistantClient.QUICK_AUTOMATION.isActive()){message="Останови автокрафт перед сортировкой.";return;}
         com.example.craftassistant.storage.StorageEdit.stop();
+        if(source==StorageAssistant.Source.AUTO&&!com.example.craftassistant.storage.StorageEdit.visible())
+            com.example.craftassistant.storage.StorageEdit.toggleVisible();
         CraftAssistantClient.SORTER.start(client,source);
     }
     @Override public void render(DrawContext ctx,int mouseX,int mouseY,float delta){
@@ -96,7 +117,7 @@ public final class StorageScreen extends Screen {
         super.render(ctx,mouseX,mouseY,delta);
         if(!dropdown&&!settings&&width>=330&&height>=200){int xx=(width-Math.min(346,width-12))/2+4;int step=Math.max(13,Math.min(26,(height-48)/8));
             ctx.drawItem(new net.minecraft.item.ItemStack(net.minecraft.item.Items.CHEST),xx,40+step+Math.max(0,(step-18)/2));
-            ctx.drawItem(new net.minecraft.item.ItemStack(net.minecraft.item.Items.COMPASS),xx,40+step*4+Math.max(0,(step-18)/2));
+            ctx.drawItem(new net.minecraft.item.ItemStack(net.minecraft.item.Items.COMPASS),xx+(CraftAssistantClient.SORTER.hasJob()?0:26),40+step*4+Math.max(0,(step-18)/2));
         }
         int panelWidth=Math.min(346,width-12),left=(width-panelWidth)/2,step=Math.max(13,Math.min(26,(height-48)/8));
         if(dropdown&&step>=17){
@@ -109,7 +130,10 @@ public final class StorageScreen extends Screen {
         }else if(!settings&&height>=200){ctx.drawItem(icon(category),left+4,40+Math.max(0,(step-18)/2));}
         ctx.drawCenteredTextWithShadow(textRenderer,Text.literal("STORAGE  /  СКЛАД").styled(style->style.withBold(true)),width/2,10,0xE2F2FF);
         var cfg=CraftAssistantClient.SORTER.config();String scope=StorageConfig.scope(client);
-        ctx.drawCenteredTextWithShadow(textRenderer,Text.literal("Сундуки: "+cfg.points(scope).size()+"  •  Зоны: "+cfg.zones(scope).size()),width/2,24,0x9CAFC5);
+        var zone=CraftAssistantClient.SORTER.jobZone();
+        if(zone==null)zone=cfg.selected(scope,client.player.getBlockPos());
+        String info=zone==null?"Зон: "+cfg.zones(scope).size():"№"+(cfg.zones(scope).indexOf(zone)+1)+"  "+zone.corners();
+        ctx.drawCenteredTextWithShadow(textRenderer,Text.literal(info),width/2,24,0x9CAFC5);
         if(!dropdown&&!settings&&height>250)ctx.drawCenteredTextWithShadow(textRenderer,Text.literal(message.isEmpty()?CraftAssistantClient.SORTER.status():message),width/2,height-13,0xA7D8EC);
     }
     public static net.minecraft.item.ItemStack icon(StorageRules.Category category){

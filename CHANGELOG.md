@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.88
+
+- Run auto layout only in the selected nearby warehouse, refresh stock on new surveys and pause with a location if chunks are missing. Show the real target, distance and action in the HUD and route log.
+- Persist zone visibility, highlight the selected bounds during editing, preview corner selection, support individual additions and exclusions and edit roles for both halves of a chest. Enter or F7 saves the draft. NumPad 1 cancels it.
+- Test legacy zone data and a survival warehouse with a remote zone, movement, a fixed chest, an automatic assignment and an excluded chest.
+
 ## 0.1.0-alpha.87
 
 - Replay a rejected click only when the same table, cursor and every tracked slot match its pre-click snapshot. Pace stack boundaries and slow individual actions after corrections, then accelerate on clean batches.

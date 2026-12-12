@@ -17,6 +17,12 @@ public final class ZoneDiscovery {
         int px=c.player.getBlockX()>>4,pz=c.player.getBlockZ()>>4;
         long missing=0;BlockPos frontier=null;long best=Long.MAX_VALUE;
         for(var z:zones){
+            for(var cell:z.added()){
+                var pos=cell.pos();
+                if(c.world.isChunkLoaded(pos)){
+                    if(StorageAssistant.container(c,pos))containers.add(pos);
+                }else{missing++;if(frontier==null)frontier=pos;}
+            }
             int minX=z.minX()>>4,maxX=z.maxX()>>4,minZ=z.minZ()>>4,maxZ=z.maxZ()>>4;
             long total=(maxX-(long)minX+1)*(maxZ-(long)minZ+1);
             for(int x=Math.max(minX,px-radius);x<=Math.min(maxX,px+radius);x++)

@@ -306,7 +306,10 @@ public final class WarehouseWalk {
   pickupPoint=point;goals=List.of(item);frontierSearch=true;pickupSearch=true;
   requiredFace=null;replans=0;startSearch(c);return true;
  }
+ private BlockPos resolvedGoal;
+ public BlockPos resolvedGoal(){return resolvedGoal;}
  private void startSearch(MinecraftClient c){
+  resolvedGoal=null;
   resetSearch(c);release(c);route=List.of();
   var start=origin(c);searchOrigin=start;settleTicks=0;awaitingGround=false;
   search=new Route3D.Search(start,p->edges(c,p),p->{
@@ -323,7 +326,10 @@ public final class WarehouseWalk {
     if(exactStand)return pos(p).equals(target);return pickupSearch?PickupReach.overlaps(p.x()+.5,height(p),p.z()+.5,pickupPoint.x,pickupPoint.y,pickupPoint.z):dist(p,target)<2;}
    if(placement!=null&&new net.minecraft.util.math.Box(placement).intersects(body(p.x()+.5,height(p),p.z()+.5)))return false;
    var eye=new Vec3d(p.x()+.5,height(p)+((lowerSide||crouchEye)?1.27:1.62),p.z()+.5);
-   return goals.stream().filter(t->eye.squaredDistanceTo(Vec3d.ofCenter(t))<=25).anyMatch(t->visible(c,eye,t,requiredFace,lowerSide)!=null);
+   for(var t:goals)if(eye.squaredDistanceTo(Vec3d.ofCenter(t))<=25&&visible(c,eye,t,requiredFace,lowerSide)!=null){
+    resolvedGoal=t;return true;
+   }
+   return false;
   },p->goals.stream().mapToDouble(t->dist(p,t)).min().orElse(0),pickupSearch?pickupSearchBudget:steppingAside||escapingPit?72:10000);
  }
  private Result recover(MinecraftClient c,String why){

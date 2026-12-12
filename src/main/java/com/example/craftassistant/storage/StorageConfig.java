@@ -15,12 +15,63 @@ public final class StorageConfig {
     public record Point(String scope,int x,int y,int z,StorageRules.Category category,boolean dirty,boolean generated) {
         public BlockPos pos() { return new BlockPos(x,y,z); }
     }
-    public record Zone(String scope,int minX,int minY,int minZ,int maxX,int maxY,int maxZ,StorageRules.Category category,boolean dirty,boolean automatic) {
-        public boolean contains(BlockPos p) {
+    public record Cell(int x,int y,int z) {
+        Cell(BlockPos p){this(p.getX(),p.getY(),p.getZ());}
+        public BlockPos pos(){return new BlockPos(x,y,z);}
+    }
+    public record Zone(String scope,int minX,int minY,int minZ,int maxX,int maxY,int maxZ,
+                       StorageRules.Category category,boolean dirty,boolean automatic,
+                       java.util.Set<Cell> added,java.util.Set<Cell> removed) {
+        public Zone {
+            added=added==null?java.util.Set.of():java.util.Set.copyOf(added);
+            removed=removed==null?java.util.Set.of():java.util.Set.copyOf(removed);
+        }
+        public Zone(String scope,int x,int y,int z,int ex,int ey,int ez,StorageRules.Category category,boolean dirty,boolean automatic){
+            this(scope,x,y,z,ex,ey,ez,category,dirty,automatic,null,null);
+        }
+        private boolean inside(BlockPos p){
             return p.getX()>=minX && p.getX()<=maxX && p.getY()>=minY && p.getY()<=maxY && p.getZ()>=minZ && p.getZ()<=maxZ;
         }
+        public boolean contains(BlockPos p){
+            return inside(p)?removed.isEmpty()||!removed.contains(new Cell(p)):!added.isEmpty()&&added.contains(new Cell(p));
+        }
+        public Zone bounds(int x,int y,int z,int ex,int ey,int ez){
+            var box=new Zone(scope,x,y,z,ex,ey,ez,category,dirty,automatic);
+            var plus=new java.util.HashSet<>(added);var minus=new java.util.HashSet<>(removed);
+            plus.removeIf(c->box.inside(c.pos()));minus.removeIf(c->!box.inside(c.pos()));
+            return new Zone(scope,x,y,z,ex,ey,ez,category,dirty,automatic,plus,minus);
+        }
+        public Zone withBlock(BlockPos p,boolean include){
+            if(contains(p)==include)return this;
+            var plus=new java.util.HashSet<>(added);var minus=new java.util.HashSet<>(removed);
+            Cell cell=new Cell(p);
+            if(include){minus.remove(cell);if(!inside(p))plus.add(cell);}
+            else{plus.remove(cell);if(inside(p))minus.add(cell);}
+            return new Zone(scope,minX,minY,minZ,maxX,maxY,maxZ,category,dirty,automatic,plus,minus);
+        }
+        public long distanceSquared(BlockPos p){
+            long dx=Math.max(0,Math.max(minX-p.getX(),p.getX()-maxX));
+            long dy=Math.max(0,Math.max(minY-p.getY(),p.getY()-maxY));
+            long dz=Math.max(0,Math.max(minZ-p.getZ(),p.getZ()-maxZ));
+            return dx*dx+dy*dy+dz*dz;
+        }
+        public String corners(){return minX+" "+minY+" "+minZ+" → "+maxX+" "+maxY+" "+maxZ;}
     }
-    private record Data(List<Point> points,List<Zone> zones,boolean compress,boolean walk,boolean fallback,boolean audit) {}
+    public static Zone nearest(List<Zone> candidates,BlockPos player){
+        Zone best=null;
+        for(var z:candidates)if(best==null||z.distanceSquared(player)<=best.distanceSquared(player))best=z;
+        return best;
+    }
+    private Zone picked;
+    public void select(Zone zone){picked=zone;}
+    public Zone selected(String scope,BlockPos player){
+        var options=zones(scope).stream().filter(Zone::automatic).toList();
+        return picked!=null&&options.contains(picked)&&picked.distanceSquared(player)<=4096?picked:nearest(options,player);
+    }
+    public boolean visible(){return showZones;}
+    public void visible(boolean value){showZones=value;save();}
+    private boolean showZones;
+    private record Data(List<Point> points,List<Zone> zones,boolean compress,boolean walk,boolean fallback,boolean audit,boolean showZones) {}
     private final Gson gson=new GsonBuilder().setPrettyPrinting().create();
     private final Path path=FabricLoader.getInstance().getConfigDir().resolve("craft-assistant-storage.json");
     private final List<Point> points=new ArrayList<>();
@@ -36,7 +87,7 @@ public final class StorageConfig {
             if(data!=null) {
                 if(data.points()!=null) points.addAll(data.points());
                 if(data.zones()!=null) zones.addAll(data.zones());
-                compress=data.compress();walk=data.walk();fallback=data.fallback();
+                showZones=data.showZones();compress=data.compress();walk=data.walk();fallback=data.fallback();
                 // Older config has no audit field. Preserve the default on migration.
                 audit=!com.google.gson.JsonParser.parseString(Files.readString(path)).getAsJsonObject().has("audit") || data.audit();
             }
@@ -46,7 +97,7 @@ public final class StorageConfig {
         try {
             Files.createDirectories(path.getParent());
             Path tmp=path.resolveSibling(path.getFileName()+".tmp");
-            Files.writeString(tmp,gson.toJson(new Data(points,zones,compress,walk,fallback,audit)));
+            Files.writeString(tmp,gson.toJson(new Data(points,zones,compress,walk,fallback,audit,showZones)));
             Files.move(tmp,path,java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         } catch(Exception error) { org.slf4j.LoggerFactory.getLogger("Craft Assistant").warn("Storage config save failed",error); }
     }
@@ -94,9 +145,18 @@ public final class StorageConfig {
         for(var pos:dirty)if(!excluded(scope,pos)&&manualDestination(scope,pos)==null&&!manualDirty(scope,pos))points.add(new Point(scope,pos.getX(),pos.getY(),pos.getZ(),null,true,true));
         save();
     }
-    public boolean resize(Zone original,Zone replacement){
-        int index=zones.indexOf(original);if(index<0)return false;zones.set(index,replacement);
+    public record Role(StorageRules.Category category,boolean dirty,boolean automatic) {
+        public String label(){return automatic?"Авто":dirty?"Грязнулька":category==null?"Не трогать":category.label;}
+    }
+    public boolean resize(Zone original,Zone replacement){return resize(original,replacement,java.util.Map.of());}
+    public boolean resize(Zone original,Zone replacement,java.util.Map<BlockPos,Role> roles){
+        int index=zones.indexOf(original);if(index<0)return false;zones.set(index,replacement);if(replacement.automatic())picked=replacement;
         points.removeIf(p->p.generated()&&p.scope().equals(original.scope())&&original.contains(p.pos())&&!replacement.contains(p.pos()));
+        roles.forEach((pos,role)->{
+            if(!replacement.contains(pos))return;
+            points.removeIf(p->p.scope().equals(original.scope())&&p.pos().equals(pos));
+            if(!role.automatic())points.add(new Point(original.scope(),pos.getX(),pos.getY(),pos.getZ(),role.category(),role.dirty(),false));
+        });
         save();return true;
     }
     public boolean excluded(String scope,BlockPos pos){return points(scope).stream().anyMatch(p->p.pos().equals(pos)&&!p.dirty()&&p.category()==null);}
@@ -117,7 +177,9 @@ public final class StorageConfig {
         points.removeIf(p->p.scope().equals(scope)&&p.pos().equals(pos));save();
     }
     public boolean removeZoneAt(String scope,BlockPos pos){
-        var removedZones=zones(scope).stream().filter(z->z.contains(pos)).toList();
+        var matches=zones(scope).stream().filter(z->z.contains(pos)).toList();
+        if(matches.isEmpty())return false;
+        var removedZones=List.of(picked!=null&&matches.contains(picked)?picked:matches.get(matches.size()-1));
         boolean removed=zones.removeAll(removedZones);
         if(removed)points.removeIf(p->p.generated()&&p.scope().equals(scope)&&removedZones.stream().anyMatch(z->z.contains(p.pos()))&&zones(scope).stream().noneMatch(z->z.automatic()&&z.contains(p.pos())));
         if(removed)save();return removed;
@@ -128,8 +190,9 @@ public final class StorageConfig {
     }
     public boolean addZone(String scope,BlockPos a,BlockPos b,StorageRules.Category category,boolean dirty,boolean automatic){
         if(scope.isEmpty()||a==null||b==null||(!dirty&&!automatic&&category==null))return false;
-        zones.add(new Zone(scope,Math.min(a.getX(),b.getX()),Math.min(a.getY(),b.getY()),Math.min(a.getZ(),b.getZ()),
-            Math.max(a.getX(),b.getX()),Math.max(a.getY(),b.getY()),Math.max(a.getZ(),b.getZ()),category,dirty,automatic));
+        var zone=new Zone(scope,Math.min(a.getX(),b.getX()),Math.min(a.getY(),b.getY()),Math.min(a.getZ(),b.getZ()),
+            Math.max(a.getX(),b.getX()),Math.max(a.getY(),b.getY()),Math.max(a.getZ(),b.getZ()),category,dirty,automatic);
+        if(!zones.contains(zone))zones.add(zone);if(automatic)picked=zone;
         save();return true;
     }
     public boolean hasDestination(String scope,StorageRules.Category category) {
