@@ -589,6 +589,8 @@ public final class StorageAssistant {
     }
     private boolean auditNext(MinecraftClient c,boolean allowWalk){
         if(!config.audit()&&source!=Source.AUTO)return false;
+        var world=c.world;
+        if(world==null||c.player==null){auditPass=null;return true;}
         phase="audit";
         if(auditPass==null){
             Set<BlockPos> candidates=new HashSet<>();
@@ -597,10 +599,10 @@ public final class StorageAssistant {
                 for(var group:localDestinations.values())candidates.addAll(group);
             }else{
                 for(var cat:StorageRules.Category.values())candidates.addAll(warehouseTargets(c,cat));
-                for(var p:config.points(scope))if(!p.dirty()&&c.world.isChunkLoaded(p.pos())&&container(c,p.pos()))candidates.add(p.pos());
+                for(var p:config.points(scope))if(!p.dirty()&&world.isChunkLoaded(p.pos())&&container(c,p.pos()))candidates.add(p.pos());
             }
             candidates.removeIf(p->!allowedArea(p)||machineInputs.contains(p)||audited.contains(p)||deferredAudits.contains(p)
-                    ||config.destination(scope,p)==null||c.world.isChunkLoaded(p)&&!container(c,p));
+                    ||config.destination(scope,p)==null||world.isChunkLoaded(p)&&!container(c,p));
             auditPass=new AuditPass<>(candidates);
         }
         if(!auditPass.advance(pos->{
@@ -616,10 +618,13 @@ public final class StorageAssistant {
             return true;
         }
         Comparator<BlockPos> order=source==Source.AUTO?sweepOrder():Comparator.comparingDouble(p->c.player.squaredDistanceTo(Vec3d.ofCenter(p)));
-        var ordered=auditPass.ordered(order);
+        Set<BlockPos> temporary=new HashSet<>(temporaryBuffers);
+        for(var pos:temporaryBuffers){
+            var other=observedHalves.get(pos);
+            if(other!=null)temporary.add(other);
+        }
+        var ordered=auditPass.ordered(temporary,order);
         auditPass=null;
-        // Stable partition keeps the original priority for non-temporary chests.
-        ordered.sort(Comparator.comparingInt(p->temporaryAt(p)?1:0));
         for(BlockPos pos:ordered)if(reach(c,pos)&&openBlock(c,pos,false,config.destination(scope,pos),true,false))return true;
         return allowWalk && walkFor(c,ordered,"Проверка содержимого");
     }

@@ -42,10 +42,17 @@ class StoragePerformanceTest {
             if(slices>39)fail("audit stopped making progress");
         }while(!pass.advance(i->{calls[i]++;return i==38?-1:i%7;},()->0L));
         assertEquals(5,slices);
-        var order=pass.ordered(Comparator.naturalOrder());
+        var order=pass.ordered(Set.of(),Comparator.naturalOrder());
         assertEquals(38,order.size());
         assertEquals(6,order.get(0));
         for(int count:calls)assertEquals(1,count);
+    }
+
+    @Test void permanentChestsPrecedeTemporaryAndEmptyAuditIsValid(){
+        var pass=new AuditPass<Integer>(List.of(1,2,3,4));
+        assertTrue(pass.ordered(Set.of(),Comparator.naturalOrder()).isEmpty());
+        assertTrue(pass.advance(i->i==2?1:i,()->0));
+        assertEquals(List.of(3,1,2,4),pass.ordered(Set.of(4),Comparator.naturalOrder()));
     }
 
     @Test void slowScoringYieldsEvenBeforeCountLimit(){

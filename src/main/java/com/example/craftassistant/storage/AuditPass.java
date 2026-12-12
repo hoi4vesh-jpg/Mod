@@ -26,8 +26,9 @@ final class AuditPass<T> {
         return index==size();
     }
 
-    List<T> ordered(Comparator<T> tieBreak){
-        return scores.keySet().stream().sorted(Comparator.<T>comparingDouble(scores::get)
-                .reversed().thenComparing(tieBreak)).toList();
+    List<T> ordered(Set<T> temporary,Comparator<T> tieBreak){
+        return scores.keySet().stream().sorted(Comparator.<T>comparingInt(p->temporary.contains(p)?1:0)
+                .thenComparing(Comparator.<T>comparingDouble(scores::get).reversed())
+                .thenComparing(tieBreak)).toList();
     }
 }
