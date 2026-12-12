@@ -55,6 +55,24 @@ class GridAllocationTest {
                 List.of(cell(1, "a", 1)), 1).crafts());
     }
 
+    @Test void partialTierThreeBatchUsesAllWholeGroupsEvenAfterDragRejection() {
+        var cells = java.util.stream.IntStream.rangeClosed(1,9).mapToObj(i->cell(i,"tier2",1)).toList();
+        var stacks = List.of(source(10,"tier2",64),source(11,"tier2",64),
+                source(12,"tier2",64),source(13,"tier2",7));
+        for (boolean drag : List.of(true,false)) {
+            var plan = GridAllocation.allocate(stacks,cells,64,drag);
+            assertEquals(22,plan.crafts());
+            int[] used = new int[14];
+            for (var move : plan.moves()) {
+                used[move.sourceSlot()] += move.count();
+                used[move.targetSlot()] += move.count();
+            }
+            for(int i=1;i<=9;i++)assertEquals(22,used[i]);
+            for(var stack:stacks)assertTrue(used[stack.slot()]<=stack.count());
+            if(!drag)assertTrue(plan.moves().size()<=12);
+        }
+    }
+
     @Test void invalidDuplicateCellsAreRejected() {
         assertEquals(0, GridAllocation.allocate(List.of(source(10, "a", 64)),
                 List.of(cell(1, "a", 1), cell(1, "a", 1)), 64).crafts());

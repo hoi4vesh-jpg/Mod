@@ -35,7 +35,9 @@ public final class CraftAssistantClient implements ClientModInitializer {
     public static final CraftAutomation QUICK_AUTOMATION = new CraftAutomation(STORE);
 
     private KeyBinding openBinding;
-    private KeyBinding stopBinding;
+    private static KeyBinding stopBinding, visibilityBinding;
+    private static boolean stopRequested;
+    private static final java.util.List<ButtonWidget> overlayButtons = new java.util.ArrayList<>();
     private KeyBinding quickCraftBinding;
     private KeyBinding logsBinding;
     private KeyBinding storageBinding,farmBinding;
@@ -55,6 +57,9 @@ public final class CraftAssistantClient implements ClientModInitializer {
         stopBinding = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.craft_assistant.stop", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_KP_1,
                 "category.craft_assistant"));
+        visibilityBinding = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.craft_assistant.visibility", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_MINUS,
+                "category.craft_assistant"));
         quickCraftBinding = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.craft_assistant.quick_craft", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_N,
                 "category.craft_assistant"));
@@ -64,6 +69,13 @@ public final class CraftAssistantClient implements ClientModInitializer {
         storageBinding = KeyBindingHelper.registerKeyBinding(new KeyBinding("Storage Assistant",InputUtil.Type.KEYSYM,GLFW.GLFW_KEY_F7,"category.craft_assistant"));
         farmBinding=KeyBindingHelper.registerKeyBinding(new KeyBinding("Farm Assistant",InputUtil.Type.KEYSYM,GLFW.GLFW_KEY_F6,"category.craft_assistant"));
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            if (stopRequested || stopBinding.wasPressed()) {
+                stopRequested = false;
+                while (stopBinding.wasPressed()) { }
+                while (quickCraftBinding.wasPressed()) { }
+                stopAll(client);
+                return;
+            }
             com.example.craftassistant.ui.BuildingScreen.editTick(client);
             while(farmBinding.wasPressed())if(client.player!=null&&client.player.currentScreenHandler==client.player.playerScreenHandler){com.example.craftassistant.farm.FarmEdit.suspend();com.example.craftassistant.storage.StorageEdit.stop();client.setScreen(new com.example.craftassistant.ui.FarmScreen());}
             if(client.world==null)com.example.craftassistant.farm.FarmEdit.stop();
@@ -79,12 +91,6 @@ public final class CraftAssistantClient implements ClientModInitializer {
             }
             while (openBinding.wasPressed()) {
                 if (client.player != null) { com.example.craftassistant.farm.FarmEdit.stop();com.example.craftassistant.storage.StorageEdit.stop(); client.setScreen(new CraftAssistantScreen()); }
-            }
-            while (stopBinding.wasPressed()) {
-                AUTOMATION.stop(client);
-                QUICK_AUTOMATION.stop(client);
-                SORTER.stop(client);FARM.stop(client);com.example.craftassistant.farm.FarmEdit.suspend();
-                com.example.craftassistant.storage.StorageEdit.stop();
             }
             while (quickCraftBinding.wasPressed()) {
                 if (client.player == null || com.example.craftassistant.storage.StorageEdit.active()) continue;
@@ -117,15 +123,13 @@ public final class CraftAssistantClient implements ClientModInitializer {
         });
 
         ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
+            overlayButtons.clear();
             ScreenKeyboardEvents.beforeKeyPress(screen).register((currentScreen, key, scancode, modifiers) -> {
                 if (key == GLFW.GLFW_KEY_F6 && client.player!=null && client.player.currentScreenHandler==client.player.playerScreenHandler) {com.example.craftassistant.farm.FarmEdit.suspend();com.example.craftassistant.storage.StorageEdit.stop();client.setScreen(new com.example.craftassistant.ui.FarmScreen());}
                 else if (key == GLFW.GLFW_KEY_F7 && !(currentScreen instanceof com.example.craftassistant.ui.StorageScreen) && client.player!=null && client.player.currentScreenHandler==client.player.playerScreenHandler) { client.setScreen(new com.example.craftassistant.ui.StorageScreen()); }
                 else if (key == GLFW.GLFW_KEY_F8) { openDiagnostics(client); }
-                else if (key == GLFW.GLFW_KEY_KP_1 || key == GLFW.GLFW_KEY_H) {
-                    AUTOMATION.stop(client);
-                    QUICK_AUTOMATION.stop(client);
-                    SORTER.stop(client);FARM.stop(client);com.example.craftassistant.farm.FarmEdit.suspend();
-                com.example.craftassistant.storage.StorageEdit.stop();
+                else if (key == GLFW.GLFW_KEY_H) {
+                    stopRequested = true;
                 } else if (key == GLFW.GLFW_KEY_R && currentScreen instanceof CraftingScreen
                         && !(currentScreen instanceof com.example.craftassistant.ui.LocalRecipeBookPanel panel && panel.isSearching())) {
                     recordCurrentRecipe(client);
@@ -139,7 +143,7 @@ public final class CraftAssistantClient implements ClientModInitializer {
                     && STORE.getResourceSource().usesPickaxe()
                     && (!AUTOMATION.isActive() || AUTOMATION.isWaitingForResources())
                     && (!QUICK_AUTOMATION.isActive() || QUICK_AUTOMATION.isWaitingForResources())) {
-                Screens.getButtons(screen).add(ButtonWidget.builder(
+                addOverlayButton(screen, ButtonWidget.builder(
                         Text.literal("Запомнить хранилище кирки"), button -> {
                             if (client.currentScreen != container || client.player == null
                                     || !(client.player.getMainHandStack().getItem() instanceof PickaxeItem)
@@ -156,17 +160,65 @@ public final class CraftAssistantClient implements ClientModInitializer {
             if (!(screen instanceof CraftingScreen)) return;
 
             int buttonX = Math.max(4, scaledWidth - 142);
-            Screens.getButtons(screen).add(ButtonWidget.builder(
+            addOverlayButton(screen, ButtonWidget.builder(
                     Text.literal("Записать рецепт [R]"), button -> recordCurrentRecipe(client))
                     .dimensions(buttonX, 8, 138, 20).build());
-            Screens.getButtons(screen).add(ButtonWidget.builder(
+            addOverlayButton(screen, ButtonWidget.builder(
                     Text.literal("Craft Assistant [G]"), button -> client.setScreen(new CraftAssistantScreen()))
                     .dimensions(buttonX, 32, 138, 20).build());
 
-            Screens.getButtons(screen).add(ButtonWidget.builder(
+            addOverlayButton(screen, ButtonWidget.builder(
                     Text.literal("Книга CA"), button -> com.example.craftassistant.ui.LocalRecipeBookPanel.toggle(client,(CraftingScreen)screen))
                     .dimensions(buttonX, 56, 138, 20).build());
         });
+    }
+
+    public static boolean handleGlobalKey(long window, int key, int scan, int action) {
+        if (action == GLFW.GLFW_RELEASE || stopBinding == null || visibilityBinding == null) return false;
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.player == null || client.getWindow().getHandle() != window) return false;
+        var screen = client.currentScreen;
+        boolean inGame = screen == null || screen instanceof net.minecraft.client.gui.screen.ingame.HandledScreen<?>
+                || screen instanceof com.example.craftassistant.ui.LocalRecipeBookScreen;
+        if (stopBinding.matchesKey(key, scan) && (inGame || FARM.hasJob() || SORTER.hasJob()
+                || AUTOMATION.isActive() || QUICK_AUTOMATION.isActive()
+                || com.example.craftassistant.farm.FarmEdit.active()
+                || com.example.craftassistant.storage.StorageEdit.active()
+                || com.example.craftassistant.ui.BuildingScreen.editingWorld())) {
+            if (action == GLFW.GLFW_PRESS) stopRequested = true;
+            return true;
+        }
+        if (inGame && visibilityBinding.matchesKey(key, scan)) {
+            if (action == GLFW.GLFW_PRESS) toggleInterface(client);
+            return true;
+        }
+        return false;
+    }
+
+    private static void stopAll(MinecraftClient client) {
+        AUTOMATION.stop(client);
+        QUICK_AUTOMATION.stop(client);
+        SORTER.stop(client);
+        FARM.stop(client);
+        com.example.craftassistant.farm.FarmEdit.stopForHotkey();
+        com.example.craftassistant.storage.StorageEdit.stop();
+        com.example.craftassistant.ui.BuildingScreen.stopEditing();
+    }
+
+    private static void addOverlayButton(net.minecraft.client.gui.screen.Screen screen, ButtonWidget button) {
+        overlayButtons.add(button);
+        button.visible = !STORE.isInterfaceHidden();
+        Screens.getButtons(screen).add(button);
+    }
+
+    public static void toggleInterface(MinecraftClient client) {
+        boolean hide = !STORE.isInterfaceHidden();
+        STORE.setInterfaceHidden(hide);
+        for (ButtonWidget button : overlayButtons) button.visible = !hide;
+        if (hide && client.currentScreen instanceof com.example.craftassistant.ui.LocalRecipeBookPanel panel)
+            com.example.craftassistant.ui.LocalRecipeBookPanel.toggle(client, panel);
+        else if (hide && client.currentScreen instanceof com.example.craftassistant.ui.LocalRecipeBookScreen book)
+            book.close();
     }
 
     public static void openDiagnostics(MinecraftClient client) {

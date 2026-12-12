@@ -260,7 +260,13 @@ checks = {
     ),
     "numeric keypad 1 is the default global stop hotkey": (
         "GLFW.GLFW_KEY_KP_1" in client
-        and "key == GLFW.GLFW_KEY_KP_1" in client
+        and "stopBinding.matchesKey" in client
+        and "stopAll(client)" in client and "stopForHotkey()" in client
+        and "KeyboardMixin" in read("src/main/resources/craftassistant.mixins.json")
+    ),
+    "overlay visibility and empty grid synchronization": (
+        "visibilityBinding.matchesKey" in client and "GLFW.GLFW_KEY_MINUS" in client
+        and "button.visible" in client and "clearConfirmed(clearStableTicks)" in automation
     ),
     "quick recipe book shows the saved server recipe as a 3x3 grid preview": (
         "МОИ СЕРВЕРНЫЕ РЕЦЕПТЫ" in screen
@@ -344,11 +350,11 @@ checks = {
         and "? 1" in automation
     ),
     "custom saved-recipe grid fill respects configured delay": (
-        "if (fastLocalGridFillActions) {\n                actionCooldownTicks = Math.max(manualRecoveryAttempts == 0 ? 1 : MANUAL_SETTLE_TICKS, currentActionDelayTicks());" in automation
+        "if (fastLocalGridFillActions) {\n                actionCooldownTicks = Math.max(manualRecoveryAttempts < 2 ? 1 : 2, currentActionDelayTicks());" in automation
         and "if (fastLocalGridFillActions) {\n            actionCooldownTicks = 0;" in automation
     ),
     "local fill uses at most two paced clicks per tick and groups a shared source stack": (
-        "fastLocalGridFillActions\n                    ? (manualRecoveryAttempts == 0 ? Math.min(2, store.getClickBurstSize()) : 1)" in automation
+        "fastLocalGridFillActions\n                    ? (manualRecoveryAttempts < 2 ? Math.min(2, store.getClickBurstSize()) : 1)" in automation
         and "for (Portion portion : portions)" in automation
         and "MixedDragPlan.choose(" in automation
     ),

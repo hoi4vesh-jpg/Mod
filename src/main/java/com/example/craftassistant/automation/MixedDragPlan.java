@@ -23,6 +23,19 @@ public final class MixedDragPlan {
                     share,held>share*targets.size(),List.of());
             }
         }
+        // A 64-stack spread over nine cells leaves one on the cursor. Put it
+        // directly into the cell needing eight instead of storing and re-taking it.
+        if(allowDrag && targets.size()>=4 && held>=targets.size() && held<=limit && limit<=64
+                && held%targets.size()==1){
+            int share=held/targets.size();
+            var extra=targets.stream().filter(t->t.amount()==share+1).toList();
+            var slots=targets.stream().map(StackTransferPlan.Target::slot).distinct().toList();
+            if(extra.size()==1 && slots.size()==targets.size() && targets.stream().allMatch(t->
+                    t.present()>=0 && t.limit()<=64 && t.present()+t.amount()<=t.limit()
+                    && (t.amount()==share || t.amount()==share+1))){
+                return new Plan(0,slots,share,false,List.of(new StackTransferPlan.Click(false,extra.get(0).slot(),0)));
+            }
+        }
         var ordinary=StackTransferPlan.plan(held,limit,targets);
         Plan best=new Plan(-1,List.of(),0,false,ordinary);
         if(!allowDrag||targets.size()<2)return best;

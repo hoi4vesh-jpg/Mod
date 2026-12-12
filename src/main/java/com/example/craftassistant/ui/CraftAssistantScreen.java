@@ -282,7 +282,13 @@ public final class CraftAssistantScreen extends Screen {
         settingsFooterY = panelY + panelHeight - 26;
 
         labelField = new TextFieldWidget(textRenderer, innerX, settingsNameLabelY + 13,
-                innerWidth, 20, Text.literal("Имя рецепта"));
+                innerWidth - 104, 20, Text.literal("Имя рецепта"));
+        addDrawableChild(ButtonWidget.builder(uiText(CraftAssistantClient.STORE.isInterfaceHidden() ?
+                "Интерфейс: выкл" : "Интерфейс: вкл"), button -> {
+            CraftAssistantClient.toggleInterface(client);
+            button.setMessage(uiText(CraftAssistantClient.STORE.isInterfaceHidden() ?
+                    "Интерфейс: выкл" : "Интерфейс: вкл"));
+        }).dimensions(innerX + innerWidth - 100, settingsNameLabelY + 13, 100, 20).build());
         labelField.setMaxLength(64);
         labelField.setPlaceholder(Text.literal("Понятное название рецепта"));
         if (selected != null) labelField.setText(selected.label());

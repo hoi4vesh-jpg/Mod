@@ -9,7 +9,8 @@ class MixedDragPlanTest {
         for(int i=1;i<=9;i++)targets.add(new StackTransferPlan.Target(i,0,64,i==1?8:7));
         var plan=MixedDragPlan.choose(64,64,targets,true);
         assertEquals(0,plan.mode());
-        assertFalse(plan.rest().isEmpty());
+        assertEquals(3,plan.actions());
+        assertFalse(plan.returnCursor());
         verify(64,targets,plan);
     }
     @Test void ordinaryCanBeatAnUnevenDrag(){

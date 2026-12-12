@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0-alpha.86
+
+- Confirm a cleared grid for five ticks. Recover late matching ingredients in the same table and retry corrected placements after 20 ticks. Keep the first retry fast and restore drag after successful batches.
+- Use the remaining cursor item directly for uneven nine-cell batches and group transfers when drag is unavailable. Test 199 furnaces into 22 complete groups.
+- Toggle overlays and table/pickaxe controls with minus or the crafting settings. Preserve the choice and support rebinding.
+- Prioritize NumPad 1 across screens, cancel queued quick crafting and pending edit resumes, and pause construction and farming without losing their jobs.
+
 ## 0.1.0-alpha.85
 
 - Check marked construction and supply chests in one food search and resume the interrupted farm action after eating.

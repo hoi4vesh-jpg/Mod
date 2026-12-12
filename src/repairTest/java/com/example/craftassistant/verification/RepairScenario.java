@@ -4,6 +4,7 @@ import com.example.craftassistant.CraftAssistantClient;
 import com.example.craftassistant.farm.Blueprint;
 import com.example.craftassistant.farm.BuildPalette;
 import java.util.Comparator;
+import org.lwjgl.glfw.GLFW;
 import java.util.Map;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -29,6 +30,12 @@ public final class RepairScenario implements ClientModInitializer {
   if(client.player==null||client.world==null||client.getServer()==null){
    if(System.currentTimeMillis()-launch>120000)throw new IllegalStateException("Fixture did not load. Screen "+client.currentScreen);
    return;
+  }
+  if(stage==5){
+   if(++ticks<3)return;
+   if(CraftAssistantClient.FARM.active())throw new IllegalStateException("Global stop did not pause farming");
+   System.out.println("GLOBAL_KEYS_OK");
+   System.out.println("CRAFT_ASSISTANT_SURVIVAL_REPAIR_OK");client.scheduleStop();return;
   }
   if(stage==4){foodAndBerries(client);return;}
   if(stage==3){stairsAndTools(client);return;}
@@ -210,12 +217,26 @@ public final class RepairScenario implements ClientModInitializer {
    farm.start(client,crop);started=true;return;
   }
   if(client.player.currentScreenHandler instanceof net.minecraft.screen.GenericContainerScreenHandler chest
-      &&client.player.getBlockX()==205&&chest.getSlot(0).getStack().isEmpty())sawOpen=true;
+      &&client.player.getBlockX()==205&&chest.getSlot(0).getStack().isEmpty()&&!sawOpen){
+   var before=client.currentScreen;
+   long window=client.getWindow().getHandle();
+   boolean hidden=CraftAssistantClient.STORE.isInterfaceHidden();
+   for(int action:new int[]{GLFW.GLFW_PRESS,GLFW.GLFW_REPEAT,GLFW.GLFW_PRESS}){
+    if(!CraftAssistantClient.handleGlobalKey(window,GLFW.GLFW_KEY_MINUS,0,action))
+     throw new IllegalStateException("Visibility key ignored in chest");
+    if(action==GLFW.GLFW_PRESS)hidden=!hidden;
+    if(hidden!=CraftAssistantClient.STORE.isInterfaceHidden()||client.currentScreen!=before)
+     throw new IllegalStateException("Visibility toggle changed the container or repeated");
+   }
+   sawOpen=true;
+  }
   if(hunger<13||client.player.getInventory().count(Items.SWEET_BERRIES)==0
       ||client.world.getBlockState(bush).get(SweetBerryBushBlock.AGE)!=1)return;
   if(!sawOpen)throw new IllegalStateException("Expected the first, empty food chest to be checked");
   System.out.println("FARM_FOOD_AND_BERRIES_OK");
-  System.out.println("CRAFT_ASSISTANT_SURVIVAL_REPAIR_OK");client.scheduleStop();
+  if(!CraftAssistantClient.handleGlobalKey(client.getWindow().getHandle(),GLFW.GLFW_KEY_KP_1,0,GLFW.GLFW_PRESS))
+   throw new IllegalStateException("Stop key ignored");
+  stage=5;ticks=0;
  }
  private int count(MinecraftClient c,BlockPos rail){
   return c.world.getEntitiesByClass(HopperMinecartEntity.class,new Box(rail),e->rail.equals(e.getBlockPos())).size();

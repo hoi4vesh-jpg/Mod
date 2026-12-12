@@ -40,6 +40,7 @@ public final class FarmEdit {
 
  private static final boolean[] pressed=new boolean[6];
  public static boolean active(){return mode!=null;}public static boolean visible(){return visible;}public static void toggle(){visible=!visible;}
+ public static void stopForHotkey(){resumeJob=false;suspend();}
  public static void suspend(){if(active())suspended=true;}
  public static boolean canResume(MinecraftClient c){return suspended&&active()&&scope.equals(StorageConfig.scope(c));}
  public static void resume(MinecraftClient c){
@@ -126,6 +127,7 @@ public final class FarmEdit {
    player.sendMessage(Text.literal("[Ферма] Разметка снята"),true);return ActionResult.FAIL;
   });
   HudRenderCallback.EVENT.register((ctx,tick)->{
+        if(com.example.craftassistant.CraftAssistantClient.STORE.isInterfaceHidden())return;
    var c=MinecraftClient.getInstance();if(c.player==null)return;var f=CraftAssistantClient.FARM;
    if(com.example.craftassistant.ui.BuildingScreen.editingWorld()&&c.currentScreen==null){
     ctx.drawTextWithShadow(c.textRenderer,"Стрелки — сдвиг  •  PgUp/PgDn — высота",8,8,0xFFDBF5FF);
@@ -152,6 +154,7 @@ public final class FarmEdit {
    }
   });
   WorldRenderEvents.LAST.register(context->{
+        if(com.example.craftassistant.CraftAssistantClient.STORE.isInterfaceHidden())return;
    var c=MinecraftClient.getInstance();if(c.player==null||c.world==null)return;
    var f=CraftAssistantClient.FARM;var route=f.route();var target=f.target();var approach=f.approach();var blueprint=com.example.craftassistant.ui.BuildingScreen.overlay(c);
    if(!visible&&!editing(c)&&target==null&&route.isEmpty()&&blueprint==null)return;

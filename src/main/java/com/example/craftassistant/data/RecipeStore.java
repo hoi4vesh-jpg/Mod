@@ -26,6 +26,9 @@ public final class RecipeStore {
     private int chestSearchRadius = 4;
     private int actionDelayTicks = 0;
     private int clickBurstSize = 8;
+    private boolean interfaceHidden;
+    public boolean isInterfaceHidden() { return interfaceHidden; }
+    public void setInterfaceHidden(boolean hidden) { interfaceHidden = hidden; save(); }
     private boolean autoSpeedEnabled = true;
     private String quickRecipeSignature = "";
     private String lastSelectedRecipeSignature = "";
@@ -42,6 +45,7 @@ public final class RecipeStore {
             chestSearchRadius = Math.max(1, Math.min(5, intOr(root, "chestSearchRadius", 4)));
             actionDelayTicks = Math.max(0, Math.min(20, intOr(root, "actionDelayTicks", 0)));
             clickBurstSize = Math.max(1, Math.min(32, intOr(root, "clickBurstSize", 8)));
+            interfaceHidden = boolOr(root, "interfaceHidden", false);
             autoSpeedEnabled = boolOr(root, "autoSpeedEnabled", true);
             quickRecipeSignature = stringOr(root, "quickRecipeSignature", "");
             lastSelectedRecipeSignature = stringOr(root, "lastSelectedRecipeSignature", "");
@@ -93,6 +97,7 @@ public final class RecipeStore {
             root.addProperty("chestSearchRadius", chestSearchRadius);
             root.addProperty("actionDelayTicks", actionDelayTicks);
             root.addProperty("clickBurstSize", clickBurstSize);
+            root.addProperty("interfaceHidden", interfaceHidden);
             root.addProperty("autoSpeedEnabled", autoSpeedEnabled);
             root.addProperty("quickRecipeSignature", quickRecipeSignature);
             root.addProperty("maxContainerSweeps", maxContainerSweeps);

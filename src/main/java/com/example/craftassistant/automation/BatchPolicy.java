@@ -39,6 +39,14 @@ public final class BatchPolicy {
         return lo*gridLimit;
     }
 
+    public static int stableClearTicks(int previous, boolean empty) {
+        return empty ? previous + 1 : 0;
+    }
+
+    public static boolean clearConfirmed(int stableTicks) {
+        return stableTicks >= 5;
+    }
+
     public static boolean validNativeBatch(long crafts) {
         return crafts >= 1 && crafts <= 64;
     }

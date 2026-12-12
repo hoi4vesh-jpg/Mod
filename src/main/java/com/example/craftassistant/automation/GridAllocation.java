@@ -65,6 +65,10 @@ public final class GridAllocation {
     }
 
     public static Plan allocate(List<Source> sources, List<Cell> cells, int maximum) {
+        return allocate(sources,cells,maximum,true);
+    }
+
+    public static Plan allocate(List<Source> sources, List<Cell> cells, int maximum, boolean allowDrag) {
         if (cells.isEmpty() || maximum < 1) return new Plan(0, List.of());
         java.util.Set<Integer> positions = new java.util.HashSet<>();
         for (Cell cell : cells) {
@@ -72,7 +76,7 @@ public final class GridAllocation {
         }
         // Homogeneous ingredients: use an equal distribution when one stack
         // can contribute the same amount to every cell, before the general allocator.
-        Plan balanced = equalSources(sources, cells, maximum);
+        Plan balanced = allowDrag ? equalSources(sources, cells, maximum) : null;
         if (balanced != null) return balanced;
         // Larger demands first. Prefer exact-sized or larger physical source stacks.
         var ordered = new ArrayList<>(cells);

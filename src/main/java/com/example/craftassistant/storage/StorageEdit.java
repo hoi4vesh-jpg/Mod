@@ -101,6 +101,7 @@ public final class StorageEdit {
             return ActionResult.FAIL; // editing does not open or modify the container
         });
         HudRenderCallback.EVENT.register((ctx,tickDelta)->{
+        if(com.example.craftassistant.CraftAssistantClient.STORE.isInterfaceHidden())return;
             var c=MinecraftClient.getInstance();
             if(resizing!=null&&scope.equals(StorageConfig.scope(c))){
                 ctx.fill(5,5,280,45,0xCC17202C);
@@ -128,6 +129,7 @@ public final class StorageEdit {
             ctx.drawTextWithShadow(c.textRenderer,zoneMode()&&first!=null?"ПКМ — второй угол":"ПКМ — добавить | ЛКМ — удалить | F7 — меню",8,20,0xFFFFFFFF);
         });
         WorldRenderEvents.AFTER_ENTITIES.register(context->{
+        if(com.example.craftassistant.CraftAssistantClient.STORE.isInterfaceHidden())return;
             var c=MinecraftClient.getInstance();
             if(c.player==null||context.consumers()==null)return;
             var sorter=CraftAssistantClient.SORTER;boolean progress=sorter.showProgress(c);

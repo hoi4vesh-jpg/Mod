@@ -53,4 +53,13 @@ class BatchPolicyTest {
         assertFalse(BatchPolicy.validNativeBatch(-1));
         assertFalse(BatchPolicy.validNativeBatch(65));
     }
+    @Test void anEmptyGridMustStayEmptyAfterTheLastSlotReturns() {
+        int stable=0;
+        for(int tick=0;tick<3;tick++)stable=BatchPolicy.stableClearTicks(stable,true);
+        assertFalse(BatchPolicy.clearConfirmed(stable));
+        stable=BatchPolicy.stableClearTicks(stable,false);
+        assertEquals(0,stable);
+        for(int tick=0;tick<5;tick++)stable=BatchPolicy.stableClearTicks(stable,true);
+        assertTrue(BatchPolicy.clearConfirmed(stable));
+    }
 }

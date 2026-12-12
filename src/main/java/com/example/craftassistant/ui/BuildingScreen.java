@@ -37,6 +37,7 @@ public final class BuildingScreen extends Screen{
    pressed[i]=down;
   }
  }
+ public static void stopEditing(){worldEditor=null;}
  public static boolean editingWorld(){return worldEditor!=null;}
  private void move(int i){
   if(origin==null)return;
