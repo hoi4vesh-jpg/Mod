@@ -73,7 +73,26 @@ public final class StorageConfig {
     private boolean showZones;
     private record Data(List<Point> points,List<Zone> zones,boolean compress,boolean walk,boolean fallback,boolean audit,boolean showZones) {}
     private final Gson gson=new GsonBuilder().setPrettyPrinting().create();
-    private final Path path=FabricLoader.getInstance().getConfigDir().resolve("craft-assistant-storage.json");
+    private final Path path;
+    public StorageConfig(){this(FabricLoader.getInstance().getConfigDir().resolve("craft-assistant-storage.json"));}
+    StorageConfig(Path path){this.path=path;}
+    private record Index(List<Point> points,List<Zone> zones,java.util.Map<BlockPos,Point> byPos,
+                         java.util.Set<StorageRules.Category> destinations){}
+    private final java.util.Map<String,Index> indexes=new java.util.HashMap<>();
+    private Index index(String scope){
+        return indexes.computeIfAbsent(scope,key->{
+            var marked=points.stream().filter(p->p.scope().equals(key)).toList();
+            var areas=zones.stream().filter(z->z.scope().equals(key)).toList();
+            var byPos=new java.util.HashMap<BlockPos,Point>();
+            var categories=java.util.EnumSet.noneOf(StorageRules.Category.class);
+            for(var p:marked){
+                byPos.putIfAbsent(p.pos(),p);
+                if(!p.dirty()&&p.category()!=null)categories.add(p.category());
+            }
+            for(var z:areas)if(!z.dirty()&&!z.automatic()&&z.category()!=null)categories.add(z.category());
+            return new Index(marked,areas,byPos,categories);
+        });
+    }
     private final List<Point> points=new ArrayList<>();
     private final List<Zone> zones=new ArrayList<>();
     private boolean compress=true;
@@ -85,6 +104,7 @@ public final class StorageConfig {
             if(!Files.isRegularFile(path)) return;
             Data data=gson.fromJson(Files.readString(path),Data.class);
             if(data!=null) {
+                indexes.clear();points.clear();zones.clear();
                 if(data.points()!=null) points.addAll(data.points());
                 if(data.zones()!=null) zones.addAll(data.zones());
                 showZones=data.showZones();compress=data.compress();walk=data.walk();fallback=data.fallback();
@@ -94,6 +114,7 @@ public final class StorageConfig {
         } catch(Exception error) { org.slf4j.LoggerFactory.getLogger("Craft Assistant").warn("Storage config load failed",error); }
     }
     private void save() {
+        indexes.clear();
         try {
             Files.createDirectories(path.getParent());
             Path tmp=path.resolveSibling(path.getFileName()+".tmp");
@@ -111,8 +132,8 @@ public final class StorageConfig {
         var save=local.getSavePath(net.minecraft.util.WorldSavePath.ROOT).toAbsolutePath().normalize();
         return "local:"+save.getFileName()+"|"+dimension;
     }
-    public List<Point> points(String scope) { return points.stream().filter(p->p.scope().equals(scope)).toList(); }
-    public List<Zone> zones(String scope) { return zones.stream().filter(z->z.scope().equals(scope)).toList(); }
+    public List<Point> points(String scope) { return index(scope).points(); }
+    public List<Zone> zones(String scope) { return index(scope).zones(); }
     public boolean compress() { return compress; }
     public void toggleCompress() { compress=!compress;save(); }
     public boolean walk() { return walk; }
@@ -127,20 +148,21 @@ public final class StorageConfig {
         points.add(new Point(scope,pos.getX(),pos.getY(),pos.getZ(),category,dirty,false));save();
     }
     public boolean generated(String scope,BlockPos pos){
-        return points(scope).stream().anyMatch(p->p.generated()&&p.pos().equals(pos));
+        var point=index(scope).byPos().get(pos);return point!=null&&point.generated();
     }
     public StorageRules.Category manualDestination(String scope,BlockPos pos){
-        var manual=points(scope).stream().filter(p->!p.generated()&&p.pos().equals(pos)).findFirst();
-        if(manual.isPresent())return manual.get().dirty()?null:manual.get().category();
+        var manual=index(scope).byPos().get(pos);
+        if(manual!=null&&!manual.generated())return manual.dirty()?null:manual.category();
         if(zones(scope).stream().anyMatch(z->z.dirty()&&z.contains(pos)))return null;
         return zones(scope).stream().filter(z->!z.dirty()&&!z.automatic()&&z.contains(pos)).map(Zone::category).findFirst().orElse(null);
     }
     public boolean manualDirty(String scope,BlockPos pos){
-        var manual=points(scope).stream().filter(p->!p.generated()&&p.pos().equals(pos)).findFirst();
-        return manual.map(Point::dirty).orElseGet(()->zones(scope).stream().anyMatch(z->z.dirty()&&z.contains(pos)));
+        var manual=index(scope).byPos().get(pos);
+        return manual!=null&&!manual.generated()?manual.dirty():zones(scope).stream().anyMatch(z->z.dirty()&&z.contains(pos));
     }
     public void applyAssignments(String scope,java.util.Map<BlockPos,StorageRules.Category> assignments,java.util.Set<BlockPos> dirty,java.util.Set<BlockPos> observed){
         points.removeIf(p->p.scope().equals(scope)&&p.generated()&&observed.contains(p.pos()));
+        indexes.clear();
         for(var e:assignments.entrySet())if(!excluded(scope,e.getKey())&&!dirty.contains(e.getKey())&&manualDestination(scope,e.getKey())==null&&!manualDirty(scope,e.getKey()))points.add(new Point(scope,e.getKey().getX(),e.getKey().getY(),e.getKey().getZ(),e.getValue(),false,true));
         for(var pos:dirty)if(!excluded(scope,pos)&&manualDestination(scope,pos)==null&&!manualDirty(scope,pos))points.add(new Point(scope,pos.getX(),pos.getY(),pos.getZ(),null,true,true));
         save();
@@ -159,7 +181,7 @@ public final class StorageConfig {
         });
         save();return true;
     }
-    public boolean excluded(String scope,BlockPos pos){return points(scope).stream().anyMatch(p->p.pos().equals(pos)&&!p.dirty()&&p.category()==null);}
+    public boolean excluded(String scope,BlockPos pos){var p=index(scope).byPos().get(pos);return p!=null&&!p.dirty()&&p.category()==null;}
     public void protect(String scope,BlockPos pos){
         if(scope.isEmpty())return;
         points.removeIf(p->p.scope().equals(scope)&&p.pos().equals(pos));
@@ -180,7 +202,7 @@ public final class StorageConfig {
         var matches=zones(scope).stream().filter(z->z.contains(pos)).toList();
         if(matches.isEmpty())return false;
         var removedZones=List.of(picked!=null&&matches.contains(picked)?picked:matches.get(matches.size()-1));
-        boolean removed=zones.removeAll(removedZones);
+        boolean removed=zones.removeAll(removedZones);indexes.clear();
         if(removed)points.removeIf(p->p.generated()&&p.scope().equals(scope)&&removedZones.stream().anyMatch(z->z.contains(p.pos()))&&zones(scope).stream().noneMatch(z->z.automatic()&&z.contains(p.pos())));
         if(removed)save();return removed;
     }
@@ -196,8 +218,7 @@ public final class StorageConfig {
         save();return true;
     }
     public boolean hasDestination(String scope,StorageRules.Category category) {
-        return points(scope).stream().anyMatch(p->!p.dirty()&&p.category()==category)
-            || zones(scope).stream().anyMatch(z->!z.dirty()&&!z.automatic()&&z.category()==category);
+        return index(scope).destinations().contains(category);
     }
     public boolean unassigned(String scope,BlockPos pos) {
         // Do not write to the other half of a marked double chest or a marked zone.
@@ -206,13 +227,13 @@ public final class StorageConfig {
     }
     public boolean dirty(String scope,BlockPos pos) {
         // Conservative adjacent exclusion also protects the other half of double chests.
-        var explicit=points(scope).stream().filter(p->p.pos().equals(pos)).findFirst();
-        if(explicit.isPresent())return explicit.get().dirty();
+        var explicit=index(scope).byPos().get(pos);
+        if(explicit!=null)return explicit.dirty();
         return zones(scope).stream().anyMatch(z->z.dirty()&&z.contains(pos));
     }
     public StorageRules.Category destination(String scope,BlockPos pos) {
         if(dirty(scope,pos)) return null;
-        for(var p:points(scope)) if(!p.dirty()&&p.pos().equals(pos)) return p.category();
+        var point=index(scope).byPos().get(pos);if(point!=null)return point.category();
         for(var z:zones(scope)) if(!z.dirty()&&!z.automatic()&&z.contains(pos)) return z.category();
         return null;
     }

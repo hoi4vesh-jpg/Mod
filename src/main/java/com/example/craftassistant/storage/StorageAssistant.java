@@ -158,6 +158,7 @@ public final class StorageAssistant {
         if(c.player==null || c.world==null || StorageConfig.scope(c).isEmpty()) return;
         if(hasJob()&&source==selected&&scope.equals(StorageConfig.scope(c))){resume(c);return;}
         stop(c); source=selected; scope=StorageConfig.scope(c);
+        timedTicks=0;peakNanos=0;peakAuditNanos=0;slowLogAt=System.nanoTime()-500_000_000L;
         jobZone=selected==Source.AUTO?config.selected(scope,c.player.getBlockPos()):null;
         aim(null,"");
         if(selected==Source.AUTO){
@@ -176,6 +177,7 @@ public final class StorageAssistant {
         c.setScreen(null);
     }
     public void stop(MinecraftClient c) {
+        auditPass=null;
         walk.stop(c);
         if(compressor.isActive()) compressor.stop(c);
         if(c.player!=null && owned!=null && c.player.currentScreenHandler==owned && owned.getCursorStack().isEmpty())
@@ -197,6 +199,7 @@ public final class StorageAssistant {
         } catch(Exception error){org.slf4j.LoggerFactory.getLogger("Craft Assistant").warn("Storage diagnostic write failed",error);}
     }
     private void pause(MinecraftClient c,String text) {
+        auditPass=null;
         walk.stop(c);
         if(surveying&&position!=null){surveyRetry.put(position,System.currentTimeMillis()+10000);log("SURVEY_RETRY pos="+position+" reason="+text);}
         surveying=false;
@@ -207,11 +210,33 @@ public final class StorageAssistant {
         if(++noProgress>=4){active=false;suspended=true;say(c,"Пауза: нет прогресса. "+text+" F7 — Продолжить.");return;}
         if(!text.equals(previousPause)){previousPause=text;say(c,text);}else status=text;
     }
+    // These indexes are valid only within one client tick. No cached decision authorizes a click.
+    private final Map<StorageRules.Category,List<BlockPos>> localDestinations=new EnumMap<>(StorageRules.Category.class);
+    private final Map<StorageRules.Category,List<BlockPos>> targetCache=new EnumMap<>(StorageRules.Category.class);
+    private boolean destinationsReady;
+    private AuditPass<BlockPos> auditPass;
+    private Set<StorageRules.Category> waitingAfterAudit=Set.of();
+    private void indexDestinations(){
+        if(destinationsReady)return;
+        for(var pos:observations.keySet()){
+            if(!allowedArea(pos))continue;
+            var cat=config.destination(scope,pos);
+            if(cat!=null)localDestinations.computeIfAbsent(cat,k->new ArrayList<>()).add(pos);
+            var other=observedHalves.get(pos);
+            if(other!=null&&allowedArea(other)){
+                var right=config.destination(scope,other);
+                if(right!=null&&right!=cat)localDestinations.computeIfAbsent(right,k->new ArrayList<>()).add(other);
+            }
+        }
+        destinationsReady=true;
+    }
     private boolean eligible(ItemStack stack) {
         var cat=routingCategory(stack);
         if(cat==null)return false;
-        if(source==Source.AUTO)return config.points(scope).stream().anyMatch(p->allowedArea(p.pos())&&!p.dirty()&&p.category()==cat)
-            || observations.keySet().stream().anyMatch(pos->allowedArea(pos)&&config.destination(scope,pos)==cat);
+        if(source==Source.AUTO){
+            indexDestinations();
+            return localDestinations.containsKey(cat);
+        }
         return config.hasDestination(scope,cat)||(StorageRules.allowsReserve(cat)&&config.fallback());
     }
     private long count(MinecraftClient c,ItemStack wanted) {
@@ -253,6 +278,8 @@ public final class StorageAssistant {
         return container(c,pos) && compatibleChest(c,pos) && chestHit(c,pos)!=null;
     }
     private List<BlockPos> nearby(MinecraftClient c,StorageRules.Category cat) {
+        if(source==Source.AUTO)return warehouseTargets(c,cat).stream().filter(p->reach(c,p))
+            .sorted(Comparator.comparingDouble(p->c.player.squaredDistanceTo(Vec3d.ofCenter(p)))).toList();
         Set<BlockPos> out=new HashSet<>();
         for(var p:config.points(scope)) if(!p.dirty()&&p.category()==cat&&reach(c,p.pos()))out.add(p.pos());
         if(config.zones(scope).stream().anyMatch(z->!z.dirty()&&!z.automatic()&&z.category()==cat)) {
@@ -291,9 +318,16 @@ public final class StorageAssistant {
         stage=Stage.WALK;status="Строю маршрут к контейнерам.";log("ROUTE_SEARCH targets="+walkingTargets.size()+" player="+c.player.getBlockPos());return true;
     }
     private List<BlockPos> warehouseTargets(MinecraftClient c,StorageRules.Category cat){
+        return targetCache.computeIfAbsent(cat,key->findTargets(c,key));
+    }
+    private List<BlockPos> findTargets(MinecraftClient c,StorageRules.Category cat){
+        if(source==Source.AUTO){
+            indexDestinations();
+            return localDestinations.getOrDefault(cat,List.of()).stream()
+                .filter(p->!blockedDestinations.contains(p)&&c.world.isChunkLoaded(p)&&container(c,p)&&compatibleChest(c,p)).toList();
+        }
         Set<BlockPos> points=new HashSet<>();
         for(var p:config.points(scope)) if(!p.dirty()&&p.category()==cat)points.add(p.pos());
-        BlockPos center=c.player.getBlockPos();
         points.addAll(ZoneDiscovery.find(c,config.zones(scope).stream().filter(z->!z.dirty()&&!z.automatic()&&z.category()==cat).toList()).containers());
         return points.stream().filter(p->allowedArea(p)&&!blockedDestinations.contains(p)&&config.destination(scope,p)==cat
             && (!c.world.isChunkLoaded(p)||container(c,p)&&compatibleChest(c,p))).map(p->c.world.isChunkLoaded(p)&&config.destination(scope,canonical(c,p))==cat?canonical(c,p):p).distinct().toList();
@@ -444,7 +478,12 @@ public final class StorageAssistant {
         for(int i=0;i<36;i++){var stack=c.player.getInventory().getStack(i);if(routingCategory(stack)==cat&&!protectedPlayerSlot(c,i,stack)&&!rejected(target,stack))items.add(stack);}
         return items;
     }
+    private record EstimateKey(BlockPos pos,StorageRules.Category category){}
+    private final Map<EstimateKey,Long> estimates=new HashMap<>();
     private long estimateDeposit(MinecraftClient c,BlockPos pos,StorageRules.Category cat){
+        return estimates.computeIfAbsent(new EstimateKey(pos,cat),k->calculateDeposit(c,pos,cat));
+    }
+    private long calculateDeposit(MinecraftClient c,BlockPos pos,StorageRules.Category cat){
         var items=inventoryBatch(c,cat,pos);if(items.isEmpty())return 0;
         var stored=snapshots.get(snapshotKey(pos));if(stored==null)stored=memory.get(snapshotKey(pos));if(stored==null)return 1;
         return BatchPacking.fit(items.stream().map(this::packing).toList(),stored.stream().map(this::packing).toList());
@@ -458,15 +497,28 @@ public final class StorageAssistant {
     }
     private boolean depositBatch(MinecraftClient c){
         var targets=new ArrayList<DepositTarget>();
-        for(var cat:StorageRules.Category.values())for(var pos:warehouseTargets(c,cat)){
+        var held=EnumSet.noneOf(StorageRules.Category.class);
+        for(int i=0;i<36;i++){
+            var stack=c.player.getInventory().getStack(i);
+            var cat=routingCategory(stack);
+            if(cat!=null&&!protectedPlayerSlot(c,i,stack))held.add(cat);
+        }
+        for(var cat:held)for(var pos:warehouseTargets(c,cat)){
             long amount=estimateDeposit(c,pos,cat);
             if(amount>0)targets.add(new DepositTarget(pos,cat,amount));
         }
-        targets.sort(Comparator.<DepositTarget>comparingDouble(a->visitScore(c,a)).reversed());
+        var priority=new HashMap<DepositTarget,Double>();
+        for(var target:targets)priority.put(target,visitScore(c,target));
+        targets.sort(Comparator.<DepositTarget>comparingDouble(priority::get).reversed());
         for(var target:targets.stream().limit(12).toList()){
             if(reach(c,target.pos())){if(openBlock(c,target.pos(),true,target.cat()))return true;}
             else if(walkFor(c,List.of(target.pos()),"Выгрузка"))return true;
         }
+        return false;
+    }
+    private static boolean fitsOne(ItemStack item,List<ItemStack> contents){
+        if(contents==null)return true;
+        for(var slot:contents)if(slot.isEmpty()||slot.getCount()<slot.getMaxCount()&&ItemStack.canCombine(slot,item))return true;
         return false;
     }
     private boolean hasRoomElsewhere(ItemStack stack){
@@ -474,7 +526,7 @@ public final class StorageAssistant {
         for(var target:warehouseTargets(c,routingCategory(stack))){
             if(snapshotKey(target).equals(snapshotKey(position))||rejected(target,stack))continue;
             var stored=snapshots.get(snapshotKey(target));
-            if(stored==null||BatchPacking.fit(List.of(packing(stack)),stored.stream().map(this::packing).toList())>0)return true;
+            if(fitsOne(stack,stored))return true;
         }
         return false;
     }
@@ -490,7 +542,7 @@ public final class StorageAssistant {
             for(var target:warehouseTargets(c,routingCategory(item))){
                 if(snapshotKey(target).equals(snapshotKey(pos))||rejected(target,item))continue;
                 var contents=snapshots.get(snapshotKey(target));
-                if(contents==null||BatchPacking.fit(List.of(packing(item)),contents.stream().map(this::packing).toList())>0)return true;
+                if(fitsOne(item,contents))return true;
             }
         }
         return false;
@@ -537,19 +589,37 @@ public final class StorageAssistant {
     }
     private boolean auditNext(MinecraftClient c,boolean allowWalk){
         if(!config.audit()&&source!=Source.AUTO)return false;
-        Set<BlockPos> candidates=new HashSet<>();
-        for(var cat:StorageRules.Category.values())candidates.addAll(warehouseTargets(c,cat));
-        // Include full/blocked destinations for repair, not only deposit candidates.
-        for(var p:config.points(scope))if(!p.dirty()&&c.world.isChunkLoaded(p.pos())&&container(c,p.pos()))candidates.add(p.pos());
-        candidates.removeIf(p->!allowedArea(p)||machineInputs.contains(p)||audited.contains(p)||deferredAudits.contains(p)||config.destination(scope,p)==null);
-        {
-            for(var pos:new ArrayList<>(candidates)){
-                if(!wrongContents(pos)){audited.add(pos);temporaryBuffers.remove(snapshotKey(pos));candidates.remove(pos);}
-                else if((temporaryAt(pos)||source==Source.AUTO)&&!bufferReady(c,pos))candidates.remove(pos);
+        phase="audit";
+        if(auditPass==null){
+            Set<BlockPos> candidates=new HashSet<>();
+            if(source==Source.AUTO){
+                indexDestinations();
+                for(var group:localDestinations.values())candidates.addAll(group);
+            }else{
+                for(var cat:StorageRules.Category.values())candidates.addAll(warehouseTargets(c,cat));
+                for(var p:config.points(scope))if(!p.dirty()&&c.world.isChunkLoaded(p.pos())&&container(c,p.pos()))candidates.add(p.pos());
             }
+            candidates.removeIf(p->!allowedArea(p)||machineInputs.contains(p)||audited.contains(p)||deferredAudits.contains(p)
+                    ||config.destination(scope,p)==null||c.world.isChunkLoaded(p)&&!container(c,p));
+            auditPass=new AuditPass<>(candidates);
         }
-        Comparator<BlockPos> order=source==Source.AUTO?Comparator.<BlockPos>comparingInt(p->temporaryAt(p)?1:0).thenComparing(sweepOrder()):Comparator.comparingDouble(p->c.player.squaredDistanceTo(Vec3d.ofCenter(p)));
-        var ordered=candidates.stream().sorted(Comparator.<BlockPos>comparingInt(p->temporaryAt(p)?1:0).thenComparing(Comparator.comparingDouble((BlockPos p)->auditValue(c,p)).reversed()).thenComparing(order)).toList();
+        if(!auditPass.advance(pos->{
+            if(!wrongContents(pos)){
+                audited.add(pos);temporaryBuffers.remove(snapshotKey(pos));
+                var other=observedHalves.get(pos);if(other!=null)audited.add(other);
+                return -1;
+            }
+            if((temporaryAt(pos)||source==Source.AUTO)&&!bufferReady(c,pos))return -1;
+            return auditValue(c,pos);
+        },System::nanoTime)){
+            status="Проверяю содержимое • "+auditPass.processed()+"/"+auditPass.size();
+            return true;
+        }
+        Comparator<BlockPos> order=source==Source.AUTO?sweepOrder():Comparator.comparingDouble(p->c.player.squaredDistanceTo(Vec3d.ofCenter(p)));
+        var ordered=auditPass.ordered(order);
+        auditPass=null;
+        // Stable partition keeps the original priority for non-temporary chests.
+        ordered.sort(Comparator.comparingInt(p->temporaryAt(p)?1:0));
         for(BlockPos pos:ordered)if(reach(c,pos)&&openBlock(c,pos,false,config.destination(scope,pos),true,false))return true;
         return allowWalk && walkFor(c,ordered,"Проверка содержимого");
     }
@@ -573,11 +643,14 @@ public final class StorageAssistant {
     private void choose(MinecraftClient c) {
         if(c.currentScreen!=null || c.player.currentScreenHandler!=c.player.playerScreenHandler)return;
         aim(null,"Выбор действия");
-        if(source==Source.AUTO&&!surveyDone){surveyNext(c);return;}
+        if(auditPass!=null){afterDeposits(c,waitingAfterAudit);return;}
+        if(source==Source.AUTO&&!surveyDone){phase="survey";surveyNext(c);return;}
         if(consolidation!=null){continueConsolidation(c);return;}
         if(compressionRecipe!=null&&seekTable(c))return;
         // If compression has no reserved output capacity, normal deposits free inventory first.
+        phase="compression";
         if(compress(c))return;
+        phase="deposit";
         if(depositBatch(c))return;
         boolean waitingDestination=false;
         Set<StorageRules.Category> unavailableCategories=new HashSet<>();
@@ -601,11 +674,20 @@ public final class StorageAssistant {
                 }
                 if(walkFor(c,targets,"Выгрузка"))return;
             }
-            if(auditNext(c,true))return;
-            if(tryTemporaryBuffer(c,unavailableCategories))return;
+        }
+        waitingAfterAudit=unavailableCategories;
+        afterDeposits(c,unavailableCategories);
+    }
+    private void afterDeposits(MinecraftClient c,Set<StorageRules.Category> waiting){
+        long start=System.nanoTime();
+        boolean busy=auditNext(c,true);
+        peakAuditNanos=Math.max(peakAuditNanos,System.nanoTime()-start);
+        if(busy)return;
+        phase="sources";
+        if(!waiting.isEmpty()){
+            if(tryTemporaryBuffer(c,waiting))return;
             pause(c,"Нет свободного доступного назначения или ровного маршрута. Подойди к зоне или освободи сундук.");return;
         }
-        if(auditNext(c,true))return;
         if(source==Source.INVENTORY){finish(c,"Доступные контейнеры обработаны.");return;}
         if(source==Source.PICKAXE){
             if(pickaxeDone){finish(c,"Доступные ресурсы кирки отсортированы.");return;}
@@ -620,10 +702,11 @@ public final class StorageAssistant {
             if(walkFor(c,pendingPoints.stream().filter(p->!c.world.isChunkLoaded(p)||container(c,p)).toList(),"Забрать предметы"))return;
             pause(c,"Подойди к следующему входному сундуку: ровного маршрута нет.");return;
         }
+        phase="consolidation";
         if(source==Source.AUTO&&chooseConsolidation(c))return;
         finish(c,"Грязнульки обработаны.");
     }
-    private boolean rejected(BlockPos pos,ItemStack stack){return rejectedItems.getOrDefault(pos,Set.of()).contains(RecipeStore.fingerprint(stack));}
+    private boolean rejected(BlockPos pos,ItemStack stack){var rejected=rejectedItems.get(pos);return rejected!=null&&!rejected.isEmpty()&&rejected.contains(RecipeStore.fingerprint(stack));}
     private void reject(BlockPos pos,ItemStack stack){
         if(pos!=null){rejectedItems.computeIfAbsent(pos,k->new HashSet<>()).add(RecipeStore.fingerprint(stack));
             var c=MinecraftClient.getInstance();if(c.world!=null){var other=otherChestHalf(c,pos);if(other!=null)rejectedItems.computeIfAbsent(other,k->new HashSet<>()).add(RecipeStore.fingerprint(stack));}}
@@ -910,7 +993,30 @@ public final class StorageAssistant {
         }
         close(c);
     }
+    private String phase="";
+    private long slowLogAt,peakNanos,peakAuditNanos;
+    public long peakAuditMicros(){return peakAuditNanos/1000;}
+    private int timedTicks;
     public void tick(MinecraftClient c) {
+        if(!active){tickStage(c);return;}
+        destinationsReady=false;localDestinations.clear();targetCache.clear();estimates.clear();
+        phase=stage.name();
+        long start=System.nanoTime();
+        try {tickStage(c);}
+        finally {
+            long now=System.nanoTime(),elapsed=now-start;
+            peakNanos=Math.max(peakNanos,elapsed);
+            if(elapsed>=15_000_000L && now-slowLogAt>=500_000_000L){
+                slowLogAt=now;
+                log("SLOW_TICK phase="+phase+" us="+elapsed/1000+" chests="+observations.size()+" target="+currentTarget);
+            }
+            if(++timedTicks>=200||!active){
+                log("PERF ticks="+timedTicks+" peak_us="+peakNanos/1000+" audit_peak_us="+peakAuditMicros()+" chests="+observations.size());
+                timedTicks=0;peakNanos=0;
+            }
+        }
+    }
+    private void tickStage(MinecraftClient c) {
         if(cacheWorld!=null&&cacheWorld!=c.world){memory.clear();cacheWorld=null;}
         if(suspended&&(!scope.equals(StorageConfig.scope(c))||c.player==null)){stop(c);return;}
         if(!active)return;

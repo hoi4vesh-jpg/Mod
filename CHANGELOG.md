@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.89
+
+- Index warehouse marks by world and position. Reuse destination lists and deposit estimates inside a tick, avoid repeated item serialization and skip full consolidation targets.
+- Score each physical inventory once per audit pass. Yield between containers after eight checks or 2.5 ms, then resume on the next client tick. Preserve live transfer checks.
+- Record slow sorter ticks and periodic timing summaries in the storage log. Exercise a 39-container warehouse with 286 different tagged stacks in the survival test.
+
 ## 0.1.0-alpha.88
 
 - Run auto layout only in the selected nearby warehouse, refresh stock on new surveys and pause with a location if chunks are missing. Show the real target, distance and action in the HUD and route log.

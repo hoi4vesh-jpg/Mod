@@ -22,12 +22,20 @@ public final class ConsolidationPolicy {
     public static Optional<Move> choose(List<Container> containers,Predicate<Move> allowed){
         var ordered=containers.stream().sorted(Comparator.comparingInt(Container::rank).thenComparing(Container::id)).toList();
         for(var target:ordered){
+            Set<String> partial=new HashSet<>();
+            boolean empty=false;
+            for(var slot:target.stacks()){
+                if(slot.count()==0)empty=true;
+                else if(slot.count()<slot.limit())partial.add(slot.key());
+            }
+            if(!empty&&partial.isEmpty())continue;
+            final boolean hasSpace=empty;
             for(int i=ordered.size()-1;i>=0;i--){
                 var source=ordered.get(i);
                 if(source.rank()<=target.rank())continue;
                 // Fill compatible partial stacks first, then empty cells.
-                var candidates=source.stacks().stream().filter(s->s.movable()&&s.count()>0)
-                    .sorted(Comparator.<Stack>comparingInt(s->target.stacks().stream().anyMatch(x->x.key().equals(s.key())&&x.count()>0&&x.count()<x.limit())?0:1)
+                var candidates=source.stacks().stream().filter(s->s.movable()&&s.count()>0&&(hasSpace||partial.contains(s.key())))
+                    .sorted(Comparator.<Stack>comparingInt(s->partial.contains(s.key())?0:1)
                     .thenComparing(Comparator.comparingInt(Stack::count).reversed())).toList();
                 for(var stack:candidates){
                     if(capacity(target.stacks(),stack)<stack.count())continue;

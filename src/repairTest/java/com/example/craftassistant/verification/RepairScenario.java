@@ -32,6 +32,7 @@ public final class RepairScenario implements ClientModInitializer {
    if(System.currentTimeMillis()-launch>120000)throw new IllegalStateException("Fixture did not load. Screen "+client.currentScreen);
    return;
   }
+  if(stage==8){storageStress(client);return;}
   if(stage==7){warehouse(client);return;}
   if(stage==6){craftRecovery(client);return;}
   if(stage==5){
@@ -321,6 +322,67 @@ public final class RepairScenario implements ClientModInitializer {
   if(warehouseResult.equals("checking"))return;
   if(!warehouseResult.equals("true 71 25 4"))throw new IllegalStateException("Warehouse contents "+warehouseResult+" "+sorter.status());
   System.out.println("WAREHOUSE_SORT_OK "+warehouseResult+" ticks="+ticks);
+  stage=8;started=false;fixtureReady=false;warehouseResult=null;ticks=0;
+  var server=client.getServer();var uuid=client.player.getUuid();
+  server.execute(()->{
+   var world=server.getOverworld();
+   var player=server.getPlayerManager().getPlayer(uuid);
+   player.teleport(world,222.5,81,.5,180,0);
+   for(int i=0;i<39;i++){
+    var pos=barrel(i);
+    world.setBlockState(pos,Blocks.BARREL.getDefaultState());
+    var b=(net.minecraft.inventory.Inventory)world.getBlockEntity(pos);
+    for(int j=0;j<27;j++){
+     int slot=i*27+j;
+     if(slot<286){
+      var tagged=new ItemStack(Items.PAPER);
+      tagged.getOrCreateNbt().putString("fixture","variant-"+slot+"-"+"custom".repeat(12));
+      b.setStack(j,tagged);
+     }else if(slot==286 || i>=11 && slot<39*27-1)b.setStack(j,new ItemStack(Items.COBBLESTONE,64));
+    }
+   }
+   fixtureReady=true;
+  });
+ }
+ private static BlockPos barrel(int i){return new BlockPos(216+i%13,81+i/13,-2);}
+ private void storageStress(MinecraftClient client){
+  var sorter=CraftAssistantClient.SORTER;var cfg=sorter.config();String sc=StorageConfig.scope(client);
+  if(++ticks>2000)throw new IllegalStateException("Warehouse stress timeout: "+sorter.status()+" "+sorter.target());
+  if(!started){
+   if(!fixtureReady||!StorageAssistant.container(client,barrel(38))||client.currentScreen!=null)return;
+   cfg.addZone(sc,barrel(0),barrel(38),null,false,true);
+   var old=new java.util.HashMap<BlockPos,StorageRules.Category>();
+   for(int i=cfg.points(sc).size();i<176;i++)old.put(new BlockPos(5000+i,5,0),StorageRules.Category.OTHER);
+   cfg.applyAssignments(sc,old,java.util.Set.of(),old.keySet());
+   cfg.visible(false);
+   sorter.start(client,StorageAssistant.Source.AUTO);started=true;return;
+  }
+  if(ticks%100==0)System.out.println("STRESS_PROGRESS "+sorter.surveyedCount()+" "+sorter.status()+" "+sorter.target());
+  if(sorter.suspended())throw new IllegalStateException("Warehouse stress pause "+sorter.status());
+  if(sorter.active())return;
+  if(sorter.surveyedCount()!=39)throw new IllegalStateException("Incomplete stress survey "+sorter.surveyedCount());
+  if(warehouseResult==null){
+   warehouseResult="checking";var server=client.getServer();
+   server.execute(()->{
+    var world=server.getOverworld();
+    var unique=new java.util.HashSet<String>();int blocks=0,wrong=0;
+    for(int i=0;i<39;i++){
+     var b=(net.minecraft.inventory.Inventory)world.getBlockEntity(barrel(i));
+     blocks+=b.count(Items.COBBLESTONE);
+     for(int j=0;j<27;j++){
+      var item=b.getStack(j);
+      if(item.isOf(Items.PAPER)&&item.hasNbt())unique.add(item.getNbt().getString("fixture"));
+      if(i<11&&item.isOf(Items.COBBLESTONE)||i>=11&&item.isOf(Items.PAPER))wrong++;
+     }
+    }
+    warehouseResult=unique.size()+" "+blocks+" "+wrong;
+   });
+   return;
+  }
+  if(warehouseResult.equals("checking"))return;
+  if(!warehouseResult.equals("286 48384 0"))throw new IllegalStateException("Stress contents "+warehouseResult+" "+sorter.status());
+  System.out.println("STORAGE_STRESS_OK "+warehouseResult+" ticks="+ticks+" peakAuditUs="+sorter.peakAuditMicros());
+  if(sorter.peakAuditMicros()>500000)throw new IllegalStateException("Audit took over half a second");
   System.out.println("CRAFT_ASSISTANT_SURVIVAL_REPAIR_OK");client.scheduleStop();
  }
  private void foodAndBerries(MinecraftClient client){

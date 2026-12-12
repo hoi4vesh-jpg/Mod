@@ -22,4 +22,10 @@ class ConsolidationPolicyTest {
         var secondary=new ConsolidationPolicy.Container("secondary",1,List.of(stack("protected",1,false),stack("",0,false)));
         assertTrue(ConsolidationPolicy.choose(List.of(main,secondary),m->true).isEmpty());
     }
+    @Test void partialDestinationWinsEvenWithLargerUnrelatedStack(){
+        var target=new ConsolidationPolicy.Container("a",0,List.of(stack("x",50,false),stack("",0,false)));
+        var source=new ConsolidationPolicy.Container("b",1,List.of(stack("y",64,true),stack("x",14,true)));
+        assertEquals("x",ConsolidationPolicy.choose(List.of(target,source),m->true).orElseThrow().key());
+        assertEquals("y",ConsolidationPolicy.choose(List.of(target,source),m->!m.key().equals("x")).orElseThrow().key());
+    }
 }
