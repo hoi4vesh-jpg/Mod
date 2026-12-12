@@ -78,6 +78,10 @@ public final class CraftAutomation {
     private int gridStableTicks;
     private int manualMismatchTicks;
     private int manualRecoveryAttempts;
+    private int replayCount, pacingTicks;
+    private ScreenHandler repairTable;
+    private Map<Integer,ItemStack> beforeClick = Map.of();
+    private ItemStack beforeCursor = ItemStack.EMPTY;
     private int clearStableTicks;
     private CraftingScreenHandler clearedTable;
     private static final int MANUAL_SETTLE_TICKS = 5;
@@ -394,6 +398,7 @@ public final class CraftAutomation {
             // A delayed server correction can arrive several ticks after our click.
             // Never send another queued click until the observed state agrees.
             if (++manualMismatchTicks >= MANUAL_SETTLE_TICKS) {
+                if (retryRejectedClick(client)) return;
                 recoverManualGrid(client, "CA-GRID-DESYNC: " + describeManualMismatch(client.player.currentScreenHandler));
             }
             return;
@@ -459,10 +464,17 @@ public final class CraftAutomation {
                     : store.isAutoSpeedEnabled()
                         ? Math.min(autoEffectiveBurstSize, store.getClickBurstSize())
                         : store.getClickBurstSize();
+            if (manualHandler != null && pacingTicks > 0) burst = 1;
             int processed = 0;
             while (!actions.isEmpty() && processed < Math.max(1, burst)) {
                 ClickAction action = actions.removeFirst();
                 if (action.sourceSlot()) lastSourceSlot = action.slot();
+                if (manualHandler != null) {
+                    // Prediction replaces stacks instead of mutating the old values.
+                    beforeClick = new LinkedHashMap<>(expectedManualSlots);
+                    beforeCursor = expectedManualCursor;
+                    lastManualAction = null;
+                }
                 if (manualHandler != null && !predictManualClick(action)) {
                     recoverManualGrid(client, "CA-GRID-CLICK: небезопасная операция раскладки.");
                     return;
@@ -481,8 +493,13 @@ public final class CraftAutomation {
                     return;
                 }
                 processed++;
+                if (manualHandler != null && expectedManualCursor.isEmpty() && !actions.isEmpty()) {
+                    // Don't pick up a second stack while the previous deposit is syncing.
+                    actionCooldownTicks = Math.max(Math.max(2,pacingTicks), currentActionDelayTicks());
+                    return;
+                }
                 if (manualHandler!=null && !actions.isEmpty() && actions.peekFirst().type()==SlotActionType.QUICK_CRAFT) {
-                    actionCooldownTicks=Math.max(2,currentActionDelayTicks());return;
+                    actionCooldownTicks=Math.max(Math.max(2,pacingTicks),currentActionDelayTicks());return;
                 }
                 if (action.type() == SlotActionType.QUICK_CRAFT) {
                     actionCooldownTicks=Math.max(4,currentActionDelayTicks());
@@ -492,6 +509,7 @@ public final class CraftAutomation {
             }
             if (fastLocalGridFillActions) {
                 actionCooldownTicks = Math.max(manualRecoveryAttempts < 2 ? 1 : 2, currentActionDelayTicks());
+                actionCooldownTicks = Math.max(actionCooldownTicks, pacingTicks);
                 if (actions.isEmpty()) fastLocalGridFillActions = false;
             } else {
                 actionCooldownTicks = currentActionDelayTicks();
@@ -1744,7 +1762,8 @@ public final class CraftAutomation {
 
         // Bulk crafting: the requested target is a minimum. A verified native
         // full grid is preferred even if its output exceeds the remainder.
-        if (!recipeBookDisabledForStep && !limitedNativeRecipes.contains(RecipeStore.signature(recipe))) {
+        boolean customId = recipe.recipeId().contains(":") && !recipe.recipeId().startsWith("minecraft:");
+        if (!customId && !recipeBookDisabledForStep && !limitedNativeRecipes.contains(RecipeStore.signature(recipe))) {
             Optional<Recipe<?>> serverRecipe = RecipeBookBridge.resolve(
                     client, handler, recipe, store);
             if (recoveryBatchLimit == MAX_BATCH_CRAFTS && serverRecipe.isPresent() && RecipeBookBridge.canUseNativeBook(client, serverRecipe.get(), recipe)) {
@@ -1792,8 +1811,15 @@ public final class CraftAutomation {
             fail(client, "CA-GRID-ALLOCATION: ингредиенты подходят по названию, но нельзя безопасно объединить их в ячейках.");
             return;
         }
+        queueAllocation(client, handler, recipe, allocation);
+    }
+
+    private void queueAllocation(MinecraftClient client, CraftingScreenHandler handler,
+                                 RecipeDefinition recipe, GridAllocation.Plan allocation) {
         currentBatchCrafts = allocation.crafts();
-        batch = currentBatchCrafts;
+        long batch = currentBatchCrafts;
+        currentBatchUsesRecipeBook = false;
+        pendingRecipeBookRecipe = null;
         Map<Integer, List<Portion>> transfers = new LinkedHashMap<>();
         for (GridAllocation.Move move : allocation.moves()) {
             transfers.computeIfAbsent(move.sourceSlot(), ignored -> new ArrayList<>())
@@ -1813,7 +1839,7 @@ public final class CraftAutomation {
             }
             List<StackTransferPlan.Target> destinations = new ArrayList<>();
             for (Portion portion : portions) {
-                int present = plannedGridCounts.getOrDefault(portion.targetSlot(), 0);
+                int present = plannedGridCounts.getOrDefault(portion.targetSlot(), handler.getSlot(portion.targetSlot()).getStack().getCount());
                 int limit = handler.getSlot(portion.targetSlot()).getMaxItemCount(sourceStack);
                 destinations.add(new StackTransferPlan.Target(portion.targetSlot(), present, limit, portion.count()));
                 plannedGridCounts.put(portion.targetSlot(), present + portion.count());
@@ -1836,7 +1862,7 @@ public final class CraftAutomation {
             }
         }
 
-        if (actions.isEmpty()) {
+        if (actions.isEmpty() && !SavedRecipeGrid.exactBatch(handler, recipe, currentGridStart, batch)) {
             fail(client, "Не удалось подготовить ингредиенты для крафта.");
             return;
         }
@@ -1865,8 +1891,68 @@ public final class CraftAutomation {
                 + batch + " крафтов. Проверяю раскладку.";
     }
 
+    /** Only replay if the entire observed transaction reverted to its pre-click state. */
+    private boolean retryRejectedClick(MinecraftClient client) {
+        if (lastManualAction == null || replayCount >= 2 || !(client.currentScreen instanceof CraftingScreen)
+                || client.player.currentScreenHandler != manualHandler
+                || !ItemStack.areEqual(beforeCursor, manualHandler.getCursorStack())) return false;
+        for(var entry:beforeClick.entrySet())
+            if(!ItemStack.areEqual(entry.getValue(),manualHandler.getSlot(entry.getKey()).getStack()))return false;
+        writeDiagnostic(client,"CA-GRID-REPLAY","Откат одного действия " + lastManualAction
+                + " · повтор " + (++replayCount));
+        actions.addFirst(lastManualAction);
+        expectedManualSlots.clear();
+        expectedManualSlots.putAll(beforeClick);
+        expectedManualCursor = beforeCursor;
+        lastManualAction = null;
+        manualMismatchTicks = gridStableTicks = 0;
+        pacingTicks = Math.min(4, pacingTicks + 2);
+        actionCooldownTicks = pacingTicks;
+        fastLocalGridFillActions = true;
+        status = "Сервер откатил клик. Повторяю только его.";
+        return true;
+    }
+
+    private boolean repairInPlace(MinecraftClient client,CraftingScreenHandler handler) {
+        if (handler != repairTable || stepIndex >= plan.size()) return false;
+        RecipeDefinition recipe=plan.get(stepIndex).recipe();
+        if (!matchesPendingInputs(handler,recipe)) return false;
+        var cells=new ArrayList<GridRepair.Cell>();
+        var inventory=new LinkedHashMap<Integer,Integer>();
+        for (var ingredient:recipe.ingredients()) {
+            int id=currentGridStart+ingredient.gridPosition();
+            Slot slot=handler.getSlot(id);
+            cells.add(new GridRepair.Cell(id, ingredient.stack().getCount(),
+                    slot.getMaxItemCount(ingredient.stack()),slot.getStack().getCount()));
+        }
+        for(int id=10;id<=45;id++){
+            Slot slot=handler.getSlot(id);
+            if(slot.inventory==client.player.getInventory() && slot.getIndex()>=0 && slot.getIndex()<36)
+                inventory.put(id,slot.getStack().getCount());
+        }
+        var variants=new LinkedHashMap<Integer,ItemStack>();
+        var allocation=GridRepair.plan(cells,inventory,currentBatchCrafts,(from,to)->{
+            Slot src=handler.getSlot(from), dest=handler.getSlot(to);
+            ItemStack stack=src.getStack();
+            if(stack.isEmpty() || !src.canTakeItems(client.player) || !dest.canInsert(stack))return false;
+            if(inventory.containsKey(to))return dest.getStack().isEmpty() && dest.getMaxItemCount(stack)>=stack.getCount();
+            if(!RecipeStore.matches(stack,SavedRecipeGrid.expectedAt(recipe,to-currentGridStart)))return false;
+            var previous=variants.getOrDefault(to,dest.getStack());
+            if(!previous.isEmpty() && !ItemStack.canCombine(stack,previous))return false;
+            variants.put(to,stack);
+            return true;
+        });
+        if(allocation.crafts()<1)return false;
+        writeDiagnostic(client,"CA-GRID-REPAIR","Сохраняю сетку: партия " + allocation.crafts()
+                + ", переносов " + allocation.moves().size() + ", интервал " + pacingTicks);
+        queueAllocation(client,handler,recipe,allocation);
+        return true;
+    }
+
     private void recoverManualGrid(MinecraftClient client, String reason) {
-        writeDiagnostic(client, "CA-GRID-RECOVERY", reason);
+        repairTable = reason.startsWith("CA-GRID-DESYNC") ? manualHandler : null;
+        writeDiagnostic(client, "CA-GRID-RECOVERY", reason + " · действие " + lastManualAction);
+        pacingTicks = Math.min(4, pacingTicks + 2);
         if(manualRecoveryAttempts>=1 && lastManualAction!=null && lastManualAction.type()==SlotActionType.QUICK_CRAFT && stepIndex<plan.size())
             dragDisabledRecipes.add(RecipeStore.signature(plan.get(stepIndex).recipe()));
         if (++manualRecoveryAttempts >= 3) recoveryBatchLimit = Math.max(1,(int)Math.min(recoveryBatchLimit,currentBatchCrafts/2));
@@ -1878,9 +1964,9 @@ public final class CraftAutomation {
         fastLocalGridFillActions = false;
         clearManualClickState();
         stage = Stage.RECOVER_MANUAL_GRID;
-        timeout = 20;
+        timeout = repairTable != null ? 3 : 20;
         actionCooldownTicks = 0;
-        status = "Сервер скорректировал раскладку. Возвращаю предметы и повторяю (" +
+        status = "Сервер скорректировал раскладку. Пересчитываю остаток (" +
                 manualRecoveryAttempts + "/" + MAX_MANUAL_RECOVERIES + ").";
         notify(client.player, status);
     }
@@ -1888,6 +1974,13 @@ public final class CraftAutomation {
     private void tickManualRecovery(MinecraftClient client) {
         if (--timeout > 0) return;
         ScreenHandler live = client.player.currentScreenHandler;
+        if (!(client.currentScreen instanceof CraftingScreen)
+                || !(live instanceof CraftingScreenHandler handler)
+                || (repairTable != null && repairTable != live)) {
+            repairTable = null;
+            stage = Stage.WAITING_FOR_TABLE;
+            return;
+        }
         if (!live.getCursorStack().isEmpty()) {
             if (!tryReturnCursorToInventory(client, live, lastSourceSlot)) {
                 status = "Освободи место в инвентаре для предмета на курсоре.";
@@ -1895,11 +1988,8 @@ public final class CraftAutomation {
             timeout = MANUAL_SETTLE_TICKS;
             return;
         }
-        if (!(client.currentScreen instanceof CraftingScreen)
-                || !(live instanceof CraftingScreenHandler handler)) {
-            stage = Stage.WAITING_FOR_TABLE;
-            return;
-        }
+        if (repairInPlace(client, handler)) return;
+        repairTable = null;
         queueGridCleanup(handler);
         recipeBookWaitTicks = 0;
         stage = Stage.WAIT_RECIPE_BOOK_CLEAR;
@@ -1984,6 +2074,8 @@ public final class CraftAutomation {
 
     private void clearManualClickState() {
         manualHandler = null;
+        beforeClick = Map.of();
+        beforeCursor = ItemStack.EMPTY;
         lastManualAction=null;
         expectedManualSlots.clear();
         expectedManualCursor = ItemStack.EMPTY;
@@ -2448,6 +2540,9 @@ public final class CraftAutomation {
 
         hasCompletedBatchInTask = true;
         dragDisabledRecipes.clear();
+        repairTable = null;
+        if (manualRecoveryAttempts == 0 && replayCount == 0) pacingTicks=Math.max(0,pacingTicks-1);
+        replayCount = 0;
         manualRecoveryAttempts = 0;
         recoveryBatchLimit = MAX_BATCH_CRAFTS;
         chestSweepsWithoutProgress = 0;
@@ -2808,6 +2903,8 @@ public final class CraftAutomation {
         }
         diagnosticTrace.clear();
         clearedTable = null;
+        repairTable = null;
+        replayCount = pacingTicks = 0;
         resetGridClearRetry();
         manualRecoveryAttempts = 0;
         clearManualClickState();

@@ -31,11 +31,25 @@ public final class RepairScenario implements ClientModInitializer {
    if(System.currentTimeMillis()-launch>120000)throw new IllegalStateException("Fixture did not load. Screen "+client.currentScreen);
    return;
   }
+  if(stage==6){craftRecovery(client);return;}
   if(stage==5){
    if(++ticks<3)return;
    if(CraftAssistantClient.FARM.active())throw new IllegalStateException("Global stop did not pause farming");
    System.out.println("GLOBAL_KEYS_OK");
-   System.out.println("CRAFT_ASSISTANT_SURVIVAL_REPAIR_OK");client.scheduleStop();return;
+   CraftAssistantClient.FARM.reset(client);
+   if(client.currentScreen!=null)client.player.closeHandledScreen();
+   stage=6;ticks=0;started=false;fixtureReady=false;
+   var server=client.getServer();var uuid=client.player.getUuid();
+   server.execute(()->{
+    var world=server.getOverworld();var player=server.getPlayerManager().getPlayer(uuid);
+    world.setBlockState(new BlockPos(219,81,0),Blocks.CRAFTING_TABLE.getDefaultState());
+    player.teleport(world,217.5,81,.5,0,0);
+    player.getInventory().clear();
+    for(int i=9;i<=12;i++)player.getInventory().setStack(i,new ItemStack(Items.IRON_INGOT,i==12?7:64));
+    player.currentScreenHandler.sendContentUpdates();
+    fixtureReady=true;
+   });
+   return;
   }
   if(stage==4){foodAndBerries(client);return;}
   if(stage==3){stairsAndTools(client);return;}
@@ -199,6 +213,43 @@ public final class RepairScenario implements ClientModInitializer {
    player.getHungerManager().setFoodLevel(7);
    fixtureReady=true;
   });
+ }
+ private boolean rejectedPickup, alteredGrid;
+ private void craftRecovery(MinecraftClient client){
+  var craft=CraftAssistantClient.QUICK_AUTOMATION;
+  var inventory=client.player.getInventory();
+  if(++ticks>600)throw new IllegalStateException("Craft recovery timed out "+craft.status()
+      +" ingots="+inventory.count(Items.IRON_INGOT)+" blocks="+inventory.count(Items.IRON_BLOCK));
+  if(!started){
+   if(!fixtureReady||client.player.getBlockX()!=217||inventory.count(Items.IRON_INGOT)!=199
+       ||!client.world.getBlockState(new BlockPos(219,81,0)).isOf(Blocks.CRAFTING_TABLE))return;
+   var cells=new java.util.ArrayList<com.example.craftassistant.data.RecipeDefinition.Ingredient>();
+   for(int i=0;i<9;i++)cells.add(new com.example.craftassistant.data.RecipeDefinition.Ingredient(i,new ItemStack(Items.IRON_INGOT)));
+   var recipe=new com.example.craftassistant.data.RecipeDefinition("Local 3x3","test",2,
+       new ItemStack(Items.IRON_BLOCK),cells,"fixture:custom_block");
+   craft.armQuickCraft(client,recipe);started=true;return;
+  }
+  if(client.player.currentScreenHandler instanceof net.minecraft.screen.CraftingScreenHandler h){
+   // Use real clicks to reproduce both a rolled-back pickup and a different
+   // leftover destination after the drag. No synthetic client inventory edits.
+   if(!rejectedPickup && h.getCursorStack().getCount()==64 && h.getSlot(10).getStack().isEmpty()){
+    client.interactionManager.clickSlot(h.syncId,10,0,net.minecraft.screen.slot.SlotActionType.PICKUP,client.player);
+    rejectedPickup=true;return;
+   }
+   if(!alteredGrid && h.getCursorStack().getCount()==1 && h.getSlot(9).getStack().getCount()==7){
+    client.interactionManager.clickSlot(h.syncId,9,0,net.minecraft.screen.slot.SlotActionType.PICKUP,client.player);
+    alteredGrid=true;return;
+   }
+   if(alteredGrid && inventory.count(Items.IRON_BLOCK)==0 && h.getSlot(1).getStack().isEmpty())
+    throw new IllegalStateException("Discarded a usable partial batch");
+  }
+  if(craft.isActive())return;
+  if(!rejectedPickup||!alteredGrid||inventory.count(Items.IRON_BLOCK)!=22||inventory.count(Items.IRON_INGOT)!=1
+     ||!client.player.currentScreenHandler.getCursorStack().isEmpty())
+   throw new IllegalStateException("Craft conservation failed "+craft.status()+" replay="+rejectedPickup+" repair="+alteredGrid
+     +" ingots="+inventory.count(Items.IRON_INGOT)+" blocks="+inventory.count(Items.IRON_BLOCK));
+  System.out.println("CRAFT_GRID_RECOVERY_OK 199 -> 22 + 1 ticks="+ticks);
+  System.out.println("CRAFT_ASSISTANT_SURVIVAL_REPAIR_OK");client.scheduleStop();
  }
  private void foodAndBerries(MinecraftClient client){
   if(!fixtureReady)return;

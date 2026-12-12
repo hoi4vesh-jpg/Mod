@@ -13,9 +13,9 @@ public final class BatchPolicy {
         return usesPickaxe && !targetReached && canStoreOutput && occupied < 35;
     }
 
-    /** Only unlocked, visible recipes with verified output may use native fill. */
+    /** Only unlocked, visible vanilla recipes with verified output may use native fill. */
     public static boolean nativeBookAllowed(String namespace, boolean unlocked, boolean ignored, boolean exactOutput) {
-        return namespace != null && !namespace.isBlank() && unlocked && !ignored && exactOutput;
+        return "minecraft".equals(namespace) && unlocked && !ignored && exactOutput;
     }
 
     public static int slotsForFullBatch(long held, long required, int stackLimit) {

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.87
+
+- Replay a rejected click only when the same table, cursor and every tracked slot match its pre-click snapshot. Pace stack boundaries and slow individual actions after corrections, then accelerate on clean batches.
+- Reconcile partially filled tables in place. Top up to an exact batch or return only the surplus to empty slots. Revalidate each cell and the output before collection. Retain bounded recovery for unrepairable grids.
+- Keep recorded custom recipe IDs on the local path. Add diagnostics for replay and in-place repairs and a survival test with a reversed pickup and a displaced drag remainder.
+
 ## 0.1.0-alpha.86
 
 - Confirm a cleared grid for five ticks. Recover late matching ingredients in the same table and retry corrected placements after 20 ticks. Keep the first retry fast and restore drag after successful batches.

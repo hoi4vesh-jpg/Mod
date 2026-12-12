@@ -26,7 +26,7 @@ class BatchPolicyTest {
     }
     @Test void onlyUnlockedExactRecipesUseNativeFill() {
         assertTrue(BatchPolicy.nativeBookAllowed("minecraft", true, false, true));
-        assertTrue(BatchPolicy.nativeBookAllowed("monolit_items", true, false, true));
+        assertFalse(BatchPolicy.nativeBookAllowed("monolit_items", true, false, true));
         assertFalse(BatchPolicy.nativeBookAllowed("monolit_items", false, false, true));
         assertFalse(BatchPolicy.nativeBookAllowed("minecraft", false, false, true));
         assertFalse(BatchPolicy.nativeBookAllowed("minecraft", true, true, true));
