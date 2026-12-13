@@ -191,9 +191,11 @@ checks = {
                          automation.index("private void tickWaitingForResources"))
         and "Сначала выполню полный обход, затем крафт" in automation
     ),
-    "resource preload targets 100 percent of the remaining current step": (
+    "resource preload covers the remaining step up to shared slot capacity": (
         "RESOURCE_PRELOAD_RATIO = 1.0" in automation
         and "remainingInStep * RESOURCE_PRELOAD_RATIO" in automation
+        and "MaterialBudget.crafts(" in automation and "fitsLoad(client.player,stack," in automation
+        and "long requiredForStep = entry.getValue() * batch" in automation
     ),
     "the resource pass combines intermediate outputs and current-step ingredients": (
         "private void beginChestSearch(MinecraftClient client)" in automation
@@ -702,7 +704,7 @@ checks.update({
     ),
     "producer full refill respects available slots": (
         "BatchPolicy.fullRefillCrafts(inputs,free,producerGridLimit(recipe))" in automation
-        and "36-occupiedInventorySlots(player)-(compressive?0:1)" in automation
+        and "36-occupiedInventorySlots(player)-1" in automation
     ),
     "diagnostics exposes actual path and failed writes": (
         "openDiagnostics(client)" in client and "Diagnostic write failed" in automation

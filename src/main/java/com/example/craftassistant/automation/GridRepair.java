@@ -10,6 +10,11 @@ final class GridRepair {
 
     static GridAllocation.Plan plan(List<Cell> cells, Map<Integer,Integer> inventory,
                                     long ceiling, BiPredicate<Integer,Integer> compatible) {
+        return plan(cells,inventory,ceiling,compatible,false);
+    }
+
+    static GridAllocation.Plan plan(List<Cell> cells, Map<Integer,Integer> inventory,
+                                    long ceiling, BiPredicate<Integer,Integer> compatible, boolean rollback) {
         int high=0, low=64;
         for(var c:cells) {
             if(c.unit()<1 || c.present()<0 || c.present()>c.limit())return NONE;
@@ -33,7 +38,10 @@ final class GridRepair {
             }
             if(need>0){full=false;break;}
         }
-        if(full)return new GridAllocation.Plan(high,moves);
+        // After a correction prefer trimming a single overfilled cell to replaying
+        // numerous rejected single-item clicks. Preserve the upward plan if no spare slot.
+        var upward=full?new GridAllocation.Plan(high,moves):NONE;
+        if(full && (!rollback||low==0||moves.size()<3))return upward;
         if(low==0)return NONE;
 
         // A whole batch exists but there isn't enough stock to level upwards.
@@ -48,10 +56,10 @@ final class GridRepair {
                 if(slot.getValue()==0 && !reserved.contains(slot.getKey())
                         && compatible.test(c.slot(),slot.getKey())){dest=slot.getKey();break;}
             }
-            if(dest<0)return NONE;
+            if(dest<0)return upward;
             reserved.add(dest);
             moves.add(new GridAllocation.Move(c.slot(),dest,extra));
         }
-        return new GridAllocation.Plan(low,moves);
+        return full&&moves.size()*2>=upward.moves().size()?upward:new GridAllocation.Plan(low,moves);
     }
 }

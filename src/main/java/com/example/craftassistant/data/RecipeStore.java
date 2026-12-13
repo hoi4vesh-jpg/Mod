@@ -8,6 +8,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.item.ItemStack;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.nbt.StringNbtReader;
 
@@ -37,7 +38,21 @@ public final class RecipeStore {
     private String pickaxeStorageTitle = "";
     private int pickaxeStorageRows;
 
+    private final java.util.Map<String,BlockPos> craftChests=new java.util.LinkedHashMap<>();
+
+    public BlockPos craftChest(String scope,RecipeDefinition recipe){
+        return recipe==null ? null : craftChests.get(scope+"|"+signature(recipe));
+    }
+    public void bindCraftChest(String scope,RecipeDefinition recipe,BlockPos pos){
+        if(scope.isEmpty()||recipe==null)return;
+        String key=scope+"|"+signature(recipe);
+        if(pos==null)craftChests.remove(key);
+        else craftChests.put(key,pos.toImmutable());
+        save();
+    }
+
     public void load() {
+        craftChests.clear();
         recipes.clear();
         if (!Files.exists(file)) return;
         try {
@@ -53,6 +68,12 @@ public final class RecipeStore {
             resourceSource = ResourceSource.parse(stringOr(root, "resourceSource", "CONTAINERS"));
             pickaxeStorageTitle = stringOr(root, "pickaxeStorageTitle", "");
             pickaxeStorageRows = Math.max(0, Math.min(6, intOr(root, "pickaxeStorageRows", 0)));
+            if(root.has("craftChests")&&root.get("craftChests").isJsonObject()){
+                for(var entry:root.getAsJsonObject("craftChests").entrySet()){
+                    try{craftChests.put(entry.getKey(),BlockPos.fromLong(entry.getValue().getAsLong()));}
+                    catch(RuntimeException ignored){ /* skip damaged coordinates */ }
+                }
+            }
             JsonArray array = root.getAsJsonArray("recipes");
             if (array == null) return;
             for (JsonElement element : array) {
@@ -101,6 +122,9 @@ public final class RecipeStore {
             root.addProperty("autoSpeedEnabled", autoSpeedEnabled);
             root.addProperty("quickRecipeSignature", quickRecipeSignature);
             root.addProperty("maxContainerSweeps", maxContainerSweeps);
+            JsonObject bindings=new JsonObject();
+            craftChests.forEach((key,pos)->bindings.addProperty(key,pos.asLong()));
+            root.add("craftChests",bindings);
             JsonArray array = new JsonArray();
             for (RecipeDefinition recipe : recipes) {
                 JsonObject object = new JsonObject();

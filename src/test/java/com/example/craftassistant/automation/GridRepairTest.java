@@ -23,6 +23,14 @@ class GridRepairTest {
         }
     }
 
+    @Test void repeatedFurnaceCorrectionTrimsOneCellInsteadOfRetryingEight(){
+        var cells=grid(3,3,3,3,4,3,3,3,3);
+        var plan=GridRepair.plan(cells,Map.of(10,6,11,0),4,(s,t)->true,true);
+        assertEquals(3,plan.crafts());
+        assertEquals(List.of(new GridAllocation.Move(5,11,1)),plan.moves());
+        assertEquals(4,GridRepair.plan(cells,Map.of(10,6,11,6),4,(s,t)->true,true).crafts());
+    }
+
     @Test void noSpareIngredientTrimsOnlySurplus() {
         var plan = GridRepair.plan(grid(8,7,7,7,7,7,7,7,7), Map.of(10,0), 15, (s,t)->true);
         assertEquals(7,plan.crafts());

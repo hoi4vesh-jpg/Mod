@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.90
+
+- Share inventory capacity across recipe inputs and reserve result space. Check each withdrawal against outstanding quotas, split physical container remainders and record plans and actual transfers in diagnostics.
+- Pin one supply container to a recipe in the current world and dimension. Respect pickaxe-only mode and skip unrelated chests in combined mode. Select a hotbar pickaxe when needed.
+- Speed up verified whole-stack placements and trim isolated surplus after server corrections. Test a five-slot, two-load brewing order with another barrel closer to the player.
+
 ## 0.1.0-alpha.89
 
 - Index warehouse marks by world and position. Reuse destination lists and deposit estimates inside a tick, avoid repeated item serialization and skip full consolidation targets.

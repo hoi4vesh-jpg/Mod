@@ -32,6 +32,7 @@ public final class RepairScenario implements ClientModInitializer {
    if(System.currentTimeMillis()-launch>120000)throw new IllegalStateException("Fixture did not load. Screen "+client.currentScreen);
    return;
   }
+  if(stage==9){brewing(client);return;}
   if(stage==8){storageStress(client);return;}
   if(stage==7){warehouse(client);return;}
   if(stage==6){craftRecovery(client);return;}
@@ -383,6 +384,59 @@ public final class RepairScenario implements ClientModInitializer {
   if(!warehouseResult.equals("286 48384 0"))throw new IllegalStateException("Stress contents "+warehouseResult+" "+sorter.status());
   System.out.println("STORAGE_STRESS_OK "+warehouseResult+" ticks="+ticks+" peakAuditUs="+sorter.peakAuditMicros());
   if(sorter.peakAuditMicros()>500000)throw new IllegalStateException("Audit took over half a second");
+  stage=9;started=false;fixtureReady=false;warehouseResult=null;ticks=0;
+  var server=client.getServer();var uuid=client.player.getUuid();
+  server.execute(()->{
+   var world=server.getOverworld();var player=server.getPlayerManager().getPlayer(uuid);
+   player.teleport(world,222.5,81,.5,180,0);
+   player.getInventory().clear();
+   for(int i=0;i<31;i++)player.getInventory().setStack(i,new ItemStack(Items.DIRT,64));
+   player.currentScreenHandler.sendContentUpdates();
+   world.setBlockState(new BlockPos(221,81,0),Blocks.CRAFTING_TABLE.getDefaultState());
+   world.setBlockState(supply,Blocks.BARREL.getDefaultState());
+   world.setBlockState(decoy,Blocks.BARREL.getDefaultState());
+   var chest=(net.minecraft.inventory.Inventory)world.getBlockEntity(supply);
+   for(int i=0;i<10;i++)chest.setStack(i,new ItemStack(Items.COBBLESTONE,64));
+   for(int i=10;i<12;i++)chest.setStack(i,new ItemStack(Items.BLAZE_ROD,64));
+   ((net.minecraft.inventory.Inventory)world.getBlockEntity(decoy)).setStack(0,new ItemStack(Items.BLAZE_ROD,64));
+   fixtureReady=true;
+  });
+ }
+ private final BlockPos supply=new BlockPos(224,81,0),decoy=new BlockPos(222,81,1);
+ private void brewing(MinecraftClient client){
+  var craft=CraftAssistantClient.AUTOMATION;
+  var inv=client.player.getInventory();
+  if(++ticks>800)throw new IllegalStateException("Brewing timeout "+craft.status()+" rods="+inv.count(Items.BLAZE_ROD)+" stone="+inv.count(Items.COBBLESTONE)+" stands="+inv.count(Items.BREWING_STAND));
+  if(!started){
+   if(!fixtureReady||inv.count(Items.DIRT)!=31*64||client.currentScreen!=null||!StorageAssistant.container(client,supply))return;
+   var cells=new java.util.ArrayList<com.example.craftassistant.data.RecipeDefinition.Ingredient>();
+   cells.add(new com.example.craftassistant.data.RecipeDefinition.Ingredient(1,new ItemStack(Items.BLAZE_ROD)));
+   for(int i=3;i<6;i++)cells.add(new com.example.craftassistant.data.RecipeDefinition.Ingredient(i,new ItemStack(Items.COBBLESTONE)));
+   var recipe=new com.example.craftassistant.data.RecipeDefinition("Brewing","test",0,new ItemStack(Items.BREWING_STAND),cells,"fixture:brewing");
+   var store=CraftAssistantClient.STORE;
+   String scope=StorageConfig.scope(client);
+   store.add(recipe);store.bindCraftChest(scope,recipe,supply);
+   store.load();
+   if(!supply.equals(store.craftChest(scope,recipe))||store.craftChest("other",recipe)!=null)throw new IllegalStateException("Lost binding");
+   craft.arm(client,recipe,65);started=true;return;
+  }
+  if(inv.count(Items.COBBLESTONE)>192)throw new IllegalStateException("No room left for rods");
+  if(craft.isActive())return;
+  if(inv.count(Items.BREWING_STAND)!=65||inv.count(Items.DIRT)!=1984||inv.count(Items.BLAZE_ROD)!=0
+    ||inv.count(Items.COBBLESTONE)!=0||!client.player.currentScreenHandler.getCursorStack().isEmpty())
+    throw new IllegalStateException("Wrong inventory "+craft.status()+" stands="+inv.count(Items.BREWING_STAND));
+  if(warehouseResult==null){
+   warehouseResult="checking";var server=client.getServer();
+   server.execute(()->{
+    var world=server.getOverworld();
+    var chest=(net.minecraft.inventory.Inventory)world.getBlockEntity(supply);
+    var other=(net.minecraft.inventory.Inventory)world.getBlockEntity(decoy);
+    warehouseResult=chest.count(Items.COBBLESTONE)+" "+chest.count(Items.BLAZE_ROD)+" "+other.count(Items.BLAZE_ROD);
+   });return;
+  }
+  if(warehouseResult.equals("checking"))return;
+  if(!warehouseResult.equals("445 63 64"))throw new IllegalStateException("Wrong chest totals "+warehouseResult);
+  System.out.println("BREWING_BUDGET_OK stands=65 cobble=195 rods=65 decoy=64 ticks="+ticks);
   System.out.println("CRAFT_ASSISTANT_SURVIVAL_REPAIR_OK");client.scheduleStop();
  }
  private void foodAndBerries(MinecraftClient client){

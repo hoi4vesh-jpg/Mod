@@ -77,6 +77,7 @@ public final class CraftAssistantScreen extends Screen {
     private ButtonWidget stopButton;
     private ButtonWidget autoSpeedButton;
     private ButtonWidget resourceSourceButton;
+    private ButtonWidget supplyButton;
     private ButtonWidget quickBindButton;
 
     private String message = "Запиши рецепт в обычном верстаке клавишей R.";
@@ -295,7 +296,21 @@ public final class CraftAssistantScreen extends Screen {
         addDrawableChild(labelField);
 
         int levelWidth = Math.max(64, Math.min(112, innerWidth / 4));
-        groupFieldWidth = Math.max(60, innerWidth - levelWidth - gap);
+        int chestWidth=Math.min(150,innerWidth/3);
+        groupFieldWidth = Math.max(45, innerWidth - levelWidth - chestWidth - 2*gap);
+        var pin=CraftAssistantClient.STORE.craftChest(com.example.craftassistant.storage.StorageConfig.scope(client),selected);
+        String caption=pin==null?"Автопоиск":pin.toShortString();
+        if(textRenderer.getWidth(caption)>chestWidth-8)caption=pin==null?"Авто":"Выбран";
+        supplyButton=addDrawableChild(ButtonWidget.builder(uiText(caption),b->{
+            if(selected==null)return;
+            var fields=List.of(labelField,groupField,levelField,amountField,radiusField,delayField,burstField,sweepsField);
+            var values=fields.stream().map(TextFieldWidget::getText).toList();
+            client.setScreen(new CraftChestScreen(selected,()->{
+                client.setScreen(this);
+                var restored=List.of(labelField,groupField,levelField,amountField,radiusField,delayField,burstField,sweepsField);
+                for(int i=0;i<restored.size();i++)restored.get(i).setText(values.get(i));
+            }));
+        }).dimensions(innerX+innerWidth-chestWidth,settingsGroupLabelY+13,chestWidth,20).build());
         groupField = new TextFieldWidget(textRenderer, innerX, settingsGroupLabelY + 13,
                 groupFieldWidth, 20, Text.literal("Группа"));
         groupField.setMaxLength(48);
@@ -384,8 +399,8 @@ public final class CraftAssistantScreen extends Screen {
                     button.setMessage(uiText(resourceSourceButtonText()));
                     setMessage(switch (CraftAssistantClient.STORE.getResourceSource()) {
                         case PICKAXE -> "Только кирка; подход к сундукам не запускает сбор.";
-                        case ALL -> "Сначала кирка, затем ближайшие контейнеры.";
-                        case CONTAINERS -> "Ресурсы: ближайшие сундуки, бочки и шалкеры.";
+                        case ALL -> "Сначала кирка, затем выбранный сундук или автопоиск.";
+                        case CONTAINERS -> "Выбранный сундук или автопоиск контейнеров.";
                     }, 0xFF79D7A5);
                 }).dimensions(innerX + autoWidth + 4, settingsAutoY, sourceWidth, 20).build());
         autoSpeedButton = addDrawableChild(ButtonWidget.builder(
@@ -493,6 +508,7 @@ public final class CraftAssistantScreen extends Screen {
         if (deleteButton != null) deleteButton.active = hasSelection;
         boolean anyAutomationActive = CraftAssistantClient.AUTOMATION.isActive()
                 || CraftAssistantClient.QUICK_AUTOMATION.isActive();
+        if (supplyButton != null) supplyButton.active=hasSelection&&!anyAutomationActive;
         if (startButton != null) {
             startButton.active = hasSelection && !anyAutomationActive;
         }
@@ -936,6 +952,7 @@ public final class CraftAssistantScreen extends Screen {
                 innerX, settingsNameLabelY, 0xFFB7C7D8);
         context.drawTextWithShadow(textRenderer, uiText("Группа"),
                 innerX, settingsGroupLabelY, 0xFFB7C7D8);
+        context.drawTextWithShadow(textRenderer,uiText("Сундук"),supplyButton.getX(),settingsGroupLabelY,0xFFB7C7D8);
         context.drawTextWithShadow(textRenderer, uiText("Уровень"),
                 innerX + groupFieldWidth + 7, settingsGroupLabelY, 0xFFB7C7D8);
 
