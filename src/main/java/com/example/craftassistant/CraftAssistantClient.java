@@ -5,6 +5,7 @@ import com.example.craftassistant.data.RecipeDefinition;
 import com.example.craftassistant.data.RecipeStore;
 import com.example.craftassistant.data.RecipeBookBridge;
 import com.example.craftassistant.ui.CraftAssistantScreen;
+import com.example.craftassistant.ui.CraftChestPicker;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
@@ -34,19 +35,33 @@ public final class CraftAssistantClient implements ClientModInitializer {
     /** Standalone quick-craft runner with its own plan and state machine. */
     public static final CraftAutomation QUICK_AUTOMATION = new CraftAutomation(STORE);
 
-    private KeyBinding openBinding;
+    private static KeyBinding openBinding;
     private static KeyBinding stopBinding, visibilityBinding;
-    private static boolean stopRequested;
+    private static boolean stopRequested, keypadHeld;
+    private static boolean busy() {
+        return FARM.active() || SORTER.hasJob() || AUTOMATION.isActive() || QUICK_AUTOMATION.isActive()
+                || CraftChestPicker.active() || com.example.craftassistant.farm.FarmEdit.active()
+                || com.example.craftassistant.storage.StorageEdit.active()
+                || com.example.craftassistant.ui.BuildingScreen.editingWorld();
+    }
+
+    private static void drainStartKeys() {
+        while(quickCraftBinding.wasPressed()) { }
+        while(farmBinding.wasPressed()) { }
+        while(storageBinding.wasPressed()) { }
+        while(openBinding.wasPressed()) { }
+    }
     private static final java.util.List<ButtonWidget> overlayButtons = new java.util.ArrayList<>();
-    private KeyBinding quickCraftBinding;
+    private static KeyBinding quickCraftBinding;
     private KeyBinding logsBinding;
-    private KeyBinding storageBinding,farmBinding;
+    private static KeyBinding storageBinding,farmBinding;
     public static final com.example.craftassistant.farm.FarmAssistant FARM=new com.example.craftassistant.farm.FarmAssistant();
     public static final com.example.craftassistant.storage.StorageAssistant SORTER = new com.example.craftassistant.storage.StorageAssistant(STORE);
 
     @Override
     public void onInitializeClient() {
         STORE.load();
+        CraftChestPicker.register();
         SORTER.config().load();
         FARM.config().load();com.example.craftassistant.farm.FarmEdit.register();
         com.example.craftassistant.storage.StorageEdit.register();
@@ -69,11 +84,19 @@ public final class CraftAssistantClient implements ClientModInitializer {
         storageBinding = KeyBindingHelper.registerKeyBinding(new KeyBinding("Storage Assistant",InputUtil.Type.KEYSYM,GLFW.GLFW_KEY_F7,"category.craft_assistant"));
         farmBinding=KeyBindingHelper.registerKeyBinding(new KeyBinding("Farm Assistant",InputUtil.Type.KEYSYM,GLFW.GLFW_KEY_F6,"category.craft_assistant"));
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (stopRequested || stopBinding.wasPressed()) {
+            boolean down=client.player!=null && InputUtil.isKeyPressed(client.getWindow().getHandle(),GLFW.GLFW_KEY_KP_1);
+            boolean edge=down&&!keypadHeld;
+            keypadHeld=down;
+            if (stopRequested || stopBinding.wasPressed() || (edge && busy())) {
                 stopRequested = false;
                 while (stopBinding.wasPressed()) { }
-                while (quickCraftBinding.wasPressed()) { }
+                drainStartKeys();
                 stopAll(client);
+                return;
+            }
+            if (CraftChestPicker.active()) {
+                CraftChestPicker.tick(client);
+                drainStartKeys();
                 return;
             }
             com.example.craftassistant.ui.BuildingScreen.editTick(client);
@@ -180,12 +203,23 @@ public final class CraftAssistantClient implements ClientModInitializer {
         var screen = client.currentScreen;
         boolean inGame = screen == null || screen instanceof net.minecraft.client.gui.screen.ingame.HandledScreen<?>
                 || screen instanceof com.example.craftassistant.ui.LocalRecipeBookScreen;
-        if (stopBinding.matchesKey(key, scan) && (inGame || FARM.hasJob() || SORTER.hasJob()
-                || AUTOMATION.isActive() || QUICK_AUTOMATION.isActive()
-                || com.example.craftassistant.farm.FarmEdit.active()
-                || com.example.craftassistant.storage.StorageEdit.active()
-                || com.example.craftassistant.ui.BuildingScreen.editingWorld())) {
-            if (action == GLFW.GLFW_PRESS) stopRequested = true;
+        if (CraftChestPicker.active() && key==GLFW.GLFW_KEY_ESCAPE) {
+            if(action==GLFW.GLFW_PRESS)CraftChestPicker.back(client);
+            return true;
+        }
+        boolean keypad=key==GLFW.GLFW_KEY_KP_1
+                || (key==GLFW.GLFW_KEY_END && scan>0 && scan==GLFW.glfwGetKeyScancode(GLFW.GLFW_KEY_KP_1));
+        boolean running=busy();
+        // Keep the normal number row available when typing or choosing a hotbar
+        // slot outside a task. The emergency keypad works in every screen.
+        boolean numberRow=key==GLFW.GLFW_KEY_1 && running && inGame
+                && !(screen instanceof com.example.craftassistant.ui.LocalRecipeBookPanel panel && panel.isSearching());
+        if (numberRow || ((keypad || stopBinding.matchesKey(key,scan)) && (inGame || running))) {
+            if (action==GLFW.GLFW_PRESS) {
+                stopRequested=true;
+                drainStartKeys();
+                stopAll(client);
+            }
             return true;
         }
         if (inGame && visibilityBinding.matchesKey(key, scan)) {
@@ -196,6 +230,7 @@ public final class CraftAssistantClient implements ClientModInitializer {
     }
 
     private static void stopAll(MinecraftClient client) {
+        CraftChestPicker.cancel();
         AUTOMATION.stop(client);
         QUICK_AUTOMATION.stop(client);
         SORTER.stop(client);

@@ -23,7 +23,8 @@ public final class GridAllocation {
         Cell first = cells.get(0);
         if (cells.stream().anyMatch(c -> !c.kind().equals(first.kind()) || c.perCraft() != first.perCraft()
                 || c.limit() != first.limit() || !c.preferred().equals(first.preferred()))) return null;
-        var relevant = sources.stream().filter(s -> s.kind().equals(first.kind())).toList();
+        var relevant = sources.stream().filter(s -> s.kind().equals(first.kind()))
+                .sorted(java.util.Comparator.comparingInt(Source::count).reversed()).toList();
         if (relevant.isEmpty() || relevant.stream().anyMatch(s -> !s.variant().equals(relevant.get(0).variant()))) return null;
         int total = relevant.stream().mapToInt(Source::count).sum();
         int n = cells.size();

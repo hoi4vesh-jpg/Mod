@@ -1,6 +1,7 @@
 package com.example.craftassistant.verification;
 
 import com.example.craftassistant.CraftAssistantClient;
+import com.example.craftassistant.ui.CraftChestPicker;
 import com.example.craftassistant.storage.*;
 import com.example.craftassistant.farm.Blueprint;
 import com.example.craftassistant.farm.BuildPalette;
@@ -32,6 +33,7 @@ public final class RepairScenario implements ClientModInitializer {
    if(System.currentTimeMillis()-launch>120000)throw new IllegalStateException("Fixture did not load. Screen "+client.currentScreen);
    return;
   }
+  if(stage==11){earlyCraftAndStop(client);return;}
   if(stage==10){replenishedChain(client);return;}
   if(stage==9){brewing(client);return;}
   if(stage==8){storageStress(client);return;}
@@ -449,7 +451,7 @@ public final class RepairScenario implements ClientModInitializer {
    fixtureReady=true;
   });
  }
- private boolean replenished;
+ private boolean replenished,advancedDrag;
  private com.example.craftassistant.data.RecipeDefinition compression(Item input,Item output){
   var cells=new java.util.ArrayList<com.example.craftassistant.data.RecipeDefinition.Ingredient>();
   for(int i=0;i<9;i++)cells.add(new com.example.craftassistant.data.RecipeDefinition.Ingredient(i,new ItemStack(input)));
@@ -469,6 +471,9 @@ public final class RepairScenario implements ClientModInitializer {
     var full=com.example.craftassistant.automation.CraftPlanner.create(store.all(),Map.of(),target,1);
     if(full.scheduledCrafts()!=10||full.missingResources().size()!=1||full.missingResources().get(0).count()!=81)
      throw new IllegalStateException("Incorrect chain demand");
+    var large=com.example.craftassistant.automation.CraftPlanner.window(store.all(),Map.of(),target,1000000);
+    if(large.scheduledCrafts()<=0||large.scheduledCrafts()>10000000||large.missingResources().get(0).count()%81!=0)
+     throw new IllegalStateException("Invalid bounded chain");
     var stock=Map.of(com.example.craftassistant.data.RecipeStore.matchKey(producer.output()),9L,
                      com.example.craftassistant.data.RecipeStore.matchKey(new ItemStack(Items.GOLD_NUGGET)),64L);
     if(com.example.craftassistant.automation.CraftPlanner.remainingDemand(store.all(),stock,target,1,producer)!=0)
@@ -484,10 +489,68 @@ public final class RepairScenario implements ClientModInitializer {
     chest.markDirty();
    });return;
   }
+  if(!advancedDrag && client.player.currentScreenHandler instanceof net.minecraft.screen.CraftingScreenHandler h
+        && h.getCursorStack().isOf(Items.GOLD_NUGGET)&&h.getCursorStack().getCount()==1&&h.getSlot(1).getStack().getCount()==7){
+   // Replay the 8,7,...,7 server snapshot with an already consumed drag remainder.
+   client.interactionManager.clickSlot(h.syncId,1,0,net.minecraft.screen.slot.SlotActionType.PICKUP,client.player);
+   advancedDrag=true;return;
+  }
   if(craft.isActive())return;
-  if(!replenished||inv.count(Items.GOLD_BLOCK)!=1||inv.count(Items.GOLD_NUGGET)!=0||inv.count(Items.GOLD_INGOT)!=0
+  if(!advancedDrag||!replenished||inv.count(Items.GOLD_BLOCK)!=1||inv.count(Items.GOLD_NUGGET)!=0||inv.count(Items.GOLD_INGOT)!=0
       ||!client.player.currentScreenHandler.getCursorStack().isEmpty())throw new IllegalStateException("Wrong chain result "+craft.status());
   System.out.println("IDLE_REFILL_CHAIN_OK 64+17 => 9 => 1 ticks="+ticks);
+  if(client.currentScreen!=null)client.player.closeHandledScreen();
+  stage=11;started=false;fixtureReady=false;ticks=0;
+  var server=client.getServer();
+  server.execute(()->{
+   var world=server.getOverworld();
+   for(var pos:new BlockPos[]{supply,decoy}){
+    var chest=(net.minecraft.inventory.Inventory)world.getBlockEntity(pos);
+    chest.clear();
+    chest.setStack(0,new ItemStack(Items.DIAMOND,9));chest.markDirty();
+   }
+   fixtureReady=true;
+  });
+ }
+ private int openedSupplies,stopTick;
+ private net.minecraft.screen.ScreenHandler lastSupply;
+ private void earlyCraftAndStop(MinecraftClient client){
+  var craft=CraftAssistantClient.AUTOMATION;var inv=client.player.getInventory();
+  if(++ticks>450)throw new IllegalStateException("Early craft timeout "+craft.status());
+  if(!started){
+   if(!fixtureReady||client.currentScreen!=null)return;
+   var target=compression(Items.DIAMOND,Items.DIAMOND_BLOCK);
+   var store=CraftAssistantClient.STORE;
+   String scope=StorageConfig.scope(client);store.add(target);
+   CraftChestPicker.begin(client,target,()->{});
+   CraftChestPicker.select(client,supply,true);
+   if(!supply.equals(store.craftChest(scope,target)))throw new IllegalStateException("RMB binding failed");
+   CraftChestPicker.begin(client,target,()->{});
+   CraftChestPicker.select(client,supply,false);
+   if(store.craftChest(scope,target)!=null||CraftChestPicker.active())throw new IllegalStateException("LMB clear failed");
+   craft.arm(client,target,2);started=true;return;
+  }
+  var handler=client.player.currentScreenHandler;
+  if(handler instanceof net.minecraft.screen.GenericContainerScreenHandler && handler!=lastSupply){
+   lastSupply=handler;
+   if(++openedSupplies>1&&inv.count(Items.DIAMOND_BLOCK)==0)
+    throw new IllegalStateException("Visited next container before using nine diamonds");
+  }
+  if(stopTick==0&&inv.count(Items.DIAMOND_BLOCK)==1&&handler instanceof net.minecraft.screen.CraftingScreenHandler
+          &&handler.getCursorStack().isOf(Items.DIAMOND)){
+   long w=client.getWindow().getHandle();
+   if(!CraftAssistantClient.handleGlobalKey(w,GLFW.GLFW_KEY_KP_1,0,GLFW.GLFW_PRESS)||craft.isActive())
+    throw new IllegalStateException("Keypad stop delayed on workbench");
+   stopTick=ticks;return;
+  }
+  if(stopTick==0||ticks-stopTick<12)return;
+  if(craft.isActive()||inv.count(Items.DIAMOND_BLOCK)!=1||inv.count(Items.DIAMOND)!=9
+      ||!handler.getCursorStack().isEmpty())throw new IllegalStateException("Queued clicks continued after stop");
+  CraftAssistantClient.QUICK_AUTOMATION.armQuickCraft(client,compression(Items.DIAMOND,Items.DIAMOND_BLOCK));
+  if(!CraftAssistantClient.QUICK_AUTOMATION.isActive()
+      ||!CraftAssistantClient.handleGlobalKey(client.getWindow().getHandle(),GLFW.GLFW_KEY_1,0,GLFW.GLFW_PRESS)
+      ||CraftAssistantClient.QUICK_AUTOMATION.isActive())throw new IllegalStateException("Top row stop failed");
+  System.out.println("EARLY_CRAFT_PICKER_STOP_OK opened="+openedSupplies+" ticks="+ticks);
   System.out.println("CRAFT_ASSISTANT_SURVIVAL_REPAIR_OK");client.scheduleStop();
  }
  private void foodAndBerries(MinecraftClient client){

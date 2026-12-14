@@ -40,12 +40,28 @@ public final class CraftPlanner {
         return new Plan(compactAdjacentSteps(planner.steps), planner.scheduledCrafts, missingItems);
     }
 
+    /** Plan a bounded tranche while retaining the whole order in the runner.
+     * Only the expansion limit is retryable; cycles must remain visible. */
+    public static Plan window(List<RecipeDefinition> recipes, Map<String,Long> stock,
+                              RecipeDefinition target,long amount) throws PlanningException {
+        if(target==null || amount<1)return create(recipes,stock,target,amount);
+        long held=stock.getOrDefault(RecipeStore.matchKey(target.output()),0L);
+        long needed=Math.max(0,amount-held);
+        while(true){
+            try { return create(recipes,stock,target,held+needed); }
+            catch(ExpansionLimit limit){
+                if(needed<=1)throw limit;
+                needed/=2;
+            }
+        }
+    }
+
     /** Count outstanding crafts of this particular producer after spending
      * stock, including any higher-tier intermediates already present. */
     public static long remainingDemand(List<RecipeDefinition> recipes, Map<String,Long> stock,
                                        RecipeDefinition target, long amount, RecipeDefinition producer)
             throws PlanningException {
-        var full=create(recipes,stock,target,amount);
+        var full=window(recipes,stock,target,amount);
         return full.steps().stream().filter(step -> step.recipe()==producer
                 || RecipeStore.signature(step.recipe()).equals(RecipeStore.signature(producer)))
                 .mapToLong(PlanStep::crafts).sum();
@@ -109,7 +125,7 @@ public final class CraftPlanner {
             direct = Math.min(direct, inventory.getOrDefault(entry.getKey(), 0L) / Math.max(1, entry.getValue()));
         }
         if (direct > 0) return new Plan(List.of(new PlanStep(selected, direct)), direct, List.of());
-        Plan full = create(recipes, inventory, selected, targetAmount);
+        Plan full = window(recipes, inventory, selected, targetAmount);
         if (!full.steps().isEmpty() && directCrafts(full.steps().get(0).recipe(), inventory) == 0) {
             Plan ready = readyDownstream(full, inventory);
             if (ready != null) return ready;
@@ -196,7 +212,7 @@ public final class CraftPlanner {
         scheduledCrafts += crafts;
         if (scheduledCrafts > MAX_TOTAL_CRAFTS) {
             recursion.remove(key);
-            throw new PlanningException("План превышает лимит " + MAX_TOTAL_CRAFTS + " крафтов. Разбей задачу на части.");
+            throw new ExpansionLimit();
         }
 
         // Merge consecutive physically identical inputs BEFORE expanding the
@@ -243,7 +259,11 @@ public final class CraftPlanner {
         }
     }
 
-    public static final class PlanningException extends Exception {
+    private static final class ExpansionLimit extends PlanningException {
+        ExpansionLimit() { super("Слишком большая цепочка для расчёта одной партии."); }
+    }
+
+    public static class PlanningException extends Exception {
         public PlanningException(String message) { super(message); }
     }
 }

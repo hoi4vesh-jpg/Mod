@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0-alpha.92
+
+- Start crafting after the first productive container with enough items for a full recipe. Check the inventory after closing the container and keep searching when an ingredient is missing. This supersedes the older full-sweep requirement.
+- Preserve confirmed output across unloading and plan very large orders in bounded parts. Retain the selected recipe, supply mode and world-scoped chest binding.
+- Reconcile an already deposited drag remainder against the cursor and every tracked slot. Count repeated rollbacks per action and consecutive stalls by actual progress in the grid.
+- Add a world picker to the crafting chest menu. Right-click binds, left-click removes the highlighted binding, and Escape cancels. Outline both halves of a double chest even with other overlays hidden.
+- Handle keypad 1 synchronously and check physical key state as a fallback. Also support the top-row 1 during automation in gameplay and handled screens. Stop queued clicks and test with items on the cursor.
+
 ## 0.1.0-alpha.91
 
 - Recheck depleted supplies after 3, 6, 12 and then 20 seconds of idle time. Respect source mode, world and pinned chest. Look for a missing pickaxe in the main inventory and rotate through reachable tables.

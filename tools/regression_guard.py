@@ -83,7 +83,7 @@ checks = {
     "cursor recovery does not interrupt a queued placement": (
         "if (actions.isEmpty() && client.player.currentScreenHandler != null" in automation
     ),
-    "task performs 100 percent preload before first craft": (
+    "task computes all material quotas before searching": (
         "setMissing(missingForCurrentStep(client.player));" in automation
         and "if (!allResourcesFound())" in automation
         and "beginChestSearch(client);" in automation
@@ -97,18 +97,20 @@ checks = {
         "currentResourceCount != lastObservedResourceInventoryCount" in automation
         and "setMissing(missingForCurrentStep(client.player));" in automation
     ),
-    "one craft being possible does not interrupt an active container pass": (
-        "A container pass may end early ONLY when the 100% preload target is" in automation
+    "finish useful transfers in one chest and use a complete craft before opening the next": (
+        "if (checkAfterChest && activeResourceSource==ResourceSource.CONTAINERS)" in automation
+        and "CraftPlanner.directCrafts(ready.steps().get(0).recipe(),stock)<1" in automation
+        and automation.index("if (startAvailableBatch(client))return;") < automation.index("while (chestIndex < chestCandidates.size())")
         and "if (containerPassInProgress) return;" in automation
         and "if (containerPassCompleted && canCraftOneCurrentStep(client.player))" in automation
     ),
-    "crafting starts only after 100 percent target or the full nearby-container list is checked": (
+    "normal exhausted scans still end in a verified inventory check": (
         "containerPassCompleted = true;" in automation
         and "if (containerPassCompleted && canCraftOneCurrentStep(client.player))" in automation
         and "Первый полный обход завершён (" in automation
         and "Цель 100% достигнута после проверки" in automation
     ),
-    "a new area or changed inventory starts another full scan before crafting": (
+    "a new area or changed inventory replans before starting a scan": (
         automation.index("if (inventoryChanged || movedToAnotherArea)") <
         automation.index("if (containerPassCompleted && canCraftOneCurrentStep(client.player))",
                          automation.index("private void tickWaitingForResources"))
@@ -173,7 +175,7 @@ checks = {
         and 'return first.getItem() == second.getItem()' in store
         and 'return stack.getItem().toString() + "|" + normaliseDisplayName(stack)' in store
     ),
-    "container pass stops early only at 100 percent or after every candidate has been checked": (
+    "search still stops at full quota and handles exhaustion": (
         "if (allResourcesFound())" in automation
         and "containerPassReachedTarget = true;" in automation
         and "while (chestIndex < chestCandidates.size())" in automation
@@ -265,6 +267,9 @@ checks = {
         and "stopBinding.matchesKey" in client
         and "stopAll(client)" in client and "stopForHotkey()" in client
         and "KeyboardMixin" in read("src/main/resources/craftassistant.mixins.json")
+        and "GLFW.GLFW_KEY_1" in client and "InputUtil.isKeyPressed" in client
+        and "MouseMixin" in read("src/main/resources/craftassistant.mixins.json")
+        and "acceptDragRemainder(client)" in automation and "gridRetries.allow(actions.size())" in automation
     ),
     "overlay visibility and empty grid synchronization": (
         "visibilityBinding.matchesKey" in client and "GLFW.GLFW_KEY_MINUS" in client
@@ -436,16 +441,18 @@ checks["local recipe grid uses two clicks when a whole or half stack fits one ce
     and local_fill_clicks(64, [32]) == 2
 )
 
-def pass_ends(remaining_target: int, unvisited_containers: int) -> bool:
-    """A scan ends only at the 100% target or after the last candidate."""
-    return remaining_target <= 0 or unvisited_containers <= 0
+def pass_ends(remaining_target: int, unvisited_containers: int, ready_after_close: bool=False) -> bool:
+    """Start work as soon as the current chest yields a usable recipe."""
+    return ready_after_close or remaining_target <= 0 or unvisited_containers <= 0
 
 def craft_may_start(pass_completed: bool, can_make_one_craft: bool) -> bool:
     return pass_completed and can_make_one_craft
 
-checks["partial ingredients do not start craft before the first full pass ends"] = (
-    not pass_ends(30, 4)
-    and not craft_may_start(False, True)
+checks["an incomplete recipe still searches, while one complete craft ends the scan"] = (
+    not pass_ends(30, 4) and not craft_may_start(False, True)
+    and craft_may_start(pass_ends(30,4,True),True)
+    and "CRAFT_READY chest=" in automation
+    and "EARLY_CRAFT_PICKER_STOP_OK" in read("src/repairTest/java/com/example/craftassistant/verification/RepairScenario.java")
 )
 checks["when the 100 percent target is not met, the last container completes the pass before craft"] = (
     pass_ends(30, 0)

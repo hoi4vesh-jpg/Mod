@@ -564,7 +564,7 @@ public final class CraftAssistantScreen extends Screen {
         CraftAssistantClient.STORE.setMaxContainerSweeps(sweeps);
         CraftAssistantClient.STORE.update(selectedIndex, labelField.getText(), groupField.getText(), level);
         setMessage("Сохранено. Интервал: " + delay + ", пакет: " + burst
-                + ", полных обходов сундуков: " + sweeps + ".", 0xFF79D7A5);
+                + ", повторных обходов при нехватке: " + sweeps + ".", 0xFF79D7A5);
         return true;
     }
 

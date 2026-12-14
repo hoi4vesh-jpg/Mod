@@ -28,7 +28,9 @@ final class CraftChestScreen extends Screen {
         String scope=StorageConfig.scope(client);
         var pin=store.craftChest(scope,recipe);
         var choices=CraftAutomation.supplyChoices(client,5);
-        int rows=Math.max(1,(height-116)/23);
+        addDrawableChild(ButtonWidget.builder(Text.literal("Выбрать в мире • ПКМ / ЛКМ"),
+                b->CraftChestPicker.begin(client,recipe,back)).dimensions(x,54,w,20).build());
+        int rows=Math.max(1,(height-131)/23);
         int last=Math.max(0,(choices.size()-1)/rows);
         page=Math.min(last,page);
         note=choices.isEmpty()?"Нет доступных контейнеров в радиусе 5 блоков":
@@ -44,7 +46,7 @@ final class CraftChestScreen extends Screen {
                 }
                 store.bindCraftChest(scope,recipe,pos);
                 close();
-            }).dimensions(x,58+i*23,w,20).build());
+            }).dimensions(x,78+i*23,w,20).build());
         }
         int y=height-51;
         addDrawableChild(ButtonWidget.builder(Text.literal("‹"),b->{page--;clearChildren();init();})

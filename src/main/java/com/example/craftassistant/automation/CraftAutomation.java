@@ -98,6 +98,10 @@ public final class CraftAutomation {
     private final java.util.Set<String> pickaxeReceived=new java.util.HashSet<>();
     private int stepIndex;
     private int requestedAmount = 1;
+    private CraftOrder order;
+    private final GridRetries gridRetries=new GridRetries();
+    private boolean checkAfterChest;
+    private BlockPos productiveChest;
     private final SupplyPoll supplyPoll = new SupplyPoll();
     private int waitCheckTicks;
     private boolean selectingPickaxe;
@@ -213,6 +217,7 @@ public final class CraftAutomation {
         requestedAmount = Math.max(1, Math.min(1_000_000, amount));
         selectedTargetRecipe = targetRecipe;
         targetOutput = targetRecipe.output();
+        order=new CraftOrder(requestedAmount,countInPlayerInventory(client.player,targetOutput));
         lastError = "";
         autoEffectiveBurstSize = Math.min(2, store.getClickBurstSize());
         autoEffectiveDelayTicks = 0;
@@ -372,25 +377,28 @@ public final class CraftAutomation {
 
     public void stop(MinecraftClient client) {
         if (!active) return;
-
+        actions.clear();
+        chestPortion=null;
+        boolean owned=client.player!=null && (client.player.currentScreenHandler instanceof CraftingScreenHandler
+                || (isChestStage() && isVerifiedResourceHandler(client)));
         boolean cursorReturned = true;
         if (client.player != null && client.player.currentScreenHandler != null
                 && !client.player.currentScreenHandler.getCursorStack().isEmpty()) {
-            cursorReturned = tryReturnCursorToInventory(client, client.player.currentScreenHandler, lastSourceSlot);
+            cursorReturned = owned && client.interactionManager!=null &&
+                    tryReturnCursorToInventory(client, client.player.currentScreenHandler, lastSourceSlot);
             if (!cursorReturned) {
                 writeDiagnostic(client, "CA-CURSOR-STOP",
                         "Остановка запрошена, но в инвентаре не найдено свободного места для предмета на курсоре.");
             }
         }
 
-        if (client.player != null && isContainerHandler(client.player.currentScreenHandler)) {
-            client.player.closeHandledScreen();
-        }
+        if (owned && isContainerHandler(client.player.currentScreenHandler)
+                && client.player.currentScreenHandler.getCursorStack().isEmpty())client.player.closeHandledScreen();
         stopInternal("Остановлено пользователем", true);
         if (client.player != null) {
             notify(client.player, cursorReturned
                     ? "Автоматизация остановлена. Предметы с курсора возвращены в инвентарь."
-                    : "Автоматизация остановлена. Инвентарь заполнен: не удалось убрать предмет с курсора. Освободи слот.");
+                    : "Автоматизация остановлена. На курсоре остался предмет, убери его в инвентарь.");
         }
     }
 
@@ -451,6 +459,7 @@ public final class CraftAutomation {
         }
 
         if (manualHandler != null && !verifyManualClickState(client.player.currentScreenHandler)) {
+            if (acceptDragRemainder(client)) return;
             // A delayed server correction can arrive several ticks after our click.
             // Never send another queued click until the observed state agrees.
             if (++manualMismatchTicks >= MANUAL_SETTLE_TICKS) {
@@ -819,6 +828,15 @@ public final class CraftAutomation {
     }
 
     /** Called only outside an in-flight transfer or result collection. */
+    private boolean orderComplete(MinecraftClient client,Map<String,Long> stock) {
+        if(order==null)return false;
+        long held=stock.getOrDefault(RecipeStore.matchKey(targetOutput),0L);
+        requestedAmount=order.inventoryGoal(held);
+        if(held<requestedAmount)return false;
+        complete(client);
+        return true;
+    }
+
     private boolean handleCapacityPressure(MinecraftClient client) {
         if (placeOnly || quickInventoryOnly || selectedTargetRecipe == null || client.player == null) return false;
         int occupied = occupiedInventorySlots(client.player);
@@ -829,12 +847,9 @@ public final class CraftAutomation {
         if (drainingIntermediate != null && CraftPlanner.directCrafts(drainingIntermediate,inventoryCounts(client.player)) > 0) return false;
         if (refillingIntermediate && canCraftOneCurrentStep(client.player)) return false;
         Map<String, Long> stock = inventoryCounts(client.player);
-        if (stock.getOrDefault(RecipeStore.matchKey(selectedTargetRecipe.output()), 0L) >= requestedAmount) {
-            complete(client);
-            return true;
-        }
+        if(orderComplete(client,stock))return true;
         try {
-            CraftPlanner.Plan full = CraftPlanner.create(store.all(), stock, selectedTargetRecipe, requestedAmount);
+            CraftPlanner.Plan full = CraftPlanner.window(store.all(), stock, selectedTargetRecipe, requestedAmount);
             CraftPlanner.Plan ready = CraftPlanner.readyDownstream(full, stock);
             if (ready != null) {
                 // A full inventory of intermediates is input for the next tier.
@@ -984,6 +999,7 @@ public final class CraftAutomation {
         if (quickInventoryOnly || placeOnly || drainingIntermediate == null || selectedTargetRecipe == null) return false;
         if (RecipeStore.matches(drainingIntermediate.output(), selectedTargetRecipe.output())) return false;
         Map<String, Long> stock = inventoryCounts(client.player);
+        if(orderComplete(client,stock))return true;
         long demand;
         try {
             demand=CraftPlanner.remainingDemand(store.all(),stock,selectedTargetRecipe,requestedAmount,drainingIntermediate);
@@ -1190,6 +1206,7 @@ public final class CraftAutomation {
         if (client.player == null || selectedTargetRecipe == null) return false;
         try {
             Map<String, Long> stock = inventoryCounts(client.player);
+            if(orderComplete(client,stock))return false;
             CraftPlanner.Plan updated;
             if (quickInventoryOnly) {
                 long count = CraftPlanner.directCrafts(selectedTargetRecipe, stock);
@@ -1292,6 +1309,7 @@ public final class CraftAutomation {
         client.setScreen(null);
 
         activeResourceSource = store.getResourceSource().firstSource();
+        checkAfterChest=false;
         pickaxeReceived.clear();
         selectingPickaxe=false;
         loadLog("LOAD_PLAN recipe="+plan.get(stepIndex).recipe().label()+" remaining="+remainingInStep+
@@ -1330,9 +1348,50 @@ public final class CraftAutomation {
         notify(client.player, status);
     }
 
+    private boolean startAvailableBatch(MinecraftClient client) {
+        if(selectedTargetRecipe==null || quickInventoryOnly || placeOnly)return false;
+        Map<String,Long> stock=inventoryCounts(client.player);
+        if(orderComplete(client,stock))return true;
+        try {
+            var ready=CraftPlanner.createInventoryFirst(store.all(),stock,selectedTargetRecipe,requestedAmount);
+            if(ready.steps().isEmpty() || CraftPlanner.directCrafts(ready.steps().get(0).recipe(),stock)<1)
+                return false;
+            // Do not change the ongoing material pass unless the replacement
+            // plan actually has a complete, physically available first recipe.
+            plan=ready.steps();
+            stepIndex=0;
+            remainingInStep=plan.get(0).crafts();
+            containerPassInProgress=false;
+            containerPassCompleted=true;
+            containerPassReachedTarget=allResourcesFound();
+            collectingIntermediateOutputs=refillingIntermediate=false;
+            drainingIntermediate=null;
+            recipeBookDisabledForStep=false;
+            pendingRecipeBookRecipe=null;
+            chestSweepsWithoutProgress=0;
+            supplyPoll.reset();
+            setMissing(missingForCurrentStep(client.player));
+            stage=Stage.WAITING_FOR_TABLE;
+            status="Материалы найдены. Крафчу "+plan.get(0).recipe().label()+".";
+            loadLog("CRAFT_READY chest="+productiveChest+" visited="+containerPassContainersVisited
+                    +" candidates="+chestCandidates.size()+" recipe="+plan.get(0).recipe().label()
+                    +" available="+CraftPlanner.directCrafts(plan.get(0).recipe(),stock));
+            return true;
+        } catch(CraftPlanner.PlanningException error){
+            fail(client,error.getMessage());
+            return true;
+        }
+    }
+
     private void openNextChest(MinecraftClient client) {
-        // A container pass may end early ONLY when the 100% preload target is
-        // reached. Having enough for one craft is not an early-exit condition.
+        // Finish useful transfers inside one chest. Replan from actual player
+        // stock after closing it, before sending another interactBlock.
+        if (checkAfterChest && activeResourceSource==ResourceSource.CONTAINERS) {
+            if (client.currentScreen!=null || client.player.currentScreenHandler!=client.player.playerScreenHandler
+                    || !client.player.currentScreenHandler.getCursorStack().isEmpty())return;
+            checkAfterChest=false;
+            if (startAvailableBatch(client))return;
+        }
         if (allResourcesFound()) {
             containerPassReachedTarget = true;
             finishChestSearch(client);
@@ -1460,6 +1519,7 @@ public final class CraftAutomation {
     private void beginContainerPhase(MinecraftClient client) {
         if (handleCapacityPressure(client)) return;
         activeResourceSource = ResourceSource.CONTAINERS;
+        checkAfterChest=false;
         verifiedPickaxeHandler = null;
         chestCandidates.clear();
         chestCandidates.addAll(findNearbyContainers(client, store.getChestSearchRadius()));
@@ -1703,6 +1763,10 @@ public final class CraftAutomation {
             pickaxeRetryPending = false;
             chestSweepMovedTotal += moved;
             if(activeResourceSource==ResourceSource.PICKAXE)pickaxeReceived.add(RecipeStore.matchKey(pendingChestStack));
+            else {
+                checkAfterChest=true;
+                if(chestIndex<chestCandidates.size())productiveChest=chestCandidates.get(chestIndex);
+            }
             loadLog("LOAD_TAKE source="+activeResourceSource+" item="+pendingChestStack.getName().getString()+
                     " added="+moved+" held="+now+" free="+(36-occupiedInventorySlots(client.player)));
             MissingRequirement requirement = findMissing(pendingChestStack);
@@ -1843,10 +1907,7 @@ public final class CraftAutomation {
                 return;
             }
 
-            // The same pass already looked for both ready-made intermediate
-            // products and ingredients for the earliest recipe step. If these
-            // do not make one complete craft possible, pause for player movement
-            // or new inventory items instead of reopening the same chest list.
+            // Nothing is craftable yet. Back off before checking for new supplies.
             stage = Stage.WAITING_FOR_RESOURCES;
             status = boundChest(client)!=null&&activeResourceSource==ResourceSource.CONTAINERS ? boundMessage(client) :
                     "Первый обход завершён. Пока недостаточно ингредиентов. Повторю поиск. Нужно ещё "+describeMissing();
@@ -1928,7 +1989,9 @@ public final class CraftAutomation {
     private List<BlockPos> findNearbyContainers(MinecraftClient client,int radius){
         var bound=boundChest(client);
         if(bound!=null)return validSupply(client,bound)?List.of(bound):List.of();
-        return supplyChoices(client,radius);
+        var choices=supplyChoices(client,radius);
+        if(productiveChest!=null && choices.remove(productiveChest))choices.add(0,productiveChest);
+        return choices;
     }
 
     public static List<BlockPos> supplyChoices(MinecraftClient client,int radius){
@@ -2048,6 +2111,7 @@ public final class CraftAutomation {
 
     private void queueAllocation(MinecraftClient client, CraftingScreenHandler handler,
                                  RecipeDefinition recipe, GridAllocation.Plan allocation) {
+        gridRetries.newSequence();
         currentBatchCrafts = allocation.crafts();
         long batch = currentBatchCrafts;
         currentBatchUsesRecipeBook = false;
@@ -2128,13 +2192,44 @@ public final class CraftAutomation {
                 + batch + " крафтов. Проверяю раскладку.";
     }
 
+    /** Some server menus already placed the drag remainder into the first
+     * cell (8,7,...,7). Consume exactly the planned next action only if its
+     * predicted post-state matches every tracked slot and the cursor. */
+    private boolean acceptDragRemainder(MinecraftClient client) {
+        if(lastManualAction==null || lastManualAction.type()!=SlotActionType.QUICK_CRAFT
+                || !(client.currentScreen instanceof CraftingScreen)
+                || client.player.currentScreenHandler!=manualHandler || actions.isEmpty()
+                || expectedManualCursor.isEmpty())return false;
+        ClickAction next=actions.peekFirst();
+        if(next.sourceSlot() || (next.type()!=SlotActionType.QUICK_CRAFT
+                && (next.slot()<currentGridStart || next.slot()>=currentGridStart+currentGridSize)))return false;
+        var saved=new LinkedHashMap<>(expectedManualSlots);
+        var cursor=expectedManualCursor;
+        if(predictManualClick(next) && ItemStack.areEqual(expectedManualCursor,manualHandler.getCursorStack())
+                && expectedManualSlots.entrySet().stream().allMatch(entry->
+                   ItemStack.areEqual(entry.getValue(),manualHandler.getSlot(entry.getKey()).getStack()))){
+            actions.removeFirst();
+            lastManualAction=null;
+            manualMismatchTicks=gridStableTicks=0;
+            actionCooldownTicks=Math.max(1,currentActionDelayTicks());
+            if(actions.isEmpty())fastLocalGridFillActions=false;
+            loadLog("CRAFT_GRID_SYNC alreadyApplied="+next+" queued="+actions.size());
+            return true;
+        }
+        expectedManualSlots.clear();
+        expectedManualSlots.putAll(saved);
+        expectedManualCursor=cursor;
+        return false;
+    }
+
     /** Only replay if the entire observed transaction reverted to its pre-click state. */
     private boolean retryRejectedClick(MinecraftClient client) {
-        if (lastManualAction == null || replayCount >= 2 || !(client.currentScreen instanceof CraftingScreen)
+        if (lastManualAction == null || !(client.currentScreen instanceof CraftingScreen)
                 || client.player.currentScreenHandler != manualHandler
                 || !ItemStack.areEqual(beforeCursor, manualHandler.getCursorStack())) return false;
         for(var entry:beforeClick.entrySet())
             if(!ItemStack.areEqual(entry.getValue(),manualHandler.getSlot(entry.getKey()).getStack()))return false;
+        if(!gridRetries.allow(actions.size()))return false;
         writeDiagnostic(client,"CA-GRID-REPLAY","Откат одного действия " + lastManualAction
                 + " · повтор " + (++replayCount));
         actions.addFirst(lastManualAction);
@@ -2187,7 +2282,22 @@ public final class CraftAutomation {
     }
 
     private void recoverManualGrid(MinecraftClient client, String reason) {
-        repairTable = reason.startsWith("CA-GRID-DESYNC") ? manualHandler : null;
+        boolean corrected=reason.startsWith("CA-GRID-DESYNC");
+        repairTable = corrected ? manualHandler : null;
+        if(corrected && repairTable instanceof CraftingScreenHandler table
+                && table==client.player.currentScreenHandler && stepIndex<plan.size()){
+            RecipeDefinition recipe=plan.get(stepIndex).recipe();
+            if(matchesPendingInputs(table,recipe)){
+                int filled=0;
+                for(var ingredient:recipe.ingredients()){
+                    int count=table.getSlot(currentGridStart+ingredient.gridPosition()).getStack().getCount();
+                    filled+=Math.min(count,(int)currentBatchCrafts*ingredient.stack().getCount());
+                }
+                // Do not count distinct, successful advances of the same grid
+                // as consecutive failures. Alternating two states is not progress.
+                if(gridRetries.advanced(filled))manualRecoveryAttempts=0;
+            }
+        }
         writeDiagnostic(client, "CA-GRID-RECOVERY", reason + " · действие " + lastManualAction);
         pacingTicks = Math.min(4, pacingTicks + 2);
         if(lastManualAction!=null && lastManualAction.type()==SlotActionType.QUICK_CRAFT && stepIndex<plan.size())
@@ -2199,7 +2309,7 @@ public final class CraftAutomation {
         if (manualRecoveryAttempts > MAX_MANUAL_RECOVERIES) {
             // Only a transient mismatch BEFORE collection can be retried.
             // Repeated invalid recipes and ambiguous result transfers still stop.
-            if (!reason.startsWith("CA-GRID-DESYNC") || currentBatchCrafts>1) {
+            if (!corrected) {
                 fail(client, reason + " Повторная безопасная раскладка не удалась.");
                 return;
             }
@@ -2210,6 +2320,8 @@ public final class CraftAutomation {
         clearManualClickState();
         stage = Stage.RECOVER_MANUAL_GRID;
         timeout = repairTable != null ? (manualRecoveryAttempts==1?3:15) : 20;
+        if(manualRecoveryAttempts>=3 && corrected && currentBatchCrafts>recoveryBatchLimit)
+            repairTable=null; // restart with fewer units only after repeated stalls
         if(manualRecoveryAttempts==MAX_MANUAL_RECOVERIES)timeout=200;
         actionCooldownTicks = 0;
         status = "Сервер скорректировал раскладку. Пересчитываю остаток (" +
@@ -2232,6 +2344,10 @@ public final class CraftAutomation {
                 status = "Освободи место в инвентаре для предмета на курсоре.";
             }
             timeout = MANUAL_SETTLE_TICKS;
+            return;
+        }
+        if(stepIndex>=plan.size() || !matchesPendingInputs(handler,plan.get(stepIndex).recipe())){
+            fail(client,"В сетке появились посторонние предметы. Остановил крафт, чтобы их не перемещать.");
             return;
         }
         if (repairInPlace(client, handler)) return;
@@ -2747,9 +2863,12 @@ public final class CraftAutomation {
             return;
         }
 
+        if(order!=null && RecipeStore.matches(recipe.output(),targetOutput))order.credit(producedItems);
+        gridRetries.reset();
         supplyPoll.reset();
         loadLog("CRAFT_BATCH recipe="+recipe.label()+" produced="+producedItems+" taskTicks="+taskTicks
-                +" retries="+manualRecoveryAttempts+" replays="+replayCount+" book="+currentBatchUsesRecipeBook);
+                +" retries="+manualRecoveryAttempts+" replays="+replayCount+" book="+currentBatchUsesRecipeBook
+                +" outstanding="+(order==null?"-":order.outstanding()));
         queueGridCleanup(handler);
         timeout = 100;
         stage = Stage.CLEANUP;
@@ -3178,6 +3297,10 @@ public final class CraftAutomation {
             }
         }
         if(active)loadLog("CRAFT_END stage="+stage+" ticks="+taskTicks+" result="+newStatus);
+        order=null;
+        gridRetries.reset();
+        checkAfterChest=false;
+        productiveChest=null;
         lastObservedStage=null;
         taskTicks=idleTicks=waitCheckTicks=0;
         supplyPoll.reset();

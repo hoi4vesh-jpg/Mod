@@ -284,7 +284,7 @@ public final class StorageEdit {
             matrices.pop();
         });
     }
-    private static void outline(BufferBuilder out,org.joml.Matrix4f matrix,Box box,int rgb,int alpha){
+    public static void outline(BufferBuilder out,org.joml.Matrix4f matrix,Box box,int rgb,int alpha){
         for(int axis=1;axis<=4;axis*=2)for(int corner=0;corner<8;corner++)if((corner&axis)==0){
             for(int i=0;i<2;i++){
                 int v=corner|axis*i;

@@ -5,7 +5,8 @@
   "client": [
     "InventorySyncMixin",
     "PauseScreenMixin",
-    "KeyboardMixin"
+    "KeyboardMixin",
+    "MouseMixin"
   ],
   "injectors": {
     "defaultRequire": 1
