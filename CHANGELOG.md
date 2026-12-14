@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-alpha.94
+
+- Budget multi-output crafting for the resulting stacks as well as inputs. Process available slabs and composters before refilling logs, and limit grid fills to available output capacity.
+- Exercise a 100,000-composter order through the first 128 outputs in survival.
+
 ## 0.1.0-alpha.93
 
 - Wait for container contents and use recent synchronised stock to avoid opening the same empty chest again for the next batch. Keep pinned chests and pickaxe menus independent. Clear short-lived hints on source change, idle rescan and stop.

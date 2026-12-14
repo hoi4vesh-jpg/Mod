@@ -126,7 +126,8 @@ public final class CraftPlanner {
         }
         if (direct > 0) return new Plan(List.of(new PlanStep(selected, direct)), direct, List.of());
         Plan full = window(recipes, inventory, selected, targetAmount);
-        if (!full.steps().isEmpty() && directCrafts(full.steps().get(0).recipe(), inventory) == 0) {
+        if (!full.steps().isEmpty() && (full.steps().get(0).recipe().output().getCount()>1
+                || directCrafts(full.steps().get(0).recipe(), inventory) == 0)) {
             Plan ready = readyDownstream(full, inventory);
             if (ready != null) return ready;
         }

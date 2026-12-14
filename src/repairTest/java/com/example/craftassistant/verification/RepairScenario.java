@@ -33,6 +33,7 @@ public final class RepairScenario implements ClientModInitializer {
    if(System.currentTimeMillis()-launch>120000)throw new IllegalStateException("Fixture did not load. Screen "+client.currentScreen);
    return;
   }
+  if(stage==12){composters(client);return;}
   if(stage==11){earlyCraftAndStop(client);return;}
   if(stage==10){replenishedChain(client);return;}
   if(stage==9){brewing(client);return;}
@@ -552,6 +553,42 @@ public final class RepairScenario implements ClientModInitializer {
       ||!CraftAssistantClient.handleGlobalKey(client.getWindow().getHandle(),GLFW.GLFW_KEY_1,0,GLFW.GLFW_PRESS)
       ||CraftAssistantClient.QUICK_AUTOMATION.isActive())throw new IllegalStateException("Top row stop failed");
   System.out.println("EARLY_CRAFT_PICKER_STOP_OK opened="+openedSupplies+" ticks="+ticks);
+  client.player.closeHandledScreen();
+  stage=12;ticks=0;started=false;fixtureReady=false;
+  var server=client.getServer();var uuid=client.player.getUuid();
+  server.execute(()->{
+   var world=server.getOverworld();var player=server.getPlayerManager().getPlayer(uuid);
+   player.getInventory().clear();
+   for(int i=0;i<2;i++)player.getInventory().setStack(i,new ItemStack(Items.DIRT,64));
+   player.currentScreenHandler.sendContentUpdates();
+   var chest=(net.minecraft.inventory.Inventory)world.getBlockEntity(supply);chest.clear();
+   for(int i=0;i<27;i++)chest.setStack(i,new ItemStack(Items.OAK_LOG,64));
+   chest.markDirty();fixtureReady=true;
+  });
+ }
+ private com.example.craftassistant.data.RecipeDefinition wood(Item in, Item out,int count,String id,int... slots){
+  var cells=new java.util.ArrayList<com.example.craftassistant.data.RecipeDefinition.Ingredient>();
+  for(int slot:slots)cells.add(new com.example.craftassistant.data.RecipeDefinition.Ingredient(slot,new ItemStack(in)));
+  return new com.example.craftassistant.data.RecipeDefinition(id,"wood",0,new ItemStack(out,count),cells,"minecraft:"+id);
+ }
+ private int peakLogs;
+ private void composters(MinecraftClient client){
+  var craft=CraftAssistantClient.AUTOMATION;var inv=client.player.getInventory();
+  if(++ticks>1400)throw new IllegalStateException("Wood timeout "+craft.status());
+  if(!started){
+   if(!fixtureReady||inv.count(Items.DIRT)!=128||client.currentScreen!=null)return;
+   var store=CraftAssistantClient.STORE;
+   store.add(wood(Items.OAK_LOG,Items.OAK_PLANKS,4,"oak_planks",4));
+   store.add(wood(Items.OAK_PLANKS,Items.OAK_SLAB,6,"oak_slab",6,7,8));
+   var target=wood(Items.OAK_SLAB,Items.COMPOSTER,1,"composter",0,2,3,5,6,7,8);
+   store.add(target);store.bindCraftChest(StorageConfig.scope(client),target,supply);
+   craft.arm(client,target,100000);started=true;return;
+  }
+  peakLogs=Math.max(peakLogs,inv.count(Items.OAK_LOG));
+  if(!craft.isActive()||craft.waitingForSpace()||peakLogs>448)throw new IllegalStateException("Wood overflow "+peakLogs+" "+craft.status());
+  if(inv.count(Items.COMPOSTER)<128)return;
+  craft.stop(client);
+  System.out.println("COMPOSTERS_OK made="+inv.count(Items.COMPOSTER)+" peakLogs="+peakLogs+" ticks="+ticks);
   System.out.println("CRAFT_ASSISTANT_SURVIVAL_REPAIR_OK");client.scheduleStop();
  }
  private void foodAndBerries(MinecraftClient client){

@@ -979,6 +979,11 @@ public final class CraftAutomation {
         if(stepIndex>=plan.size())return 0;
         var recipe=plan.get(stepIndex).recipe();
         long demand=(long)Math.ceil(remainingInStep * RESOURCE_PRELOAD_RATIO);
+        ItemStack output=recipe.output();
+        if(output.getCount()>1)
+            return MaterialBudget.expansion(refillInputs(player,recipe,inventoryCounts(player)),
+                    36-occupiedInventorySlots(player),demand,producerGridLimit(recipe),
+                    output.getCount(),output.getMaxCount(),mergeSpace(player,output));
         return MaterialBudget.crafts(refillInputs(player,recipe,inventoryCounts(player)),
                 36-occupiedInventorySlots(player),demand,producerGridLimit(recipe));
     }
@@ -1007,6 +1012,8 @@ public final class CraftAutomation {
 
     private boolean scheduleIntermediateRefill(MinecraftClient client) {
         if (quickInventoryOnly || placeOnly || drainingIntermediate == null || selectedTargetRecipe == null) return false;
+        // Expanding recipes must feed their consumers before more raw material is fetched.
+        if(drainingIntermediate.output().getCount()>1){drainingIntermediate=null;return false;}
         if (RecipeStore.matches(drainingIntermediate.output(), selectedTargetRecipe.output())) return false;
         Map<String, Long> stock = inventoryCounts(client.player);
         if(orderComplete(client,stock))return true;
@@ -2077,6 +2084,20 @@ public final class CraftAutomation {
             availableCapacity = Math.min(availableCapacity, available / requirement.getValue());
         }
 
+        long unrestricted=availableCapacity;
+        ItemStack output=recipe.output();
+        if(!placeOnly && output.getCount()>1 && availableCapacity>0){
+            int room=inventoryFreeFor(client.player,output);
+            if(drainingIntermediate!=null && room>=2*output.getMaxCount())room-=output.getMaxCount();
+            availableCapacity=Math.min(availableCapacity,room/output.getCount());
+            if(availableCapacity==0){
+                inventoryResumeGate.reset(inventorySnapshot(client.player));
+                stage=Stage.WAITING_FOR_INVENTORY_SPACE;
+                status="Освободи место для результата «"+recipe.label()+"».";
+                notify(client.player,status);
+                return;
+            }
+        }
         long batch = Math.min(availableCapacity, recoveryBatchLimit);
         nativePossibleBatch = availableCapacity;
 
@@ -2091,7 +2112,7 @@ public final class CraftAutomation {
         // Bulk crafting: the requested target is a minimum. A verified native
         // full grid is preferred even if its output exceeds the remainder.
         boolean customId = recipe.recipeId().contains(":") && !recipe.recipeId().startsWith("minecraft:");
-        if (!customId && !recipeBookDisabledForStep && !limitedNativeRecipes.contains(RecipeStore.signature(recipe))) {
+        if (unrestricted==availableCapacity && !customId && !recipeBookDisabledForStep && !limitedNativeRecipes.contains(RecipeStore.signature(recipe))) {
             Optional<Recipe<?>> serverRecipe = RecipeBookBridge.resolve(
                     client, handler, recipe, store);
             if (recoveryBatchLimit == MAX_BATCH_CRAFTS && serverRecipe.isPresent() && RecipeBookBridge.canUseNativeBook(client, serverRecipe.get(), recipe)) {
