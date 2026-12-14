@@ -2,6 +2,7 @@ package com.example.craftassistant.automation;
 
 import com.example.craftassistant.data.RecipeDefinition;
 import com.example.craftassistant.storage.StorageConfig;
+import com.example.craftassistant.storage.InventorySync;
 import com.example.craftassistant.storage.StorageAssistant;
 import com.example.craftassistant.data.RecipeStore;
 import com.example.craftassistant.data.ResourceSource;
@@ -102,6 +103,9 @@ public final class CraftAutomation {
     private final GridRetries gridRetries=new GridRetries();
     private boolean checkAfterChest;
     private BlockPos productiveChest;
+    private final SupplyHistory<BlockPos> supplyHistory=new SupplyHistory<>();
+    private long beforeChestSync;
+    private int chestSyncWait;
     private final SupplyPoll supplyPoll = new SupplyPoll();
     private int waitCheckTicks;
     private boolean selectingPickaxe;
@@ -197,6 +201,7 @@ public final class CraftAutomation {
         if (!isWaitingForResources()) { stop(client); return; }
         if (stage == Stage.WAITING_FOR_INVENTORY_SPACE) return;
         supplyPoll.reset();
+        supplyHistory.clear();
         pickaxeFailures = 0;
         chestSweepsWithoutProgress = 0;
         containerPassInProgress = false;
@@ -379,21 +384,23 @@ public final class CraftAutomation {
         if (!active) return;
         actions.clear();
         chestPortion=null;
-        boolean owned=client.player!=null && (client.player.currentScreenHandler instanceof CraftingScreenHandler
-                || (isChestStage() && isVerifiedResourceHandler(client)));
+        var player=client.player;
+        if(player==null){stopInternal("Нет подключения к миру",true);return;}
+        var handler=player.currentScreenHandler;
+        boolean owned=handler instanceof CraftingScreenHandler
+                || (isChestStage() && client.world!=null && isVerifiedResourceHandler(client));
         boolean cursorReturned = true;
-        if (client.player != null && client.player.currentScreenHandler != null
-                && !client.player.currentScreenHandler.getCursorStack().isEmpty()) {
+        if (handler!=null && !handler.getCursorStack().isEmpty()) {
             cursorReturned = owned && client.interactionManager!=null &&
-                    tryReturnCursorToInventory(client, client.player.currentScreenHandler, lastSourceSlot);
+                    tryReturnCursorToInventory(client, handler, lastSourceSlot);
             if (!cursorReturned) {
                 writeDiagnostic(client, "CA-CURSOR-STOP",
                         "Остановка запрошена, но в инвентаре не найдено свободного места для предмета на курсоре.");
             }
         }
 
-        if (owned && isContainerHandler(client.player.currentScreenHandler)
-                && client.player.currentScreenHandler.getCursorStack().isEmpty())client.player.closeHandledScreen();
+        if (owned && handler!=null && isContainerHandler(handler)
+                && handler.getCursorStack().isEmpty())player.closeHandledScreen();
         stopInternal("Остановлено пользователем", true);
         if (client.player != null) {
             notify(client.player, cursorReturned
@@ -403,6 +410,7 @@ public final class CraftAutomation {
     }
 
     private void observeProgress(MinecraftClient client) {
+        if(client.player==null || client.player.currentScreenHandler==null)return;
         taskTicks++;
         if (stage!=lastObservedStage || lastQueueSize!=actions.size()
                 || lastChestSlot!=chestSlot || lastChestIndex!=chestIndex) {
@@ -756,6 +764,7 @@ public final class CraftAutomation {
         boolean movedToAnotherArea = store.getResourceSource().usesContainers() && hasMovedSinceChestSearch(client.player);
         if (inventoryChanged || movedToAnotherArea) {
             supplyPoll.reset();
+            supplyHistory.clear();
             if (!rebuildPlanFromInventory(client)) return;
             if (canCraftOneCurrentStep(client.player)) {
                 collectingIntermediateOutputs = false;
@@ -770,13 +779,14 @@ public final class CraftAutomation {
             timeout = POST_CRAFT_RESCAN_DELAY_TICKS;
             containerPassCompleted = false;
             status = movedToAnotherArea
-                    ? "Ты переместился к новым контейнерам. Сначала выполню полный обход, затем крафт."
+                    ? "Ищу материалы в ближайших сундуках до первой доступной партии."
                     : "Инвентарь изменился. Сначала повторно проверю контейнеры, затем продолжу крафт.";
             notify(client.player, status);
             return;
         }
 
         if (poll) {
+            supplyHistory.clear();
             if (!rebuildPlanFromInventory(client)) return;
             if (canCraftOneCurrentStep(client.player)) {
                 stage=Stage.WAITING_FOR_TABLE;
@@ -1344,7 +1354,7 @@ public final class CraftAutomation {
         }
 
         stage = Stage.SCAN_CHESTS;
-        status = "Полный обход: собираю до 100% ресурсов в " + chestCandidates.size() + " контейнерах";
+        status = "Проверяю сундуки до первой доступной партии. Кандидатов "+chestCandidates.size()+".";
         notify(client.player, status);
     }
 
@@ -1384,6 +1394,7 @@ public final class CraftAutomation {
     }
 
     private void openNextChest(MinecraftClient client) {
+        if(client.player==null || client.world==null || client.interactionManager==null)return;
         // Finish useful transfers inside one chest. Replan from actual player
         // stock after closing it, before sending another interactBlock.
         if (checkAfterChest && activeResourceSource==ResourceSource.CONTAINERS) {
@@ -1417,6 +1428,8 @@ public final class CraftAutomation {
             BlockHitResult hit = new BlockHitResult(
                     new Vec3d(pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5),
                     Direction.UP, pos, false);
+            beforeChestSync=InventorySync.serial();
+            chestSyncWait=0;
             client.interactionManager.interactBlock(client.player, Hand.MAIN_HAND, hit);
             timeout = CONTAINER_RESPONSE_TIMEOUT_TICKS;
             stage = Stage.WAIT_CHEST_OPEN;
@@ -1427,6 +1440,7 @@ public final class CraftAutomation {
     }
 
     private void openPickaxeStorage(MinecraftClient client) {
+        if(client.player==null || client.interactionManager==null)return;
         if (!store.hasPickaxeStorage()) {
             pauseOrUseContainers(client, "CA-PICKAXE-LEARN: открой хранилище кирки вручную (Shift+ПКМ) и нажми «Запомнить хранилище кирки».");
             return;
@@ -1660,6 +1674,11 @@ public final class CraftAutomation {
                         return;
                     }
                     if (activeResourceSource == ResourceSource.PICKAXE && pickaxeMenuSettleTicks-- > 0) return;
+                    if (activeResourceSource==ResourceSource.CONTAINERS
+                            && !InventorySync.after(handler,beforeChestSync) && ++chestSyncWait<=12){
+                        status="Жду содержимое сундука.";
+                        return;
+                    }
                     chestSlot = 0;
                     stage = Stage.LOOT_CHEST;
                     status = "Проверяю контейнер " + (chestIndex + 1) + "/" + chestCandidates.size();
@@ -1821,6 +1840,19 @@ public final class CraftAutomation {
 
     private void closeCurrentChest(MinecraftClient client) {
         if (isVerifiedResourceHandler(client)) {
+            // Snapshot only the server-synchronised container side, after
+            // confirmed transfers. Never cache a pickaxe or override a pin.
+            var live=client.player.currentScreenHandler;
+            if(activeResourceSource==ResourceSource.CONTAINERS && boundChest(client)==null
+                    && chestIndex<chestCandidates.size() && InventorySync.after(live,beforeChestSync)){
+                var kinds=new java.util.HashSet<String>();
+                int count=containerSlotCount(live);
+                for(int id=0;id<count;id++){
+                    ItemStack stack=live.getSlot(id).getStack();
+                    if(!stack.isEmpty())kinds.add(RecipeStore.matchKey(stack));
+                }
+                supplyHistory.remember(chestCandidates.get(chestIndex),kinds,taskTicks);
+            }
             client.player.closeHandledScreen();
         }
         timeout = 20;
@@ -1990,8 +2022,9 @@ public final class CraftAutomation {
         var bound=boundChest(client);
         if(bound!=null)return validSupply(client,bound)?List.of(bound):List.of();
         var choices=supplyChoices(client,radius);
-        if(productiveChest!=null && choices.remove(productiveChest))choices.add(0,productiveChest);
-        return choices;
+        var wanted=new java.util.HashSet<String>();
+        missing.forEach((key,req)->{if(req.remaining>0)wanted.add(key);});
+        return supplyHistory.order(choices,wanted,taskTicks);
     }
 
     public static List<BlockPos> supplyChoices(MinecraftClient client,int radius){
@@ -2196,7 +2229,7 @@ public final class CraftAutomation {
      * cell (8,7,...,7). Consume exactly the planned next action only if its
      * predicted post-state matches every tracked slot and the cursor. */
     private boolean acceptDragRemainder(MinecraftClient client) {
-        if(lastManualAction==null || lastManualAction.type()!=SlotActionType.QUICK_CRAFT
+        if(client.player==null || lastManualAction==null || lastManualAction.type()!=SlotActionType.QUICK_CRAFT
                 || !(client.currentScreen instanceof CraftingScreen)
                 || client.player.currentScreenHandler!=manualHandler || actions.isEmpty()
                 || expectedManualCursor.isEmpty())return false;
@@ -2284,7 +2317,7 @@ public final class CraftAutomation {
     private void recoverManualGrid(MinecraftClient client, String reason) {
         boolean corrected=reason.startsWith("CA-GRID-DESYNC");
         repairTable = corrected ? manualHandler : null;
-        if(corrected && repairTable instanceof CraftingScreenHandler table
+        if(corrected && client.player!=null && repairTable instanceof CraftingScreenHandler table
                 && table==client.player.currentScreenHandler && stepIndex<plan.size()){
             RecipeDefinition recipe=plan.get(stepIndex).recipe();
             if(matchesPendingInputs(table,recipe)){
@@ -3301,6 +3334,7 @@ public final class CraftAutomation {
         gridRetries.reset();
         checkAfterChest=false;
         productiveChest=null;
+        supplyHistory.clear();
         lastObservedStage=null;
         taskTicks=idleTicks=waitCheckTicks=0;
         supplyPoll.reset();

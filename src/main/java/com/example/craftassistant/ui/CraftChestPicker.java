@@ -73,7 +73,7 @@ public final class CraftChestPicker {
     }
 
     public static void select(MinecraftClient client,BlockPos pos,boolean bind) {
-        if(!valid(client)||client.currentScreen!=null){cancel();return;}
+        if(client.player==null||!valid(client)||client.currentScreen!=null){cancel();return;}
         if(pos==null || (bind?!CraftAutomation.validSupply(client,pos):!sameSupply(client,pos,pinned()))){
             client.player.sendMessage(Text.literal(bind?"Наведи прицел на доступный сундук, бочку или шалкер."
                     :"Нажми ЛКМ на привязанном сундуке. Снять привязку можно и через меню."),true);

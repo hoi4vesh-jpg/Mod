@@ -35,7 +35,7 @@ public final class CraftAssistantClient implements ClientModInitializer {
     /** Standalone quick-craft runner with its own plan and state machine. */
     public static final CraftAutomation QUICK_AUTOMATION = new CraftAutomation(STORE);
 
-    private static KeyBinding openBinding;
+    private KeyBinding openBinding;
     private static KeyBinding stopBinding, visibilityBinding;
     private static boolean stopRequested, keypadHeld;
     private static boolean busy() {
@@ -45,16 +45,16 @@ public final class CraftAssistantClient implements ClientModInitializer {
                 || com.example.craftassistant.ui.BuildingScreen.editingWorld();
     }
 
-    private static void drainStartKeys() {
+    private void drainStartKeys() {
         while(quickCraftBinding.wasPressed()) { }
         while(farmBinding.wasPressed()) { }
         while(storageBinding.wasPressed()) { }
         while(openBinding.wasPressed()) { }
     }
     private static final java.util.List<ButtonWidget> overlayButtons = new java.util.ArrayList<>();
-    private static KeyBinding quickCraftBinding;
+    private KeyBinding quickCraftBinding;
     private KeyBinding logsBinding;
-    private static KeyBinding storageBinding,farmBinding;
+    private KeyBinding storageBinding,farmBinding;
     public static final com.example.craftassistant.farm.FarmAssistant FARM=new com.example.craftassistant.farm.FarmAssistant();
     public static final com.example.craftassistant.storage.StorageAssistant SORTER = new com.example.craftassistant.storage.StorageAssistant(STORE);
 
@@ -217,7 +217,6 @@ public final class CraftAssistantClient implements ClientModInitializer {
         if (numberRow || ((keypad || stopBinding.matchesKey(key,scan)) && (inGame || running))) {
             if (action==GLFW.GLFW_PRESS) {
                 stopRequested=true;
-                drainStartKeys();
                 stopAll(client);
             }
             return true;

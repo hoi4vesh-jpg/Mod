@@ -191,7 +191,10 @@ checks = {
         automation.index("if (inventoryChanged || movedToAnotherArea)") <
         automation.index("if (containerPassCompleted && canCraftOneCurrentStep(client.player))",
                          automation.index("private void tickWaitingForResources"))
-        and "Сначала выполню полный обход, затем крафт" in automation
+        and "supplyHistory.clear();" in automation
+        and "return supplyHistory.order(choices,wanted,taskTicks);" in automation
+        and "InventorySync.after(live,beforeChestSync)" in automation
+        and "до первой доступной партии" in automation
     ),
     "resource preload covers the remaining step up to shared slot capacity": (
         "RESOURCE_PRELOAD_RATIO = 1.0" in automation

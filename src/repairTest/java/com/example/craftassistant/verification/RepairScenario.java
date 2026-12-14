@@ -544,6 +544,7 @@ public final class RepairScenario implements ClientModInitializer {
    stopTick=ticks;return;
   }
   if(stopTick==0||ticks-stopTick<12)return;
+  if(openedSupplies>3)throw new IllegalStateException("Reopened a depleted container "+openedSupplies);
   if(craft.isActive()||inv.count(Items.DIAMOND_BLOCK)!=1||inv.count(Items.DIAMOND)!=9
       ||!handler.getCursorStack().isEmpty())throw new IllegalStateException("Queued clicks continued after stop");
   CraftAssistantClient.QUICK_AUTOMATION.armQuickCraft(client,compression(Items.DIAMOND,Items.DIAMOND_BLOCK));

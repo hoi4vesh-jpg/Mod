@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-alpha.93
+
+- Wait for container contents and use recent synchronised stock to avoid opening the same empty chest again for the next batch. Keep pinned chests and pickaxe menus independent. Clear short-lived hints on source change, idle rescan and stop.
+- Run a stricter two-batch survival check for redundant visits. Guard the player and menu lifecycle around chest checks, selecting supplies, grid recovery and hotkey stop.
+
 ## 0.1.0-alpha.92
 
 - Start crafting after the first productive container with enough items for a full recipe. Check the inventory after closing the container and keep searching when an ingredient is missing. This supersedes the older full-sweep requirement.
