@@ -2,19 +2,22 @@ package com.example.craftassistant.automation;
 
 import java.util.*;
 
-/** One vanilla drag followed by an exact ordinary transfer of the remainder.
+/** One or two vanilla drags followed by an exact ordinary transfer of any remainder.
  * Each sequence starts and ends with an empty cursor. No client-only item changes.
  */
 public final class MixedDragPlan {
     private MixedDragPlan(){}
-    public record Plan(int mode,List<Integer> slots,int share,boolean returnCursor,List<StackTransferPlan.Click> rest) {
-        public Plan { slots=List.copyOf(slots);rest=List.copyOf(rest); }
-        public int actions(){return (mode<0?0:2+(returnCursor?1:0))+rest.size();}
+    public record Plan(int mode,List<Integer> slots,int share,boolean returnCursor,List<StackTransferPlan.Click> rest,List<Integer> extras) {
+        Plan(int mode,List<Integer> slots,int share,boolean returnCursor,List<StackTransferPlan.Click> rest){
+            this(mode,slots,share,returnCursor,rest,List.of());
+        }
+        public Plan { slots=List.copyOf(slots);rest=List.copyOf(rest);extras=List.copyOf(extras); }
+        public int actions(){return (mode<0?0:2+(returnCursor?1:0))+rest.size()+(extras.isEmpty()?0:1);}
     }
     public static Plan choose(int held,int limit,List<StackTransferPlan.Target> targets,boolean allowDrag){
-        // Exact drags across four or more distinct cells always beat the
+        // Exact drags across three or more distinct cells always beat the
         // lower bound of one ordinary action per cell plus pickup.
-        if(allowDrag && held>0 && held<=limit && limit<=64 && targets.size()>=4
+        if(allowDrag && held>0 && held<=limit && limit<=64 && targets.size()>=3
                 && targets.stream().allMatch(x->x.limit()<=64)){
             int mode=EqualDrag.mode(held,targets);
             if(mode>=0){
@@ -25,15 +28,22 @@ public final class MixedDragPlan {
         }
         // A 64-stack spread over nine cells leaves one on the cursor. Put it
         // directly into the cell needing eight instead of storing and re-taking it.
-        if(allowDrag && targets.size()>=4 && held>=targets.size() && held<=limit && limit<=64
-                && held%targets.size()==1){
+        if(allowDrag && targets.size()>=3 && held>=targets.size() && held<=limit && limit<=64
+                && held%targets.size()>0){
             int share=held/targets.size();
             var extra=targets.stream().filter(t->t.amount()==share+1).toList();
             var slots=targets.stream().map(StackTransferPlan.Target::slot).distinct().toList();
-            if(extra.size()==1 && slots.size()==targets.size() && targets.stream().allMatch(t->
+            if(!extra.isEmpty() && extra.size()<=held%slots.size() && slots.size()==targets.size() && targets.stream().allMatch(t->
                     t.present()>=0 && t.limit()<=64 && t.present()+t.amount()<=t.limit()
                     && (t.amount()==share || t.amount()==share+1))){
-                return new Plan(0,slots,share,false,List.of(new StackTransferPlan.Click(false,extra.get(0).slot(),0)));
+                int left=held%slots.size();
+                if(left==1)
+                    return new Plan(0,slots,share,false,List.of(new StackTransferPlan.Click(false,extra.get(0).slot(),0)));
+                // For 17 -> 9 cells: left-drag 1 into all, then right-drag 1 into eight.
+                // A single-slot QUICK_CRAFT is treated as an ordinary click by vanilla.
+                if(extra.size()>=2)
+                    return new Plan(0,slots,share,left>extra.size(),List.of(),
+                            extra.stream().map(StackTransferPlan.Target::slot).toList());
             }
         }
         var ordinary=StackTransferPlan.plan(held,limit,targets);

@@ -13,6 +13,25 @@ class MixedDragPlanTest {
         assertFalse(plan.returnCursor());
         verify(64,targets,plan);
     }
+    @Test void distributeSeventeenWithTwoDragsAndNoReclaim(){
+        var targets=java.util.stream.IntStream.rangeClosed(1,9)
+            .mapToObj(i->new StackTransferPlan.Target(i,i==1?8:7,64,i==1?1:2)).toList();
+        var plan=MixedDragPlan.choose(17,64,targets,true);
+        assertEquals(3,plan.actions());
+        assertEquals(8,plan.extras().size());
+        assertTrue(plan.rest().isEmpty());
+        verify(17,targets,plan);
+        verify(18,targets,MixedDragPlan.choose(18,64,targets,true));
+        verify(17,targets,MixedDragPlan.choose(17,64,targets,false));
+    }
+
+    @Test void twoDragsWithSurplusReturnOnlyUnusedItems(){
+        var targets=java.util.stream.IntStream.rangeClosed(1,9)
+            .mapToObj(i->new StackTransferPlan.Target(i,0,64,i<5?2:1)).toList();
+        var plan=MixedDragPlan.choose(17,64,targets,true);
+        assertEquals(4,plan.actions());assertTrue(plan.returnCursor());
+        verify(17,targets,plan);
+    }
     @Test void ordinaryCanBeatAnUnevenDrag(){
         var targets=new ArrayList<StackTransferPlan.Target>();
         for(int i=1;i<=8;i++)targets.add(new StackTransferPlan.Target(i,0,64,i==1?9:7));
@@ -54,6 +73,7 @@ class MixedDragPlanTest {
             int share=plan.mode()==0?cursor/plan.slots().size():1;
             assertEquals(plan.share(),share);
             for(int slot:plan.slots()){counts.merge(slot,share,Integer::sum);cursor-=share;}
+            for(int slot:plan.extras()){assertTrue(cursor>0);counts.merge(slot,1,Integer::sum);cursor--;}
             if(plan.returnCursor()){source+=cursor;cursor=0;}
         }
         for(var click:plan.rest()){

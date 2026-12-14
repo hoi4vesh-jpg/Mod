@@ -14,6 +14,7 @@ public final class RecipeDefinition {
     private final ItemStack output;
     private final List<Ingredient> ingredients;
     private String recipeId;
+    private final String signature;
 
     public RecipeDefinition(String label, String group, int level, ItemStack output, List<Ingredient> ingredients) {
         this(label, group, level, output, ingredients, "");
@@ -28,10 +29,14 @@ public final class RecipeDefinition {
         this.recipeId = recipeId == null ? "" : recipeId.trim();
         this.ingredients = new ArrayList<>();
         for (Ingredient ingredient : ingredients) {
-            this.ingredients.add(new Ingredient(ingredient.gridPosition(), ingredient.stack().copy()));
+            this.ingredients.add(ingredient);
         }
+        // Physical ingredients/output are immutable. Renaming or relinking a
+        // recipe must not change its saved chest key or re-serialize its NBT.
+        this.signature = RecipeStore.computeSignature(this);
     }
 
+    String signature() { return signature; }
     public String label() { return label; }
     public String group() { return group; }
     public int level() { return level; }
@@ -50,6 +55,7 @@ public final class RecipeDefinition {
     }
 
     public record Ingredient(int gridPosition, ItemStack stack) {
+        @Override public ItemStack stack() { return stack.copy(); }
         public Ingredient {
             stack = stack.copy();
         }

@@ -32,6 +32,7 @@ public final class RepairScenario implements ClientModInitializer {
    if(System.currentTimeMillis()-launch>120000)throw new IllegalStateException("Fixture did not load. Screen "+client.currentScreen);
    return;
   }
+  if(stage==10){replenishedChain(client);return;}
   if(stage==9){brewing(client);return;}
   if(stage==8){storageStress(client);return;}
   if(stage==7){warehouse(client);return;}
@@ -437,6 +438,56 @@ public final class RepairScenario implements ClientModInitializer {
   if(warehouseResult.equals("checking"))return;
   if(!warehouseResult.equals("445 63 64"))throw new IllegalStateException("Wrong chest totals "+warehouseResult);
   System.out.println("BREWING_BUDGET_OK stands=65 cobble=195 rods=65 decoy=64 ticks="+ticks);
+  if(client.currentScreen!=null)client.player.closeHandledScreen();
+  stage=10;started=false;fixtureReady=false;ticks=0;
+  var server=client.getServer();var uuid=client.player.getUuid();
+  server.execute(()->{
+   var world=server.getOverworld();var player=server.getPlayerManager().getPlayer(uuid);
+   player.getInventory().clear();
+   player.currentScreenHandler.sendContentUpdates();
+   ((net.minecraft.inventory.Inventory)world.getBlockEntity(supply)).clear();
+   fixtureReady=true;
+  });
+ }
+ private boolean replenished;
+ private com.example.craftassistant.data.RecipeDefinition compression(Item input,Item output){
+  var cells=new java.util.ArrayList<com.example.craftassistant.data.RecipeDefinition.Ingredient>();
+  for(int i=0;i<9;i++)cells.add(new com.example.craftassistant.data.RecipeDefinition.Ingredient(i,new ItemStack(input)));
+  return new com.example.craftassistant.data.RecipeDefinition(output.toString(),"test",2,new ItemStack(output),cells,"fixture:"+output);
+ }
+ private void replenishedChain(MinecraftClient client){
+  var craft=CraftAssistantClient.AUTOMATION;var inv=client.player.getInventory();
+  if(++ticks>800)throw new IllegalStateException("Idle refill timeout "+craft.status()+" nuggets="+inv.count(Items.GOLD_NUGGET)+" ingots="+inv.count(Items.GOLD_INGOT));
+  if(!started){
+   if(!fixtureReady||inv.count(Items.DIRT)!=0||client.currentScreen!=null)return;
+   var store=CraftAssistantClient.STORE;
+   store.setChestSearchRadius(2);store.setMaxContainerSweeps(1);
+   var producer=compression(Items.GOLD_NUGGET,Items.GOLD_INGOT);
+   var target=compression(Items.GOLD_INGOT,Items.GOLD_BLOCK);
+   store.add(producer);store.add(target);
+   try {
+    var full=com.example.craftassistant.automation.CraftPlanner.create(store.all(),Map.of(),target,1);
+    if(full.scheduledCrafts()!=10||full.missingResources().size()!=1||full.missingResources().get(0).count()!=81)
+     throw new IllegalStateException("Incorrect chain demand");
+    var stock=Map.of(com.example.craftassistant.data.RecipeStore.matchKey(producer.output()),9L,
+                     com.example.craftassistant.data.RecipeStore.matchKey(new ItemStack(Items.GOLD_NUGGET)),64L);
+    if(com.example.craftassistant.automation.CraftPlanner.remainingDemand(store.all(),stock,target,1,producer)!=0)
+     throw new IllegalStateException("Requested surplus intermediates");
+   } catch(com.example.craftassistant.automation.CraftPlanner.PlanningException error){throw new IllegalStateException(error);}
+   craft.arm(client,target,1);started=true;return;
+  }
+  if(!replenished&&craft.isWaitingForResources()&&client.currentScreen==null){
+   replenished=true;
+   var server=client.getServer();server.execute(()->{
+    var chest=(net.minecraft.inventory.Inventory)server.getOverworld().getBlockEntity(supply);
+    chest.setStack(0,new ItemStack(Items.GOLD_NUGGET,64));chest.setStack(1,new ItemStack(Items.GOLD_NUGGET,17));
+    chest.markDirty();
+   });return;
+  }
+  if(craft.isActive())return;
+  if(!replenished||inv.count(Items.GOLD_BLOCK)!=1||inv.count(Items.GOLD_NUGGET)!=0||inv.count(Items.GOLD_INGOT)!=0
+      ||!client.player.currentScreenHandler.getCursorStack().isEmpty())throw new IllegalStateException("Wrong chain result "+craft.status());
+  System.out.println("IDLE_REFILL_CHAIN_OK 64+17 => 9 => 1 ticks="+ticks);
   System.out.println("CRAFT_ASSISTANT_SURVIVAL_REPAIR_OK");client.scheduleStop();
  }
  private void foodAndBerries(MinecraftClient client){

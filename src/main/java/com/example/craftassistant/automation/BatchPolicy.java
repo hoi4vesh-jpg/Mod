@@ -3,6 +3,10 @@ package com.example.craftassistant.automation;
 /** A native maximum fill may exceed the requested target but must still be a real grid. */
 public final class BatchPolicy {
     private BatchPolicy() {}
+    public static int dragDelay(int configured, int recovery, boolean afterDrag) {
+        return Math.max(Math.max(configured, recovery), afterDrag ? 2 : 1);
+    }
+
     public static boolean preferLocalBulk(long filled, long possible) {
         return filled == 1 && possible > 1;
     }

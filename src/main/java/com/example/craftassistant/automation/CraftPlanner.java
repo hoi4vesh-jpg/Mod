@@ -40,6 +40,17 @@ public final class CraftPlanner {
         return new Plan(compactAdjacentSteps(planner.steps), planner.scheduledCrafts, missingItems);
     }
 
+    /** Count outstanding crafts of this particular producer after spending
+     * stock, including any higher-tier intermediates already present. */
+    public static long remainingDemand(List<RecipeDefinition> recipes, Map<String,Long> stock,
+                                       RecipeDefinition target, long amount, RecipeDefinition producer)
+            throws PlanningException {
+        var full=create(recipes,stock,target,amount);
+        return full.steps().stream().filter(step -> step.recipe()==producer
+                || RecipeStore.signature(step.recipe()).equals(RecipeStore.signature(producer)))
+                .mapToLong(PlanStep::crafts).sum();
+    }
+
     /** Count direct repetitions without a target-amount or grid-size cap. */
     public static long directCrafts(RecipeDefinition recipe, Map<String, Long> inventory) {
         if (recipe == null || recipe.ingredients().isEmpty()) return 0;
@@ -107,7 +118,7 @@ public final class CraftPlanner {
     }
 
     /**
-     * Repeated ingredients are recursively expanded one at a time. When the
+     * When separate ingredient runs resolve to the same producer and the
      * same recipe is emitted by consecutive ensure() calls, merge those steps
      * into one batch so a 3x3 recipe requiring nine identical items can craft
      * all nine together instead of reopening/rechecking resources nine times.
@@ -188,9 +199,20 @@ public final class CraftPlanner {
             throw new PlanningException("План превышает лимит " + MAX_TOTAL_CRAFTS + " крафтов. Разбей задачу на части.");
         }
 
+        // Merge consecutive physically identical inputs BEFORE expanding the
+        // next tier. Preserve dependency order, custom NBT and per-slot counts.
+        ItemStack run = ItemStack.EMPTY;
+        long units = 0;
         for (RecipeDefinition.Ingredient ingredient : recipe.ingredients()) {
-            ensure(ingredient.stack(), (long) ingredient.stack().getCount() * crafts);
+            ItemStack stack = ingredient.stack();
+            if (units > 0 && !ItemStack.canCombine(run, stack)) {
+                ensure(run, units * crafts);
+                units = 0;
+            }
+            run = stack;
+            units += stack.getCount();
         }
+        if (units > 0) ensure(run, units * crafts);
 
         recursion.remove(key);
         steps.add(new PlanStep(recipe, crafts));

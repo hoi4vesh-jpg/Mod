@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0-alpha.91
+
+- Recheck depleted supplies after 3, 6, 12 and then 20 seconds of idle time. Respect source mode, world and pinned chest. Look for a missing pickaxe in the main inventory and rotate through reachable tables.
+- Recalculate outstanding intermediate demand from actual stock before refilling. Collapse repeated inputs before expanding nested recipes and reuse immutable recipe signatures.
+- Distribute residual items by a second drag where possible, balance shared inputs in mixed recipes and move ready stacks whole. Shorten drag pauses on stable grids and try drag again once after clean fallback batches.
+- Record wait reasons, grid action counts, retries and production in craft-assistant-diagnostics.log. Exercise a stationary replenishment and a 64 + 17 → 9 → 1 chain in the survival scenario.
+
 ## 0.1.0-alpha.90
 
 - Share inventory capacity across recipe inputs and reserve result space. Check each withdrawal against outstanding quotas, split physical container remainders and record plans and actual transfers in diagnostics.

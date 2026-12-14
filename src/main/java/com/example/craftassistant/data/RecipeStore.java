@@ -312,6 +312,10 @@ public final class RecipeStore {
     }
 
     public static String signature(RecipeDefinition recipe) {
+        return recipe.signature();
+    }
+
+    static String computeSignature(RecipeDefinition recipe) {
         StringBuilder builder = new StringBuilder(fingerprint(recipe.output()))
                 .append(":out=").append(recipe.output().getCount());
         for (RecipeDefinition.Ingredient ingredient : recipe.ingredients()) {

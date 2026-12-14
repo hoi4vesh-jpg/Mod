@@ -35,7 +35,7 @@ public final class GridAllocation {
         java.util.Arrays.fill(demand,need);
         var moves = new ArrayList<Move>();
         // Whole-slot transfers are optimal at full batch size.
-        if (need == first.limit()) return null;
+        if (need == first.limit() || relevant.stream().filter(s -> s.count()==need).count()>=n) return null;
         for (int i=0;i<relevant.size();i++) {
             int share = left[i]/n;
             if (share == 0 || share > demand[0]) continue;
@@ -45,13 +45,16 @@ public final class GridAllocation {
             }
             left[i]-=share*n;
         }
-        for(int j=0;j<n;j++) for(int i=0;i<relevant.size() && demand[j]>0;i++) {
-            int moved=Math.min(demand[j],left[i]);
-            if(moved>0) {
-                moves.add(new Move(relevant.get(i).slot(),cells.get(j).slot(),moved));
-                demand[j]-=moved;
-                left[i]-=moved;
+        // Distribute residuals round-robin. Otherwise two stacks with a
+        // remainder both overfill the first cell relative to their drag share.
+        int next=0, remaining=demand[0]*n;
+        for(int i=0;i<left.length && remaining>0;i++) {
+            int take=Math.min(remaining,left[i]);
+            for(int j=0;j<take;j++){
+                moves.add(new Move(relevant.get(i).slot(),cells.get(next).slot(),1));
+                next=(next+1)%n;
             }
+            remaining-=take;
         }
         // Combine repeated source/target portions; a drag is only chosen if
         // the resulting grouped move is still exactly representable.
@@ -118,7 +121,27 @@ public final class GridAllocation {
                     need -= count;
                 }
             }
-            if (possible) return new Plan(batch, moves);
+            if (possible) {
+                // In a mixed grid, e.g. brewing stands, the rarest ingredient
+                // sets the common batch. Balance repeated groups independently
+                // only when there is no large surplus requiring a costly split.
+                if (allowDrag && cells.stream().map(Cell::kind).distinct().count()>1) {
+                    var groups=new LinkedHashMap<String,List<Cell>>();
+                    for (Cell cell:cells) groups.computeIfAbsent(cell.kind(),k->new ArrayList<>()).add(cell);
+                    for (var entry:groups.entrySet()) {
+                        var group=entry.getValue();
+                        if(group.size()<3)continue;
+                        int total=sources.stream().filter(src->src.kind().equals(entry.getKey())).mapToInt(Source::count).sum();
+                        int required=group.stream().mapToInt(Cell::perCraft).sum()*batch;
+                        if(total-required>=group.size())continue;
+                        Plan sub=equalSources(sources,group,batch);
+                        if(sub==null || sub.crafts()!=batch)continue;
+                        moves.removeIf(move->group.stream().anyMatch(cell->cell.slot()==move.targetSlot()));
+                        moves.addAll(sub.moves());
+                    }
+                }
+                return new Plan(batch, moves);
+            }
         }
         return new Plan(0, List.of());
     }
