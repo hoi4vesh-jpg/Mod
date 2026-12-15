@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.98
+
+- Recover a verified grid with no output by safely returning ingredients, reopening the table with backoff and replanning from inventory. Test an entire silent workbench session before brewing.
+
 ## 0.1.0-alpha.97
 
 - Return incomplete brewing inputs without taking slabs. Replay 64 + 63 stands with three leftover stones. Guard both optional Inventory Profiles Next refill monitors during automation and check manual grid coverage before refill.

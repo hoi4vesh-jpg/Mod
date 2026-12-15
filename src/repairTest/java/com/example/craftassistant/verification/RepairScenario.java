@@ -409,6 +409,8 @@ public final class RepairScenario implements ClientModInitializer {
  }
  private final BlockPos supply=new BlockPos(224,81,0),decoy=new BlockPos(222,81,1);
  private int powderTicks;
+ private int silentTable=-1;
+ private boolean freshTable;
  private void brewing(MinecraftClient client){
   var craft=CraftAssistantClient.AUTOMATION;
   var inv=client.player.getInventory();
@@ -426,6 +428,16 @@ public final class RepairScenario implements ClientModInitializer {
    if(!supply.equals(store.craftChest(scope,recipe))||store.craftChest("other",recipe)!=null)throw new IllegalStateException("Lost binding");
    craft.arm(client,recipe,65);started=true;return;
   }
+  if(client.player.currentScreenHandler instanceof net.minecraft.screen.CraftingScreenHandler bench){
+   if(silentTable<0)silentTable=bench.syncId;
+   // Hide the result for this entire session. Repeating in the same window cannot succeed.
+   if(bench.syncId==silentTable)bench.getSlot(0).setStack(ItemStack.EMPTY);
+   else if(!freshTable){
+    if(inv.count(Items.BREWING_STAND)!=0)throw new IllegalStateException("Collected invisible result");
+    freshTable=true;
+    System.out.println("TABLE_REOPEN_OK old="+silentTable+" new="+bench.syncId);
+   }
+  }
   if(inv.count(Items.BREWING_STAND)==64 && powderTicks<4
      && client.player.currentScreenHandler instanceof net.minecraft.screen.CraftingScreenHandler h){
    // Simulate transient slot 0 updates between the rod and cobblestone packets.
@@ -433,7 +445,7 @@ public final class RepairScenario implements ClientModInitializer {
   }
   if(inv.count(Items.COBBLESTONE)>192)throw new IllegalStateException("No room left for rods");
   if(craft.isActive())return;
-  if(powderTicks!=4||inv.count(Items.BREWING_STAND)!=65||inv.count(Items.DIRT)!=1984||inv.count(Items.BLAZE_ROD)!=0
+  if(!freshTable||powderTicks!=4||inv.count(Items.BREWING_STAND)!=65||inv.count(Items.DIRT)!=1984||inv.count(Items.BLAZE_ROD)!=0
     ||inv.count(Items.COBBLESTONE)!=0||!client.player.currentScreenHandler.getCursorStack().isEmpty())
     throw new IllegalStateException("Wrong inventory "+craft.status()+" stands="+inv.count(Items.BREWING_STAND));
   if(warehouseResult==null){

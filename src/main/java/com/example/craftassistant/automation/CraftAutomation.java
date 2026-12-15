@@ -146,6 +146,8 @@ public final class CraftAutomation {
     private long chestSweepMovedTotal;
     private long lastObservedResourceInventoryCount;
     private int tableOpenCooldown;
+    private int emptyTableRetries;
+    private boolean reopenAfterClear;
     private BlockPos lastChestSearchCenter;
     private ItemStack pendingChestStack = ItemStack.EMPTY;
     private ResourceSource activeResourceSource = ResourceSource.CONTAINERS;
@@ -643,6 +645,11 @@ public final class CraftAutomation {
             }
             lastTableAttempt=null;
             if (!initialiseCraftingTable(client, handler)) return;
+            reopenAfterClear=false;
+            if(emptyTableRetries>0){
+                loadLog("CRAFT_TABLE_OPEN sync="+handler.syncId+" attempt="+emptyTableRetries);
+                if(!placeOnly && !quickInventoryOnly && !rebuildPlanFromInventory(client))return;
+            }
             stage = Stage.PLACE_INPUTS;
         }
 
@@ -2667,6 +2674,15 @@ public final class CraftAutomation {
             resetGridClearRetry();
             cleanupQueued = false;
             stage = Stage.PLACE_INPUTS;
+            if(reopenAfterClear){
+                reopenAfterClear=false;
+                clearedTable=null;
+                client.player.closeHandledScreen();
+                tableOpenCooldown=Math.min(400,20 << Math.min(5,emptyTableRetries-1));
+                stage=Stage.WAITING_FOR_TABLE;
+                status="Открываю верстак заново через "+tableOpenCooldown/20+" сек. Попытка "+emptyTableRetries;
+                return;
+            }
             if(recountAfterClear){
                 recountAfterClear=false;
                 drainingIntermediate=null;
@@ -2724,6 +2740,28 @@ public final class CraftAutomation {
 
     }
 
+    /** Only before any output click. Clear via observed slot transfers so closing
+     * the table cannot drop a grid of ingredients into a full inventory. */
+    private void reopenSilentTable(CraftingScreenHandler handler){
+        emptyTableRetries=Math.min(1000000,emptyTableRetries+1);
+        loadLog("CRAFT_TABLE_RETRY sync="+handler.syncId+" attempt="+emptyTableRetries+
+                " recipe="+plan.get(stepIndex).recipe().label()+" batch="+currentBatchCrafts);
+        actions.clear();
+        fastLocalGridFillActions=false;
+        clearManualClickState();
+        repairTable=null;
+        previousTable=null;
+        pendingRecipeBookRecipe=null;
+        currentBatchUsesRecipeBook=false;
+        manualRecoveryAttempts=replayCount=pacingTicks=0;
+        recoveryBatchLimit=MAX_BATCH_CRAFTS;
+        gridRetries.reset();
+        resetGridClearRetry();
+        reopenAfterClear=true;
+        stage=Stage.WAIT_RECIPE_BOOK_CLEAR;
+        status="Нет результата. Возвращаю материалы перед повторным открытием верстака.";
+    }
+
     private void waitForSavedGridConfirmation(MinecraftClient client, CraftingScreenHandler handler) {
         RecipeDefinition recipe = plan.get(stepIndex).recipe();
         SavedRecipeGrid.Inspection inspection =
@@ -2768,7 +2806,7 @@ public final class CraftAutomation {
                     + recipe.label() + "», но сервер не показал выходной предмет. "
                     + "Это не ошибка recipe-book ID: сервер не принял или не вычислил эту раскладку.";
             writeDiagnostic(client, "CA-SERVER-NO-OUTPUT-FOR-SAVED-GRID", details);
-            recoverManualGrid(client, details);
+            reopenSilentTable(handler);
         } else {
             status = "Сетка 3×3 совпадает. Жду, пока сервер рассчитает результат...";
         }
@@ -2844,7 +2882,7 @@ public final class CraftAutomation {
             resultWaitRetries++;
             if (resultWaitRetries < MAX_RESULT_WAIT_RETRIES) {
                 if (resultWaitRetries==2 && result.isEmpty()) {
-                    recoverManualGrid(client,"CA-GRID-EMPTY: результат пропал до получения. Повторяю меньшую партию.");
+                    reopenSilentTable(handler);
                     return;
                 }
                 slowAutoSpeedAfterTimeout();
@@ -3042,6 +3080,7 @@ public final class CraftAutomation {
             return;
         }
 
+        emptyTableRetries=0;
         previousGrid=recipe;
         previousTable=handler;
         if(order!=null && RecipeStore.matches(recipe.output(),targetOutput))order.credit(producedItems);
@@ -3515,6 +3554,8 @@ public final class CraftAutomation {
         previousGrid=null;
         previousTable=null;
         lateReturns=0;
+        emptyTableRetries=tableOpenCooldown=0;
+        reopenAfterClear=false;
         recountAfterClear=false;
         diagnosticTrace.clear();
         clearedTable = null;
