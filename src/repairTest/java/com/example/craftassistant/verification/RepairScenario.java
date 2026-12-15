@@ -409,7 +409,7 @@ public final class RepairScenario implements ClientModInitializer {
  }
  private final BlockPos supply=new BlockPos(224,81,0),decoy=new BlockPos(222,81,1);
  private int powderTicks;
- private int silentTable=-1;
+ private int silentTable=-1, wrongTable=-1, wrongTicks;
  private boolean freshTable;
  private void brewing(MinecraftClient client){
   var craft=CraftAssistantClient.AUTOMATION;
@@ -432,7 +432,15 @@ public final class RepairScenario implements ClientModInitializer {
    if(silentTable<0)silentTable=bench.syncId;
    // Hide the result for this entire session. Repeating in the same window cannot succeed.
    if(bench.syncId==silentTable)bench.getSlot(0).setStack(ItemStack.EMPTY);
-   else if(!freshTable){
+   else if(wrongTable<0 || bench.syncId==wrongTable){
+    wrongTable=bench.syncId;
+    if(!bench.getSlot(2).getStack().isEmpty() && !bench.getSlot(6).getStack().isEmpty()){
+     bench.getSlot(0).setStack(new ItemStack(Items.BLAZE_POWDER,2));
+     wrongTicks++;
+    }
+   }else if(!freshTable){
+    if(wrongTicks<3 || inv.count(Items.BLAZE_POWDER)!=0)throw new IllegalStateException("Wrong preview collected");
+    System.out.println("WRONG_PREVIEW_REOPEN_OK ticks="+wrongTicks);
     if(inv.count(Items.BREWING_STAND)!=0)throw new IllegalStateException("Collected invisible result");
     freshTable=true;
     System.out.println("TABLE_REOPEN_OK old="+silentTable+" new="+bench.syncId);

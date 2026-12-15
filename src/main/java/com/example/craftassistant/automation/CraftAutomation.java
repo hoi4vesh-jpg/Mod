@@ -2792,12 +2792,16 @@ public final class CraftAutomation {
                 return;
             }
 
+            // The preview may still correspond to an earlier subset of inputs.
+            // No output click has been sent. Share the empty-slot timeout.
+            status="Жду обновления результата «"+recipe.label()+"».";
+            if(--timeout>0)return;
             String details = "Сетка совпала с рецептом «" + recipe.label()
                     + "», но сервер показал другой результат: " + shown.getName().getString()
                     + " x" + shown.getCount() + "; ожидался "
                     + recipe.output().getName().getString() + ".";
             writeDiagnostic(client, "CA-LOCAL-GRID-WRONG-OUTPUT", details);
-            fail(client, details);
+            reopenSilentTable(handler);
             return;
         }
 
@@ -2875,8 +2879,13 @@ public final class CraftAutomation {
             }
             // The local output was previously observed. No result click has
             // been sent yet, so we may safely correct lost input slots here.
-            if (result.isEmpty() && !SavedRecipeGrid.exactBatch(handler, recipe, currentGridStart, currentBatchCrafts)) {
+            if (!SavedRecipeGrid.exactBatch(handler, recipe, currentGridStart, currentBatchCrafts)) {
                 recoverManualGrid(client,"CA-GRID-DESYNC: сервер изменил сетку до получения результата.");
+                return;
+            }
+            if(!result.isEmpty()){
+                writeDiagnostic(client,"CA-RESULT-CHANGED","Перед кликом результат сменился на "+result.getName().getString());
+                reopenSilentTable(handler);
                 return;
             }
             resultWaitRetries++;

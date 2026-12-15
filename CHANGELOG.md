@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.99
+
+- Wait for a mismatched preview before collection. If it persists on a verified grid, return the inputs and reopen the bench without clicking the wrong output. Test a stale powder preview after a silent session.
+
 ## 0.1.0-alpha.98
 
 - Recover a verified grid with no output by safely returning ingredients, reopening the table with backoff and replanning from inventory. Test an entire silent workbench session before brewing.
