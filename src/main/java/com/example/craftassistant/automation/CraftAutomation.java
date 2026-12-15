@@ -1019,6 +1019,11 @@ public final class CraftAutomation {
         if (quickInventoryOnly || placeOnly || drainingIntermediate == null || selectedTargetRecipe == null) return false;
         // Expanding recipes must feed their consumers before more raw material is fetched.
         if(drainingIntermediate.output().getCount()>1){drainingIntermediate=null;return false;}
+        // Don't request stacks of crafted II/III items from raw material storage.
+        // Replan their producers from inventory instead.
+        for(var ingredient:drainingIntermediate.ingredients()){
+            if(store.findByOutput(ingredient.stack())!=null)return false;
+        }
         if (RecipeStore.matches(drainingIntermediate.output(), selectedTargetRecipe.output())) return false;
         Map<String, Long> stock = inventoryCounts(client.player);
         if(orderComplete(client,stock))return true;
@@ -2876,8 +2881,29 @@ public final class CraftAutomation {
             return;
         }
 
+        long gained=now-inventoryCountBefore;
+        long expected=currentBatchCrafts*(long)recipe.output().getCount();
+        int required=client.isInSingleplayer()?4:6;
+        if(gained==expected && !remainingOutput.isEmpty()){
+            // A server can refill the bench after shift-craft. The completed
+            // batch must never trigger another click with its old baseline.
+            long next=handler.getCursorStack().isEmpty()?verifiedRefill(client,handler,recipe):0;
+            if(receipts.refilled(gained,expected,next,required)){
+                loadLog("CRAFT_REFILLED recipe="+recipe.label()+" before="+inventoryCountBefore+
+                        " now="+now+" gained="+gained+" next="+next+" book="+currentBatchUsesRecipeBook);
+                finishProducedBatch(client,handler,gained,recipe,next);
+            }else if(--timeout<=0){
+                loadLog("CRAFT_UNSETTLED recipe="+recipe.label()+" before="+inventoryCountBefore+
+                        " now="+now+" gained="+gained+" next="+next);
+                if(gridIsEmpty(handler) && handler.getCursorStack().isEmpty()){
+                    // Only the result icon is stale. No input or result click needed.
+                    finishProducedBatch(client,handler,gained,recipe);
+                }else fail(client,"Получена партия, но новая сетка не совпадает с рецептом.");
+            }
+            return;
+        }
         boolean settled=receipts.ready(remainingOutput.isEmpty() && handler.getCursorStack().isEmpty(),
-                now-inventoryCountBefore,client.isInSingleplayer()?4:6);
+                gained,required);
         if (now > inventoryCountBefore) {
             if (now == lastObservedOutputCount) stableTicks++;
             else stableTicks = 0;
@@ -2892,11 +2918,6 @@ public final class CraftAutomation {
             }
 
             if (!remainingOutput.isEmpty() && stableTicks >= 1 && now > lastCollectionAttemptCount) {
-                if (now - inventoryCountBefore >= currentBatchCrafts * (long) recipe.output().getCount()) {
-                    // A stale result and a full predicted delta cannot both be authoritative.
-                    if(--timeout<=0)fail(client,"Сервер не подтвердил очистку результата.");
-                    return;
-                }
                 if (inventoryFreeFor(client.player, remainingOutput) >= remainingOutput.getCount()) {
                     click(client, handler, currentResultSlot, 0, SlotActionType.QUICK_MOVE);
                     stableTicks = 0;
@@ -2985,6 +3006,20 @@ public final class CraftAutomation {
 
     private void finishProducedBatch(MinecraftClient client, CraftingScreenHandler handler,
                                      long producedItems, RecipeDefinition recipe) {
+        finishProducedBatch(client,handler,producedItems,recipe,0);
+    }
+
+    private long verifiedRefill(MinecraftClient client,CraftingScreenHandler handler,RecipeDefinition recipe){
+        if(currentBatchUsesRecipeBook){
+            if(pendingRecipeBookRecipe==null || !RecipeBookBridge.gridMatchesInputs(pendingRecipeBookRecipe,client,handler))return 0;
+            return RecipeBookBridge.craftsAvailableInGrid(pendingRecipeBookRecipe,recipe,handler,currentGridStart);
+        }
+        long next=SavedRecipeGrid.craftsAvailable(handler,recipe,currentGridStart);
+        return SavedRecipeGrid.exactBatch(handler,recipe,currentGridStart,next)?next:0;
+    }
+
+    private void finishProducedBatch(MinecraftClient client,CraftingScreenHandler handler,
+                                     long producedItems,RecipeDefinition recipe,long next){
         long outputPerCraft = Math.max(1, recipe.output().getCount());
         if (producedItems <= 0 || producedItems % outputPerCraft != 0) {
             fail(client, "Количество результата не совпало с записанным рецептом. Проверь предметы.");
@@ -3005,6 +3040,21 @@ public final class CraftAutomation {
         loadLog("CRAFT_BATCH recipe="+recipe.label()+" produced="+producedItems+" taskTicks="+taskTicks
                 +" retries="+manualRecoveryAttempts+" replays="+replayCount+" book="+currentBatchUsesRecipeBook
                 +" outstanding="+(order==null?"-":order.outstanding()));
+        if(next>0 && !quickInventoryOnly && order!=null && order.outstanding()>0
+                && remainingInStep>completedBatchCrafts
+                && inventoryFreeFor(client.player,recipe.output())>=next*outputPerCraft){
+            // WAIT_RESULT revalidates the live grid and starts a fresh inventory baseline.
+            remainingInStep-=completedBatchCrafts;
+            currentBatchCrafts=next;
+            completedBatchCrafts=0;
+            resultWaitTicks=resultWaitRetries=stableTicks=0;
+            manualRecoveryAttempts=replayCount=0;
+            receipts.reset();
+            timeout=SERVER_RESPONSE_TIMEOUT_TICKS;
+            stage=Stage.WAIT_RESULT;
+            status="Партия получена. Проверяю следующую сетку.";
+            return;
+        }
         queueGridCleanup(handler);
         timeout = 100;
         stage = Stage.CLEANUP;

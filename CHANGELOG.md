@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-alpha.96
+
+- Recognize a completed shift-craft when the server already refilled the workbench. Check the next grid and result, count the previous output once, then start with a fresh inventory baseline.
+- Avoid requesting bulk manufactured intermediates from pickaxe storage. Replay a server-side refill of a 64-stand batch in the survival test.
+
 ## 0.1.0-alpha.95
 
 - Wait out temporary output mismatches, recognise returned inputs from the previous workbench recipe and replan from live inventory. Align mixed-source top-ups to full consumer grids.
