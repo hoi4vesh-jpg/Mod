@@ -4,6 +4,8 @@
   "compatibilityLevel": "JAVA_17",
   "client": [
     "InventorySyncMixin",
+    "CraftCaptureMixin",
+    "InventoryProfilesMixin",
     "PauseScreenMixin",
     "KeyboardMixin",
     "MouseMixin"

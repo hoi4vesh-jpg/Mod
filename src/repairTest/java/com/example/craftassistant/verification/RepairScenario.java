@@ -610,7 +610,8 @@ public final class RepairScenario implements ClientModInitializer {
   server.execute(()->{
    var player=server.getPlayerManager().getPlayer(uuid);
    player.getInventory().clear();
-   for(int i=9;i<17;i++)player.getInventory().setStack(i,new ItemStack(i<11?Items.BLAZE_ROD:Items.COBBLESTONE,64));
+   server.getRecipeManager().get(new net.minecraft.util.Identifier("minecraft:brewing_stand")).ifPresent(recipe->player.unlockRecipes(java.util.List.of(recipe)));
+   for(int i=9;i<17;i++)player.getInventory().setStack(i,new ItemStack(i<11?Items.BLAZE_ROD:Items.COBBLESTONE,i==10?63:64));
    player.currentScreenHandler.sendContentUpdates();
    fixtureReady=true;
   });
@@ -621,10 +622,25 @@ public final class RepairScenario implements ClientModInitializer {
   var craft=CraftAssistantClient.AUTOMATION;var inv=client.player.getInventory();
   if(++ticks>450)throw new IllegalStateException("Refill timeout "+craft.status());
   if(!started){
-   if(!fixtureReady||client.currentScreen!=null||inv.count(Items.BLAZE_ROD)!=128||inv.count(Items.COBBLESTONE)!=384)return;
+   if(!fixtureReady||client.currentScreen!=null||inv.count(Items.BLAZE_ROD)!=127||inv.count(Items.COBBLESTONE)!=384)return;
    var base=CraftAssistantClient.STORE.findByOutput(new ItemStack(Items.BREWING_STAND));
    var recipe=new com.example.craftassistant.data.RecipeDefinition("Stands","test",0,base.output(),base.ingredients(),"minecraft:brewing_stand");
-   craft.arm(client,recipe,128);started=true;return;
+   var table=new net.minecraft.screen.CraftingScreenHandler(123,inv);
+   for(int slot:new int[]{2,4,5,6})table.getSlot(slot).setStack(new ItemStack(slot==2?Items.BLAZE_ROD:Items.COBBLESTONE));
+   table.getSlot(0).setStack(new ItemStack(Items.BREWING_STAND));
+   var gate=new com.example.craftassistant.automation.RefillGate();
+   gate.capture(table);
+   for(int slot:new int[]{2,4,5,6})table.getSlot(slot).setStack(ItemStack.EMPTY);
+   var materials=new net.minecraft.inventory.SimpleInventory(4);
+   materials.setStack(0,new ItemStack(Items.COBBLESTONE,2));
+   materials.setStack(1,new ItemStack(Items.BLAZE_ROD));
+   if(gate.canRepeat(table,materials))throw new IllegalStateException("Partial recipe permitted");
+   materials.setStack(2,new ItemStack(Items.COBBLESTONE));
+   if(!gate.canRepeat(table,materials))throw new IllegalStateException("Complete recipe rejected");
+   materials.setStack(1,ItemStack.EMPTY);
+   if(gate.canRepeat(table,materials))throw new IllegalStateException("Missing rod permitted");
+   System.out.println("REFILL_GATE_OK");
+   craft.arm(client,recipe,127);started=true;return;
   }
   if(!requestedRefill && inv.count(Items.BREWING_STAND)==64){
    requestedRefill=true;
@@ -646,10 +662,10 @@ public final class RepairScenario implements ClientModInitializer {
    });
   }
   if(craft.isActive())return;
-  if(!refilled || inv.count(Items.BREWING_STAND)!=128 || inv.count(Items.COBBLESTONE)!=0 ||
+  if(!refilled || inv.count(Items.COBBLESTONE_SLAB)!=0 || inv.count(Items.BREWING_STAND)!=127 || inv.count(Items.COBBLESTONE)!=3 ||
       inv.count(Items.BLAZE_ROD)!=0 || !craft.lastError().isEmpty() || !client.player.currentScreenHandler.getCursorStack().isEmpty())
    throw new IllegalStateException("Refill failure "+craft.status()+" refilled="+refilled+" stands="+inv.count(Items.BREWING_STAND));
-  System.out.println("BREWING_REFILL_OK stands=128 ticks="+ticks);
+  System.out.println("BREWING_REFILL_OK stands=127 returned=3 ticks="+ticks);
   System.out.println("CRAFT_ASSISTANT_SURVIVAL_REPAIR_OK");client.scheduleStop();
  }
  private void foodAndBerries(MinecraftClient client){

@@ -2868,9 +2868,19 @@ public final class CraftAutomation {
         ItemStack remainingOutput = handler.getSlot(currentResultSlot).getStack();
         if (!remainingOutput.isEmpty() && (!RecipeStore.matches(remainingOutput, recipe.output())
                 || remainingOutput.getCount() != recipe.output().getCount())) {
-            // Some servers send the rod before the cobble slots. Never click
-            // the transient blaze powder or credit the predicted inventory.
-            receipts.reset();
+            // Uneven refills can leave another valid recipe (three stones -> slabs).
+            // Never collect that output. Only return known inputs after a stable receipt.
+            long received=now-inventoryCountBefore;
+            boolean residue=received>0 && received<=currentBatchCrafts*recipe.output().getCount()
+                    && received%recipe.output().getCount()==0 && handler.getCursorStack().isEmpty()
+                    && !gridIsEmpty(handler) && matchesPendingInputs(handler,recipe)
+                    && SavedRecipeGrid.craftsAvailable(handler,recipe,currentGridStart)==0;
+            if(receipts.residue(residue,received,8)){
+                loadLog("CRAFT_RESIDUE expected="+recipe.label()+" actual="+remainingOutput.getName().getString()
+                        +" received="+received+" action=return_inputs");
+                finishProducedBatch(client,handler,received,recipe);
+                return;
+            }
             stableTicks=0;
             status="Жду синхронизации результата «"+recipe.label()+"».";
             if(--timeout<=0)fail(client, "Выходной предмет изменился во время получения партии.");

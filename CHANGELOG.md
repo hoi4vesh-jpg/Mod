@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.97
+
+- Return incomplete brewing inputs without taking slabs. Replay 64 + 63 stands with three leftover stones. Guard both optional Inventory Profiles Next refill monitors during automation and check manual grid coverage before refill.
+
 ## 0.1.0-alpha.96
 
 - Recognize a completed shift-craft when the server already refilled the workbench. Check the next grid and result, count the previous output once, then start with a fresh inventory baseline.

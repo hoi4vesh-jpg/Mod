@@ -6,6 +6,7 @@ final class ResultWindow {
     private long observed, grid;
     private int ticks;
     void reset(){ticks=0;observed=grid=0;}
+    boolean residue(boolean valid,long gained,int required){return observe(valid,gained,-1,required);}
     boolean ready(boolean settled,long gained,int required){
         return observe(settled,gained,0,required);
     }
