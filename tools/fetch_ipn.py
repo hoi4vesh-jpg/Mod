@@ -26,3 +26,12 @@ if '--smoke' in sys.argv:
         data=fetch(entry['url'])
         if hashlib.sha512(data).hexdigest()!=entry['hashes']['sha512']:raise ValueError(project)
         (path.parent/(project+'.jar')).write_bytes(data)
+        # Loom's development classpath does not load nested runtime libraries.
+        if project=='fabric-language-kotlin':
+            import io, zipfile
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                libs=path.parent/'runtime'
+                libs.mkdir(exist_ok=True)
+                for name in archive.namelist():
+                    if name.startswith('META-INF/jars/') and name.endswith('.jar'):
+                        (libs/pathlib.Path(name).name).write_bytes(archive.read(name))
