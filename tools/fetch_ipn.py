@@ -22,7 +22,7 @@ if '--smoke' in sys.argv:
     for project in ['libipn','fabric-language-kotlin']:
         versions=json.loads(fetch('https://api.modrinth.com/v2/project/'+project+'/version?loaders=%5B%22fabric%22%5D&game_versions=%5B%221.20%22%5D'))
         entry=next(f for v in versions for f in v['files'] if f['primary'] and
-            ('4.0.' in f['filename'] if project=='libipn' else 'kotlin.1.9.2' in f['filename']))
+            ('4.0.' in f['filename'] if project=='libipn' else 'kotlin.1.9.0' in f['filename']))
         data=fetch(entry['url'])
         if hashlib.sha512(data).hexdigest()!=entry['hashes']['sha512']:raise ValueError(project)
         (path.parent/(project+'.jar')).write_bytes(data)
