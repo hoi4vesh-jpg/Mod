@@ -6,7 +6,7 @@ plugins {
 }
 
 group = 'com.legend'
-version = '0.1.0-alpha.100'
+version = '0.1.0-alpha.101'
 base { archivesName = 'craft-assistant-mc1.20' }
 
 repositories {
@@ -15,6 +15,7 @@ repositories {
 }
 
 dependencies {
+    if (project.hasProperty("craftAssistantSmoke")) modLocalRuntime fileTree(dir: "smoke-mods", include: "*.jar")
     minecraft 'com.mojang:minecraft:1.20'
     mappings 'net.fabricmc:yarn:1.20+build.1:v2'
     modImplementation 'net.fabricmc:fabric-loader:0.14.21'
@@ -97,5 +98,25 @@ if (project.hasProperty('craftAssistantRepairTest')) {
             save.mkdirs()
             new File(save, 'level.dat').bytes = file('src/repairTest/level.dat.b64').text.trim().decodeBase64()
         }
+    }
+}
+
+// Keep upstream classes and access widener intact inside the single distribution.
+def upstream = layout.buildDirectory.file("upstream/ipn.jar")
+tasks.register("resolveIpn", Exec) {
+    inputs.file("tools/fetch_ipn.py")
+    outputs.file(upstream)
+    commandLine "python3", "tools/fetch_ipn.py", upstream.get().asFile
+}
+tasks.named("remapJar") {
+    dependsOn "resolveIpn"
+    inputs.files(upstream, "tools/bundle_ipn.py")
+    doLast {
+        def base = archiveFile.get().asFile
+        def combined = new File(temporaryDir, "combined.jar")
+        project.exec {
+            commandLine "python3", "tools/bundle_ipn.py", base, upstream.get().asFile, combined
+        }
+        base.bytes = combined.bytes
     }
 }

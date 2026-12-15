@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.101
+
+- Ship pinned Inventory Profiles Next in the standard Fabric JAR. Coordinate automatic refills and record IPN operations, warnings and slot changes in a local rotating log.
+
 ## 0.1.0-alpha.100
 
 - Keep supplies at the brewing site after construction so expansion and brewing can proceed without a warehouse trip.

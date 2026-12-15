@@ -146,6 +146,7 @@ jobs:
           set -euo pipefail
           mkdir -p run
           printf 'onboardAccessibility:false\n' > run/options.txt
+          python3 tools/fetch_ipn.py smoke-mods/ipn.jar --smoke
           timeout --kill-after=20s 480s xvfb-run -a ./gradlew --no-daemon --stacktrace runClient -PcraftAssistantSmoke 2>&1 | tee client-smoke.log
           grep -F 'CRAFT_ASSISTANT_CLIENT_SMOKE_OK' client-smoke.log
       - name: Upload experimental client logs

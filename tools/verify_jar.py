@@ -24,3 +24,11 @@ with zipfile.ZipFile(jar) as archive:
     assert "com/example/craftassistant/diagnostics/DiagnosticTrace.class" in archive.namelist()
     assert not any(n.startswith(("org/junit/", "org/jacoco/", "org/spotbugs/")) for n in archive.namelist()), "Test tooling packaged into mod"
 print(f"Verified installable JAR: {jar.name} ({jar.stat().st_size} bytes)")
+import hashlib
+with zipfile.ZipFile(jar) as archive:
+    ipn='META-INF/jars/InventoryProfilesNext-fabric-1.20-1.10.20.jar'
+    assert metadata['jars'].count({'file':ipn})==1
+    assert hashlib.sha256(archive.read(ipn)).hexdigest()=='4e9c432d5b8efd2988c8a00e5e25c7bae985320037ecd95c74fa0102e3590fbf'
+    assert archive.read('IPN-LICENSE') and archive.read('IPN-NOTICE.txt')
+    assert all(key in metadata['depends'] for key in ('libipn','fabric-language-kotlin'))
+    assert 'com/example/craftassistant/diagnostics/InventoryEvents.class' in archive.namelist()

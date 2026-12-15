@@ -6,6 +6,7 @@
     "InventorySyncMixin",
     "CraftCaptureMixin",
     "InventoryProfilesMixin",
+    "IpnHandsMixin",
     "PauseScreenMixin",
     "KeyboardMixin",
     "MouseMixin"

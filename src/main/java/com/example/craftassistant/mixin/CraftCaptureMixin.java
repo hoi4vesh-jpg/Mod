@@ -16,6 +16,7 @@ abstract class CraftCaptureMixin {
     @Inject(method="clickSlot",at=@At("HEAD"))
     private void ca$capture(int sync,int slot,int button,SlotActionType action,PlayerEntity player,CallbackInfo ci){
         var h=player.currentScreenHandler;
+        com.example.craftassistant.diagnostics.InventoryEvents.click(h,slot,button,action.name());
         if(slot==0 && sync==h.syncId && (h instanceof CraftingScreenHandler || h instanceof PlayerScreenHandler)
                 && !h.getSlot(0).getStack().isEmpty())RefillGate.MANUAL.capture(h);
     }

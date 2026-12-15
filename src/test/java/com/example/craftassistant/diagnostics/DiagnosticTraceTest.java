@@ -11,6 +11,11 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class DiagnosticTraceTest {
+    @org.junit.jupiter.api.Test void ipnLogIsScoped(){
+        org.junit.jupiter.api.Assertions.assertTrue(InventoryEvents.source("Inventory Profiles Next"));
+        org.junit.jupiter.api.Assertions.assertTrue(InventoryEvents.source("org.anti_ad.mc.ipnext.event.AutoRefillHandler"));
+        org.junit.jupiter.api.Assertions.assertFalse(InventoryEvents.source("net.minecraft.client.ChatHud"));
+    }
     @TempDir Path temp;
 
     @Test void keepsRecentTransitionsAndDeduplicatesConsecutiveStates() {

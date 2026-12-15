@@ -61,6 +61,7 @@ public final class CraftAssistantClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        com.example.craftassistant.diagnostics.InventoryEvents.start();
         STORE.load();
         CraftChestPicker.register();
         SORTER.config().load();
@@ -110,6 +111,7 @@ public final class CraftAssistantClient implements ClientModInitializer {
 
             // Explicit CI-only opt-in: prove the mod initialized and the title screen ticks.
             if (Boolean.getBoolean("craftassistant.ciSmoke") && client.currentScreen instanceof TitleScreen) {
+                if (!net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("inventoryprofilesnext")) throw new IllegalStateException("IPN absent");
                 System.out.println("CRAFT_ASSISTANT_CLIENT_SMOKE_OK");
                 client.scheduleStop();
                 return;
@@ -263,7 +265,7 @@ public final class CraftAssistantClient implements ClientModInitializer {
         try {
             java.nio.file.Files.createDirectories(dir);
             if(client.player!=null) client.player.sendMessage(Text.literal("[Craft Assistant] Диагностика: "
-                    +dir.resolve("craft-assistant-diagnostics.log")),false);
+                    +dir.resolve("craft-assistant-diagnostics.log")+" • craft-assistant-ipn.log"),false);
             net.minecraft.util.Util.getOperatingSystem().open(dir.toFile());
         } catch(Exception error) {
             if(client.player!=null) client.player.sendMessage(Text.literal("Папка диагностики: "+dir),false);

@@ -1,6 +1,6 @@
 package com.example.craftassistant.mixin;
 
-import com.example.craftassistant.CraftAssistantClient;
+import com.example.craftassistant.diagnostics.InventoryEvents;
 import com.example.craftassistant.automation.RefillGate;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.screen.CraftingScreenHandler;
@@ -18,12 +18,15 @@ abstract class InventoryProfilesMixin {
     @Inject(method="autoRefill()Z",at=@At("HEAD"),cancellable=true,require=0,remap=false)
     private void ca$guard(CallbackInfoReturnable<Boolean> cir){
         var player=MinecraftClient.getInstance().player;
-        if(player==null || CraftAssistantClient.AUTOMATION.isActive() || CraftAssistantClient.QUICK_AUTOMATION.isActive()){
+        if(player==null || InventoryEvents.blocked()){
             cir.setReturnValue(false);
             return;
         }
         var table=player.currentScreenHandler;
         if((table instanceof CraftingScreenHandler || table instanceof PlayerScreenHandler)
-                && !RefillGate.MANUAL.canRepeat(table,player.getInventory()))cir.setReturnValue(false);
+                && !RefillGate.MANUAL.canRepeat(table,player.getInventory())){
+            InventoryEvents.record("recipe blocked incomplete sync="+table.syncId);
+            cir.setReturnValue(false);
+        }else InventoryEvents.record("recipe allowed sync="+table.syncId);
     }
 }
