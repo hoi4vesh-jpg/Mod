@@ -407,6 +407,7 @@ public final class RepairScenario implements ClientModInitializer {
   });
  }
  private final BlockPos supply=new BlockPos(224,81,0),decoy=new BlockPos(222,81,1);
+ private int powderTicks;
  private void brewing(MinecraftClient client){
   var craft=CraftAssistantClient.AUTOMATION;
   var inv=client.player.getInventory();
@@ -424,9 +425,14 @@ public final class RepairScenario implements ClientModInitializer {
    if(!supply.equals(store.craftChest(scope,recipe))||store.craftChest("other",recipe)!=null)throw new IllegalStateException("Lost binding");
    craft.arm(client,recipe,65);started=true;return;
   }
+  if(inv.count(Items.BREWING_STAND)==64 && powderTicks<4
+     && client.player.currentScreenHandler instanceof net.minecraft.screen.CraftingScreenHandler h){
+   // Simulate transient slot 0 updates between the rod and cobblestone packets.
+   h.getSlot(0).setStack(++powderTicks<4?new ItemStack(Items.BLAZE_POWDER,2):ItemStack.EMPTY);
+  }
   if(inv.count(Items.COBBLESTONE)>192)throw new IllegalStateException("No room left for rods");
   if(craft.isActive())return;
-  if(inv.count(Items.BREWING_STAND)!=65||inv.count(Items.DIRT)!=1984||inv.count(Items.BLAZE_ROD)!=0
+  if(powderTicks!=4||inv.count(Items.BREWING_STAND)!=65||inv.count(Items.DIRT)!=1984||inv.count(Items.BLAZE_ROD)!=0
     ||inv.count(Items.COBBLESTONE)!=0||!client.player.currentScreenHandler.getCursorStack().isEmpty())
     throw new IllegalStateException("Wrong inventory "+craft.status()+" stands="+inv.count(Items.BREWING_STAND));
   if(warehouseResult==null){
@@ -525,10 +531,18 @@ public final class RepairScenario implements ClientModInitializer {
    String scope=StorageConfig.scope(client);store.add(target);
    CraftChestPicker.begin(client,target,()->{});
    CraftChestPicker.select(client,supply,true);
-   if(!supply.equals(store.craftChest(scope,target)))throw new IllegalStateException("RMB binding failed");
-   CraftChestPicker.begin(client,target,()->{});
+   CraftChestPicker.select(client,decoy,true);
+   CraftChestPicker.select(client,supply,true);
+   store.load();
+   if(!store.craftChests(scope,target).equals(java.util.List.of(supply,decoy)) ||
+      !store.craftChests("other",target).isEmpty())throw new IllegalStateException("Multi binding failed");
    CraftChestPicker.select(client,supply,false);
-   if(store.craftChest(scope,target)!=null||CraftChestPicker.active())throw new IllegalStateException("LMB clear failed");
+   if(!store.craftChests(scope,target).equals(java.util.List.of(decoy)))throw new IllegalStateException("LMB removed both");
+   CraftChestPicker.select(client,supply,true);
+   CraftChestPicker.back(client);
+   if(CraftChestPicker.active())throw new IllegalStateException("Picker still active");
+   com.example.craftassistant.ui.LayoutProbe.verify(client,target);
+   System.out.println("MULTI_CHEST_OK");
    craft.arm(client,target,2);started=true;return;
   }
   var handler=client.player.currentScreenHandler;

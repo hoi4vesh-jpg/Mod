@@ -18,7 +18,7 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import org.lwjgl.glfw.GLFW;
 
-/** One-shot binding scoped to an exact recipe and the world where editing started. */
+/** Ordered bindings scoped to an exact recipe and the world where editing started. */
 public final class CraftChestPicker {
     private CraftChestPicker() {}
     private record Selection(String scope, RecipeDefinition recipe, Runnable back) {}
@@ -64,25 +64,25 @@ public final class CraftChestPicker {
                 ? hit.getBlockPos():null;
     }
 
-    private static BlockPos pinned() {
-        return CraftAssistantClient.STORE.craftChest(edit.scope(),edit.recipe());
+    private static java.util.List<BlockPos> pinned() {
+        return CraftAssistantClient.STORE.craftChests(edit.scope(),edit.recipe());
     }
 
-    private static boolean sameSupply(MinecraftClient client,BlockPos pos,BlockPos pin) {
+    static boolean sameSupply(MinecraftClient client,BlockPos pos,BlockPos pin) {
         return pin!=null && (pin.equals(pos)||pin.equals(StorageAssistant.otherChestHalf(client,pos)));
     }
 
     public static void select(MinecraftClient client,BlockPos pos,boolean bind) {
         if(client.player==null||!valid(client)||client.currentScreen!=null){cancel();return;}
-        if(pos==null || (bind?!CraftAutomation.validSupply(client,pos):!sameSupply(client,pos,pinned()))){
+        var old=pos==null?null:pinned().stream().filter(p->sameSupply(client,pos,p)).findFirst().orElse(null);
+        if(pos==null || (bind?!CraftAutomation.validSupply(client,pos):old==null)){
             client.player.sendMessage(Text.literal(bind?"Наведи прицел на доступный сундук, бочку или шалкер."
                     :"Нажми ЛКМ на привязанном сундуке. Снять привязку можно и через меню."),true);
             return;
         }
-        CraftAssistantClient.STORE.bindCraftChest(edit.scope(),edit.recipe(),bind?pos:null);
-        client.player.sendMessage(Text.literal("[Крафт] "+edit.recipe().label()+" • "+
-                (bind?"сундук "+pos.toShortString():"автопоиск")),false);
-        back(client);
+        if(bind && old==null)CraftAssistantClient.STORE.bindCraftChest(edit.scope(),edit.recipe(),pos);
+        if(!bind)CraftAssistantClient.STORE.removeCraftChest(edit.scope(),edit.recipe(),old);
+        client.player.sendMessage(Text.literal("Выбрано сундуков "+pinned().size()+" • Esc для выхода"),true);
     }
 
     public static boolean mouse(long window,int button,int action) {
@@ -100,12 +100,12 @@ public final class CraftChestPicker {
             if(!valid(client)||client.currentScreen!=null)return;
             int center=client.getWindow().getScaledWidth()/2;
             var text=client.textRenderer;
-            var pin=pinned();
+            var pins=pinned();
             int half=Math.min(176,center-5);
             ctx.fill(center-half,6,center+half,47,0xDE101D27);
             ctx.drawCenteredTextWithShadow(text,text.trimToWidth(edit.recipe().label()+" • "+
-                    (pin==null?"Автопоиск":"Выбран "+pin.toShortString()),half*2-6),center,10,0xFFFFCB65);
-            ctx.drawCenteredTextWithShadow(text,"ПКМ — выбрать   ЛКМ — отвязать   Esc — назад",center,22,0xFFFFFFFF);
+                    (pins.isEmpty()?"Автопоиск":"Выбрано "+pins.size()),half*2-6),center,10,0xFFFFCB65);
+            ctx.drawCenteredTextWithShadow(text,"ПКМ +    ЛКМ −    Esc Готово",center,22,0xFFFFFFFF);
             var pos=aimed(client);
             boolean accessible=pos!=null && CraftAutomation.validSupply(client,pos);
             ctx.drawCenteredTextWithShadow(text,accessible?"Сундук • "+pos.toShortString():"Наведи прицел на контейнер",
@@ -114,7 +114,7 @@ public final class CraftChestPicker {
         WorldRenderEvents.LAST.register(context->{
             var client=MinecraftClient.getInstance();
             if(!valid(client)||client.currentScreen!=null)return;
-            var pin=pinned();var pos=aimed(client);
+            var pins=pinned();var pos=aimed(client);
             var matrices=context.matrixStack();var cam=context.camera().getPos();
             matrices.push();matrices.translate(-cam.x,-cam.y,-cam.z);
             var out=Tessellator.getInstance().getBuffer();
@@ -124,7 +124,7 @@ public final class CraftChestPicker {
                 RenderSystem.setShader(GameRenderer::getPositionColorProgram);
                 out.begin(VertexFormat.DrawMode.DEBUG_LINES,VertexFormats.POSITION_COLOR);
                 var matrix=matrices.peek().getPositionMatrix();
-                if(pin!=null && pin.getSquaredDistance(client.player.getBlockPos())<4096){
+                for(var pin:pins)if(pin.getSquaredDistance(client.player.getBlockPos())<4096){
                     StorageEdit.outline(out,matrix,new Box(pin).expand(.035),0xFFBD35,255);
                     var other=StorageAssistant.otherChestHalf(client,pin);
                     if(other!=null)StorageEdit.outline(out,matrix,new Box(other).expand(.035),0xFFBD35,255);

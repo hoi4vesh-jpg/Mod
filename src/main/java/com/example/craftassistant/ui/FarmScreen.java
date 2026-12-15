@@ -132,7 +132,7 @@ public final class FarmScreen extends Screen{
   btn("‹",5,0,1,()->{offset=Math.max(0,offset-5);refresh();});btn("›",5,1,1,()->{offset=Math.min(Math.max(0,zones.size()-1),offset+5);refresh();});btn("Назад",6,0,2,()->page(Page.MAIN));
  }
  @Override public void render(DrawContext ctx,int mouseX,int mouseY,float delta){
-  renderBackground(ctx);ctx.fill(x-4,5,x+w+4,height-5,0xF017271E);ctx.fill(x-4,5,x+w+4,7,0xFF91D284);
+  renderBackground(ctx);ctx.fill(x-4,5,x+w+4,height-5,WarehouseButton.PANEL);ctx.fill(x-4,5,x+w+4,7,WarehouseButton.ACCENT);
   ctx.drawCenteredTextWithShadow(textRenderer,Text.literal("Фермерство").styled(s->s.withBold(true)),width/2,12,0xFFE0F3DC);
   String sub=switch(page){case MAIN->"Зоны • урожай • автоматизация";case CROPS->"Выбери культуру";case FIELD->"Культура, очередь и состояние поля";case SIZE->"Размер поля в блоках";case ZONES->"Нажми название — изменить границы";case SETTINGS->"Посадка и режим работы";case SUPPLIES->"Сундуки, вода и материал опор";case REPORT->"Статистика текущего или последнего запуска";case TRIALS->"Все включённые зоны • 5 минут на тактику";};
   ctx.drawCenteredTextWithShadow(textRenderer,sub,width/2,25,0xFFA8BEB3);super.render(ctx,mouseX,mouseY,delta);

@@ -24,10 +24,10 @@ public final class LocalRecipeBookScreen extends Screen {
         columns=Math.max(1,(w-20)/25);rows=Math.max(1,(h-80)/25);
         search=new TextFieldWidget(textRenderer,left+10,top+24,w-20,20,Text.literal("Поиск"));
         search.setPlaceholder(Text.literal("Поиск рецептов"));search.setChangedListener(s->page=0);addDrawableChild(search);
-        addDrawableChild(ButtonWidget.builder(Text.literal("Все / доступные"),b->{availableOnly=!availableOnly;page=0;}).dimensions(left+10,top+48,w-20,18).build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("<"),b->page=Math.max(0,page-1)).dimensions(left+10,top+h-22,25,18).build());
-        addDrawableChild(ButtonWidget.builder(Text.literal(">"),b->{if((page+1)*columns*rows<filtered().size())page++;}).dimensions(left+40,top+h-22,25,18).build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("Верстак"),b->close()).dimensions(left+w-82,top+h-22,72,18).build());
+        addDrawableChild(WarehouseButton.builder(Text.literal("Все / доступные"),b->{availableOnly=!availableOnly;page=0;}).dimensions(left+10,top+48,w-20,18).build());
+        addDrawableChild(WarehouseButton.builder(Text.literal("<"),b->page=Math.max(0,page-1)).dimensions(left+10,top+h-22,25,18).build());
+        addDrawableChild(WarehouseButton.builder(Text.literal(">"),b->{if((page+1)*columns*rows<filtered().size())page++;}).dimensions(left+40,top+h-22,25,18).build());
+        addDrawableChild(WarehouseButton.builder(Text.literal("Верстак"),b->close()).dimensions(left+w-82,top+h-22,72,18).build());
     }
     private Map<String,Long> stock(){
         Map<String,Long> stock=new HashMap<>();

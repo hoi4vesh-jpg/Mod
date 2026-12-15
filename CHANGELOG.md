@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.95
+
+- Wait out temporary output mismatches, recognise returned inputs from the previous workbench recipe and replan from live inventory. Align mixed-source top-ups to full consumer grids.
+- Save ordered chest sets per recipe and world, accept old bindings, and keep the picker open for repeated selection. Unify controls and panel colors across modules.
+- Exercise interrupted brewing receipts, multiple sources and four crafting screens at four GUI sizes.
+
 ## 0.1.0-alpha.94
 
 - Budget multi-output crafting for the resulting stacks as well as inputs. Process available slabs and composters before refilling logs, and limit grid fills to available output capacity.

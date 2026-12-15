@@ -135,7 +135,7 @@ public final class BuildingScreen extends Screen{
  }
  private net.minecraft.client.gui.widget.ButtonWidget bottom(String s,int x,int y,int w,Runnable run){return addDrawableChild(WarehouseButton.builder(Text.literal(s),b->run.run()).dimensions(x,y,w,19).build());}
  @Override public void render(DrawContext ctx,int mx,int my,float delta){
-  renderBackground(ctx);ctx.fill(left-4,4,left+w+4,height-3,0xF01B292F);
+  renderBackground(ctx);ctx.fill(left-4,4,left+w+4,height-3,WarehouseButton.PANEL);
   ctx.drawCenteredTextWithShadow(textRenderer,title,width/2,10,0xFFE2ECE5);
   var plan=drawing;
   int top=26+4*step,bottom=height-42;

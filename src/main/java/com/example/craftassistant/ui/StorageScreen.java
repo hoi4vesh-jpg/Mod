@@ -112,8 +112,8 @@ public final class StorageScreen extends Screen {
     }
     @Override public void render(DrawContext ctx,int mouseX,int mouseY,float delta){
         renderBackground(ctx);
-        int w=Math.min(362,width-4);ctx.fill((width-w)/2,3,(width+w)/2,height-3,0xF017202C);
-        ctx.fill((width-w)/2,3,(width+w)/2,5,0xFF62C7FA);
+        int w=Math.min(362,width-4);ctx.fill((width-w)/2,3,(width+w)/2,height-3,WarehouseButton.PANEL);
+        ctx.fill((width-w)/2,3,(width+w)/2,5,WarehouseButton.ACCENT);
         super.render(ctx,mouseX,mouseY,delta);
         if(!dropdown&&!settings&&width>=330&&height>=200){int xx=(width-Math.min(346,width-12))/2+4;int step=Math.max(13,Math.min(26,(height-48)/8));
             ctx.drawItem(new net.minecraft.item.ItemStack(net.minecraft.item.Items.CHEST),xx,40+step+Math.max(0,(step-18)/2));

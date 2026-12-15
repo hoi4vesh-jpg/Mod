@@ -45,8 +45,8 @@ public final class FarmProjectsScreen extends Screen {
 
     @Override public void render(DrawContext ctx,int mouseX,int mouseY,float delta){
         renderBackground(ctx);
-        ctx.fill(left-6,5,left+cardWidth+6,height-5,0xF017271E);
-        ctx.fill(left-6,5,left+cardWidth+6,7,0xFF91D284);
+        ctx.fill(left-6,5,left+cardWidth+6,height-5,WarehouseButton.PANEL);
+        ctx.fill(left-6,5,left+cardWidth+6,7,WarehouseButton.ACCENT);
         ctx.drawCenteredTextWithShadow(textRenderer,title,width/2,13,0xFFE0F3DC);
         super.render(ctx,mouseX,mouseY,delta);
         if(rowHeight>=28)for(int i=0;i<details.size();i++){

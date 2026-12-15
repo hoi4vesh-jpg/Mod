@@ -38,16 +38,36 @@ public final class RecipeStore {
     private String pickaxeStorageTitle = "";
     private int pickaxeStorageRows;
 
-    private final java.util.Map<String,BlockPos> craftChests=new java.util.LinkedHashMap<>();
+    private final java.util.Map<String,List<BlockPos>> craftChests=new java.util.LinkedHashMap<>();
+
+    public List<BlockPos> craftChests(String scope,RecipeDefinition recipe){
+        return recipe==null ? List.of() : craftChests.getOrDefault(scope+"|"+signature(recipe),List.of());
+    }
 
     public BlockPos craftChest(String scope,RecipeDefinition recipe){
-        return recipe==null ? null : craftChests.get(scope+"|"+signature(recipe));
+        var pins=craftChests(scope,recipe);
+        return pins.isEmpty()?null:pins.get(0);
     }
+
     public void bindCraftChest(String scope,RecipeDefinition recipe,BlockPos pos){
         if(scope.isEmpty()||recipe==null)return;
         String key=scope+"|"+signature(recipe);
         if(pos==null)craftChests.remove(key);
-        else craftChests.put(key,pos.toImmutable());
+        else {
+            var pins=new ArrayList<>(craftChests(scope,recipe));
+            if(pins.contains(pos))return;
+            pins.add(pos.toImmutable());
+            craftChests.put(key,List.copyOf(pins));
+        }
+        save();
+    }
+
+    public void removeCraftChest(String scope,RecipeDefinition recipe,BlockPos pos){
+        var pins=new ArrayList<>(craftChests(scope,recipe));
+        if(!pins.remove(pos))return;
+        String key=scope+"|"+signature(recipe);
+        if(pins.isEmpty())craftChests.remove(key);
+        else craftChests.put(key,List.copyOf(pins));
         save();
     }
 
@@ -70,7 +90,14 @@ public final class RecipeStore {
             pickaxeStorageRows = Math.max(0, Math.min(6, intOr(root, "pickaxeStorageRows", 0)));
             if(root.has("craftChests")&&root.get("craftChests").isJsonObject()){
                 for(var entry:root.getAsJsonObject("craftChests").entrySet()){
-                    try{craftChests.put(entry.getKey(),BlockPos.fromLong(entry.getValue().getAsLong()));}
+                    try{
+                        var pins=new java.util.LinkedHashSet<BlockPos>();
+                        var value=entry.getValue();
+                        if(value.isJsonArray()){
+                            for(var pin:value.getAsJsonArray())pins.add(BlockPos.fromLong(pin.getAsLong()));
+                        }else pins.add(BlockPos.fromLong(value.getAsLong()));
+                        if(!pins.isEmpty())craftChests.put(entry.getKey(),List.copyOf(pins));
+                    }
                     catch(RuntimeException ignored){ /* skip damaged coordinates */ }
                 }
             }
@@ -110,7 +137,7 @@ public final class RecipeStore {
         try {
             Files.createDirectories(file.getParent());
             JsonObject root = new JsonObject();
-            root.addProperty("format", 9);
+            root.addProperty("format", 10);
             root.addProperty("lastSelectedRecipeSignature", lastSelectedRecipeSignature);
             root.addProperty("resourceSource", resourceSource.name());
             root.addProperty("pickaxeStorageTitle", pickaxeStorageTitle);
@@ -123,7 +150,14 @@ public final class RecipeStore {
             root.addProperty("quickRecipeSignature", quickRecipeSignature);
             root.addProperty("maxContainerSweeps", maxContainerSweeps);
             JsonObject bindings=new JsonObject();
-            craftChests.forEach((key,pos)->bindings.addProperty(key,pos.asLong()));
+            craftChests.forEach((key,pins)->{
+                if(pins.size()==1)bindings.addProperty(key,pins.get(0).asLong());
+                else {
+                    JsonArray list=new JsonArray();
+                    for(var pos:pins)list.add(pos.asLong());
+                    bindings.add(key,list);
+                }
+            });
             root.add("craftChests",bindings);
             JsonArray array = new JsonArray();
             for (RecipeDefinition recipe : recipes) {
