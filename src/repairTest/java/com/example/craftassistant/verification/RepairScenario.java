@@ -710,8 +710,10 @@ public final class RepairScenario implements ClientModInitializer {
  private void brewSpeed(MinecraftClient client){
   var farm=CraftAssistantClient.FARM;
   var bag=client.player.getInventory();
-  if(++ticks>3200)throw new IllegalStateException("Speed timeout "+stable+" "+farm.status()+" "+BrewRun.status+" "+client.player.getPos());
-  if(!fixtureReady||client.player.getBlockX()<235)return;
+  if(++ticks>3200)throw new IllegalStateException("Speed timeout "+stable+" "+farm.status()+" "+BrewRun.status()+" "+client.player.getPos());
+  if(!fixtureReady)return;
+  if(client.player.getBlockX()<235){if(started)throw new IllegalStateException("Builder left brewing area");return;}
+  if(ticks%100==0)System.out.println("BREW_PROGRESS "+stable+" "+ticks+" "+farm.status()+" "+BrewRun.status()+" "+client.player.getPos());
   if(stable<3){
    if(!started){
     if(client.currentScreen!=null||bag.count(Items.BREWING_STAND)==0)return;
@@ -734,7 +736,7 @@ public final class RepairScenario implements ClientModInitializer {
   if(BrewRun.active())return;
   int speed=0;
   for(int n=0;n<36;n++)if(bag.getStack(n).isOf(Items.POTION)&&PotionUtil.getPotion(bag.getStack(n))==Potions.STRONG_SWIFTNESS)speed++;
-  if(speed!=18||!client.player.currentScreenHandler.getCursorStack().isEmpty())throw new IllegalStateException("Speed count "+speed+" "+BrewRun.status);
+  if(speed!=18||!client.player.currentScreenHandler.getCursorStack().isEmpty())throw new IllegalStateException("Speed count "+speed+" "+BrewRun.status());
   System.out.println("BREW_SPEED_II_OK count="+speed+" tick="+ticks);
   System.out.println("CRAFT_ASSISTANT_SURVIVAL_REPAIR_OK");client.scheduleStop();
  }

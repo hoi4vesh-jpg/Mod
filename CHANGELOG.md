@@ -2,6 +2,7 @@
 
 ## 0.1.0-alpha.100
 
+- Keep supplies at the brewing site after construction so expansion and brewing can proceed without a warehouse trip.
 - Build one, three or six brewing stands. Run parallel Speed II batches with inventory supplies, synchronized menus and NumPad 1 stop.
 - Inspect ghost blocks by item, position, orientation and conflicts. Cycle layers with L in placement mode.
 

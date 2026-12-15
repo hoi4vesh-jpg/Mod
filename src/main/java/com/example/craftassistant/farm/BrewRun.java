@@ -31,7 +31,8 @@ public final class BrewRun {
  private static BrewingStandScreenHandler menu;
  private static int clock,opened,next;
  private static long sync;
- public static String status="";
+ private static String status="";
+ public static String status(){return status;}
  public static boolean active(){return world!=null;}
 
  public static String start(MinecraftClient c,Blueprint plan){

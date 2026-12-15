@@ -115,7 +115,11 @@ public final class FarmAssistant {
   return "";
  }
  void blueprintDone(MinecraftClient c,Blueprint plan){
-  log("BLUEPRINT_DONE "+plan.design+" origin="+plan.origin.toShortString());beginReturn(c,"Построено • "+plan.design.label);
+  log("BLUEPRINT_DONE "+plan.design+" origin="+plan.origin.toShortString());
+  if(plan.design.brewing()){
+   checked=total;finish(c,"Построено • "+plan.design.label+" • припасы оставлены для варки");return;
+  }
+  beginReturn(c,"Построено • "+plan.design.label);
  }
 
  private final FarmConfig config=new FarmConfig();
