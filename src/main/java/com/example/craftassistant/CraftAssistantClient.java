@@ -6,6 +6,7 @@ import com.example.craftassistant.data.RecipeStore;
 import com.example.craftassistant.data.RecipeBookBridge;
 import com.example.craftassistant.ui.CraftAssistantScreen;
 import com.example.craftassistant.ui.CraftChestPicker;
+import com.example.craftassistant.farm.BrewRun;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
@@ -39,7 +40,7 @@ public final class CraftAssistantClient implements ClientModInitializer {
     private static KeyBinding stopBinding, visibilityBinding;
     private static boolean stopRequested, keypadHeld;
     private static boolean busy() {
-        return FARM.active() || SORTER.hasJob() || AUTOMATION.isActive() || QUICK_AUTOMATION.isActive()
+        return BrewRun.active() || FARM.active() || SORTER.hasJob() || AUTOMATION.isActive() || QUICK_AUTOMATION.isActive()
                 || CraftChestPicker.active() || com.example.craftassistant.farm.FarmEdit.active()
                 || com.example.craftassistant.storage.StorageEdit.active()
                 || com.example.craftassistant.ui.BuildingScreen.editingWorld();
@@ -94,6 +95,7 @@ public final class CraftAssistantClient implements ClientModInitializer {
                 stopAll(client);
                 return;
             }
+            if (BrewRun.active()) { drainStartKeys(); BrewRun.tick(client); return; }
             if (CraftChestPicker.active()) {
                 CraftChestPicker.tick(client);
                 drainStartKeys();
@@ -229,6 +231,7 @@ public final class CraftAssistantClient implements ClientModInitializer {
     }
 
     private static void stopAll(MinecraftClient client) {
+        BrewRun.stop(client);
         CraftChestPicker.cancel();
         AUTOMATION.stop(client);
         QUICK_AUTOMATION.stop(client);

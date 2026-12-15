@@ -1,5 +1,6 @@
 package com.example.craftassistant.farm;
 import com.example.craftassistant.CraftAssistantClient;
+import com.example.craftassistant.ui.BuildingScreen;
 import com.example.craftassistant.storage.*;
 import net.fabricmc.fabric.api.client.rendering.v1.*;
 import net.fabricmc.fabric.api.event.player.*;
@@ -12,6 +13,10 @@ import net.minecraft.util.math.*;
 import java.util.*;
 public final class FarmEdit {
  public enum Mode{ZONE,HARVEST,SUPPLY,RESIZE,BUILD,MATERIALS,WATER}
+ private static Blueprint shown;
+ private static Blueprint.Cell focus;
+ private static int complete;
+ private static boolean occupied;
  private static Mode mode;private static FarmRules.Crop crop=FarmRules.Crop.CARROT;
  private static String scope="";private static BlockPos first;private static boolean visible=true;
  private static FarmConfig.Zone resizing,resizeOriginal,buildSelection,draft;
@@ -129,9 +134,25 @@ public final class FarmEdit {
   HudRenderCallback.EVENT.register((ctx,tick)->{
         if(com.example.craftassistant.CraftAssistantClient.STORE.isInterfaceHidden())return;
    var c=MinecraftClient.getInstance();if(c.player==null)return;var f=CraftAssistantClient.FARM;
+   if(shown!=null&&shown==BuildingScreen.overlay(c)&&c.currentScreen==null&&(focus!=null||BuildingScreen.editingWorld())){
+    int y=c.getWindow().getScaledHeight()-88;
+    int w=Math.min(265,c.getWindow().getScaledWidth()-12);
+    ctx.fill(6,y,6+w,y+32,0xDE101C29);
+    ctx.fill(6,y,8,y+32,occupied?0xFFFF746D:0xFF61D8DF);
+    int x=12;
+    if(focus!=null){
+     ctx.drawItem(focus.item().getDefaultStack(),x,y+8);x+=21;
+     String name=focus.block().getName().getString()+(focus.facing()==null?"":" • "+switch(focus.facing()){
+      case NORTH->"север";case SOUTH->"юг";case EAST->"восток";case WEST->"запад";case UP->"вверх";case DOWN->"вниз";});
+     ctx.drawTextWithShadow(c.textRenderer,c.textRenderer.trimToWidth(name,w-31),x,y+5,0xFFFFFFFF);
+    }else ctx.drawTextWithShadow(c.textRenderer,shown.design.label,x,y+5,0xFFFFFFFF);
+    String detail=focus==null?"Наведи на макет":(occupied?"Занято • ":"")+focus.pos().toShortString();
+    ctx.drawTextWithShadow(c.textRenderer,c.textRenderer.trimToWidth(detail+"  |  "+complete+"/"+shown.cells().size(),w-31),x,y+18,occupied?0xFFFF938A:0xFF9CDEE8);
+   }
    if(com.example.craftassistant.ui.BuildingScreen.editingWorld()&&c.currentScreen==null){
     ctx.drawTextWithShadow(c.textRenderer,"Стрелки — сдвиг  •  PgUp/PgDn — высота",8,8,0xFFDBF5FF);
     ctx.drawTextWithShadow(c.textRenderer,"Z/X — поворот  •  M — зеркало  •  Enter — меню",8,20,0xFFDBF5FF);
+    ctx.drawTextWithShadow(c.textRenderer,"L — слой • "+(BuildingScreen.slice()<0?"все":BuildingScreen.slice()+1),8,32,0xFF9CDEE8);
    }else if(editing(c)&&mode==Mode.RESIZE&&resizing!=null){
     var z=resizing;ctx.fill(5,5,280,42,0xCC172D23);ctx.drawTextWithShadow(c.textRenderer,"ГРАНИЦЫ "+z.crop().label+" • "+(z.maxX()-z.minX()+1)+" × "+(z.maxY()-z.minY()+1)+" × "+(z.maxZ()-z.minZ()+1),8,8,0xFFA8E6A4);
     ctx.drawTextWithShadow(c.textRenderer,"Стрелки: в стороны | PgUp/PgDn: высота",8,20,0xFFFFFFFF);
@@ -160,9 +181,35 @@ public final class FarmEdit {
    if(!visible&&!editing(c)&&target==null&&route.isEmpty()&&blueprint==null)return;
    var buffers=overlayBuffers();var matrices=context.matrixStack();var cam=context.camera().getPos();matrices.push();matrices.translate(-cam.x,-cam.y,-cam.z);
    String sc=StorageConfig.scope(c);
-   if(blueprint!=null)for(var cell:blueprint.cells()){
-    if(cell.pos().getSquaredDistance(c.player.getBlockPos())<4096&&!cell.matches(c.world.getBlockState(cell.pos())))
-     ghost(matrices,buffers.getBuffer(RenderLayer.getDebugQuads()),cell.pos(),cell.block()==blueprint.material()?0x8AB1BA:0xF5C367);
+   shown=blueprint;focus=null;occupied=false;complete=0;
+   if(blueprint!=null){
+    var eye=c.player.getEyePos();var end=eye.add(c.player.getRotationVec(1).multiply(14));
+    double nearest=Double.MAX_VALUE;
+    var out=buffers.getBuffer(RenderLayer.getDebugQuads());
+    for(var cell:blueprint.cells()){
+     var pos=cell.pos();
+     if(!c.world.isChunkLoaded(pos))continue;
+     var state=c.world.getBlockState(pos);
+     if(cell.matches(state)){complete++;continue;}
+     if(pos.getSquaredDistance(c.player.getBlockPos())>=4096||
+        BuildingScreen.slice()>=0&&pos.getY()-blueprint.origin.getY()!=BuildingScreen.slice())continue;
+     boolean conflict=!state.isReplaceable();
+     var block=cell.block();
+     int color=conflict?0xFF554B:block==Blocks.WATER?0x328BFF:block==blueprint.material()?0x86AFC6:
+       block==Blocks.BREWING_STAND?0xD298FF:block==Blocks.GLASS?0x54E4DC:
+       block==Blocks.REDSTONE_WIRE||block==Blocks.REDSTONE_BLOCK?0xFF759E:0xFFBF58;
+     if(block==Blocks.BREWING_STAND||block==Blocks.HOPPER||block instanceof AbstractRailBlock||block instanceof SlabBlock){
+      var model=block.getDefaultState();
+      if(block==Blocks.HOPPER&&cell.facing()!=null)model=model.with(HopperBlock.FACING,cell.facing());
+      for(var box:model.getOutlineShape(c.world,pos).getBoundingBoxes())ghost(matrices,out,box.offset(pos),color);
+     }else ghost(matrices,out,new Box(pos),color);
+     if(eye.squaredDistanceTo(Vec3d.ofCenter(pos))>225)continue;
+     var hit=new Box(pos).raycast(eye,end);
+     if(hit.isPresent()&&eye.squaredDistanceTo(hit.get())<nearest){
+      nearest=eye.squaredDistanceTo(hit.get());focus=cell;occupied=conflict;
+     }
+    }
+    if(focus!=null)draw(matrices,buffers.getBuffer(RenderLayer.getLines()),new Box(focus.pos()).expand(.015),occupied?0xFF6055:0xF5FFFF);
    }
    if(visible||editing(c)){
     if(scope.equals(sc))chests.forEach((pos,add)->draw(matrices,buffers.getBuffer(RenderLayer.getLines()),new Box(pos).expand(.09),add?0xFFDC60:0xEA5050));
@@ -197,10 +244,10 @@ public final class FarmEdit {
   return overlay;
  }
  private static final int[][] CUBE_FACES={{0,1,3,2},{4,6,7,5},{0,4,5,1},{2,3,7,6},{0,2,6,4},{1,5,7,3}};
- private static void ghost(net.minecraft.client.util.math.MatrixStack matrices,VertexConsumer out,BlockPos pos,int rgb){
+ private static void ghost(net.minecraft.client.util.math.MatrixStack matrices,VertexConsumer out,Box box,int rgb){
   var matrix=matrices.peek().getPositionMatrix();
   for(int[] face:CUBE_FACES)for(int corner:face){
-   out.vertex(matrix,pos.getX()+((corner&1)==0?.04f:.96f),pos.getY()+((corner&2)==0?.04f:.96f),pos.getZ()+((corner&4)==0?.04f:.96f))
+   out.vertex(matrix,(float)((corner&1)==0?box.minX+.014:box.maxX-.014),(float)((corner&2)==0?box.minY+.014:box.maxY-.014),(float)((corner&4)==0?box.minZ+.014:box.maxZ-.014))
        .color(rgb>>16&255,rgb>>8&255,rgb&255,85).next();
   }
  }

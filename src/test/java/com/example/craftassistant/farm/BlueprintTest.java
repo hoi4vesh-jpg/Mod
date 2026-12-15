@@ -167,4 +167,19 @@ class BlueprintTest {
   assertEquals(Blocks.CAMPFIRE,loot.at(new BlockPos(5,1,9)).block());
   assertEquals(3,xp.cells().stream().filter(c->c.block()==Blocks.SPAWNER&&c.pos().getSquaredDistance(new BlockPos(5,1,10))<256).count());
  }
+
+ @Test void brewingLayoutsKeepAReachableAisleAndStableSupports(){
+  for(var d:Blueprint.Design.values())if(d.brewing())for(int turn=0;turn<4;turn++)for(boolean mirror:new boolean[]{false,true}){
+   var b=Blueprint.create(d,1,Blocks.STONE,BlockPos.ORIGIN,turn,mirror,Blocks.SAND);
+   int expected=d==Blueprint.Design.BREW?1:d==Blueprint.Design.BREW_ROW?3:6;
+   assertEquals(expected*2,b.cells().size());
+   assertEquals(expected,b.cells().stream().filter(cell->cell.block()==Blocks.BREWING_STAND).count());
+   assertNull(b.at(b.position(0,0,1)));
+   for(var cell:b.cells())if(cell.block()==Blocks.BREWING_STAND){
+    assertEquals(Blocks.STONE,b.at(cell.pos().down()).block());
+    assertTrue(cell.pos().getSquaredDistance(b.position(0,1,1))<9);
+    assertTrue(b.at(cell.pos().down()).phase()<cell.phase());
+   }
+  }
+ }
 }

@@ -12,6 +12,7 @@ public final class Blueprint {
   XP("Опыт","Спавнер • ручное добивание"),LOOT("Лут мобов","Спавнер • костёр"),
   HONEY("Пчёлы","Пчёлы • мёд"),COMB("Пчёлы","Пчёлы • соты"),
   BLAZE("Ифриты","Ифриты • компактная камера"),BLAZE_WIDE("Ифриты","Ифриты • широкая камера"),
+  BREW("Зельеварение","Одна стойка • 3"),BREW_ROW("Зельеварение","Ряд • 9 зелий"),BREW_BANK("Зельеварение","Два ряда • 18 зелий"),
   HUT("Дома","Садовый домик"),LODGE("Дома","Мастерская");
   public final String category,label;
   Design(String category,String label){this.category=category;this.label=label;}
@@ -19,8 +20,10 @@ public final class Blueprint {
   public boolean mobs(){return this==XP||this==LOOT;}
   public boolean bees(){return this==HONEY||this==COMB;}
   public boolean blaze(){return this==BLAZE||this==BLAZE_WIDE;}
+  public boolean brewing(){return this==BREW||this==BREW_ROW||this==BREW_BANK;}
   public int limit(){return plants()?8:bees()?4:this==BLAZE_WIDE?3:mobs()?3:1;}
   public String setup(){return switch(this){
+   case BREW,BREW_ROW,BREW_BANK -> "На стойку • 3 воды, огненный порошок, нарост, сахар, светопыль";
    case HONEY -> "Засели ульи и заполни все 9 слотов каждого раздатчика бутылочками.";
    case COMB -> "Засели ульи и положи ножницы в раздатчики.";
    case BLAZE,BLAZE_WIDE -> "Используй спавнеры ифритов. Добивай ифритов мечом через щель.";
@@ -99,6 +102,14 @@ public final class Blueprint {
   else if(design.mobs())plan.chamber();
   else if(design.bees())plan.apiary();
   else if(design.blaze())plan.blazeRoom();
+  else if(design.brewing()){
+   int radius=design==Design.BREW?0:1;
+   for(int z=0;z<=(design==Design.BREW_BANK?3:0);z+=3)for(int x=-radius;x<=radius;x++){
+    plan.put(x,0,z,FRAME);
+    plan.put(x,1,z,Blocks.BREWING_STAND);
+   }
+   if(design==Design.BREW_BANK)plan.volume(-1,0,1,1,1,2);
+  }
   else plan.house(design==Design.HUT?5:8);
   plan.clear.removeAll(plan.cells.keySet());
   return plan;

@@ -39,6 +39,7 @@ public final class BuildPalette {
   }
  }
  public static List<Role> roles(Blueprint.Design design){
+  if(design.brewing())return List.of(Role.FRAME);
   var result=new ArrayList<>(List.of(Role.FRAME));
   if(!design.mobs())result.add(Role.WALL);
   if(design.plants())result.add(design==Blueprint.Design.CANE?Role.CANE_SOIL:Role.BAMBOO_SOIL);

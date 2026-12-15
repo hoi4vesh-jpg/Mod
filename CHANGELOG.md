@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-alpha.100
+
+- Build one, three or six brewing stands. Run parallel Speed II batches with inventory supplies, synchronized menus and NumPad 1 stop.
+- Inspect ghost blocks by item, position, orientation and conflicts. Cycle layers with L in placement mode.
+
 ## 0.1.0-alpha.99
 
 - Wait for a mismatched preview before collection. If it persists on a verified grid, return the inputs and reopen the bench without clicking the wrong output. Test a stale powder preview after a silent session.
