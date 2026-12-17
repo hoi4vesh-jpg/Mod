@@ -50,7 +50,7 @@ public final class Blueprint {
    if(block instanceof CampfireBlock)return s.get(CampfireBlock.LIT);
    if(block instanceof SlabBlock)return s.get(SlabBlock.TYPE)==net.minecraft.block.enums.SlabType.BOTTOM;
    if(block==Blocks.REPEATER)return s.get(RepeaterBlock.FACING)==facing&&s.get(RepeaterBlock.DELAY)==delay;
-   if(block==Blocks.OAK_BUTTON)return s.get(ButtonBlock.FACE)==net.minecraft.block.enums.BlockFace.FLOOR;
+   if(block==Blocks.OAK_BUTTON)return s.get(ButtonBlock.FACE).asString().equals("floor");
    if(facing==null)return true;
    if(block==Blocks.COMPARATOR)return s.get(ComparatorBlock.FACING)==facing;
    if(block instanceof BeehiveBlock)return s.get(BeehiveBlock.FACING)==facing;
