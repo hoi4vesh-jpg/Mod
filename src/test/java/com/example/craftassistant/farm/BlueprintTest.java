@@ -45,6 +45,15 @@ class BlueprintTest {
   assertEquals(288,saved);
   assertEquals(5,fast.cells().stream().filter(c->c.block()==Blocks.CHEST).count());
  }
+ @Test void longWallPreviewFollowsPlayer(){
+  var p=Blueprint.create(Blueprint.Design.WALL,Blueprint.wallSize(512,32),Blocks.STONE,BlockPos.ORIGIN);
+  var start=p.previewCells(BlockPos.ORIGIN,false);
+  assertTrue(start.size()<4096);
+  assertTrue(start.contains(p.at(BlockPos.ORIGIN)));
+  var end=p.position(511,31,0);
+  assertFalse(start.contains(p.at(end)));
+  assertTrue(p.previewCells(end,false).contains(p.at(end)));
+ }
  @Test void wallFootprint(){
   for(int r=0;r<4;r++)for(boolean flip:new boolean[]{false,true})for(int w:new int[]{1,11,50}){
    var p=Blueprint.create(Blueprint.Design.WALL,Blueprint.wallSize(w,23),Blocks.BRICKS,BlockPos.ORIGIN,r,flip,Blocks.SAND);

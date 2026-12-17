@@ -29,7 +29,8 @@ public final class Blueprint {
   public boolean resizable(){return this==SKY||this==WALL;}
   public int limit(){return this==WALL?512384:this==SKY?646424:plants()?8:bees()?4:this==BLAZE_WIDE?3:mobs()?3:1;}
   public String setup(){return switch(this){
-   case AUTO_SPEED,TURBO -> "38 × 27 × 9 • пополни 5 сундуков, нажми кнопку один раз";
+   case TURBO -> "Держи стойку ×2 в руке при старте для точного выбора";
+   case AUTO_SPEED -> "38 × 27 × 9 • пополни 5 сундуков, нажми кнопку один раз";
    case WALL -> "Размер в мире • 1/2 длина • 5/6 высота • леса из земли";
    case LINE -> "Вход слева, выход справа • встань между стойкой и водой";
    case SKY -> "Габариты • в режиме движения меняй размер клавишами 1–6";
@@ -149,6 +150,20 @@ public final class Blueprint {
  }
  public static int wallSize(int length,int height){
   return MathHelper.clamp(length,1,512)*1000+MathHelper.clamp(height,1,384);
+ }
+ // Cache the detailed part of a large preview until the observer moves to a new tile.
+ private BlockPos previewTile;
+ private List<Cell> visibleWall=List.of(),visibleSteps=List.of();
+ public Collection<Cell> previewCells(BlockPos eye,boolean steps){
+  if(design!=Design.WALL||cells.size()<4096)return steps?scaffold():cells();
+  var tile=new BlockPos(eye.getX()>>4,eye.getY()>>4,eye.getZ()>>4);
+  if(!tile.equals(previewTile)){
+   previewTile=tile;
+   var center=new BlockPos(tile.getX()*16+8,tile.getY()*16+8,tile.getZ()*16+8);
+   visibleWall=cells.values().stream().filter(v->v.pos().getSquaredDistance(center)<48*48).toList();
+   visibleSteps=scaffold.stream().filter(v->v.pos().getSquaredDistance(center)<48*48).toList();
+  }
+  return steps?visibleSteps:visibleWall;
  }
  private final List<Cell> scaffold=new ArrayList<>();
  public List<Cell> scaffold(){return Collections.unmodifiableList(scaffold);}

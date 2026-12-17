@@ -374,6 +374,10 @@ public final class WarehouseWalk {
   if(route.isEmpty())return blocked(c,"нет маршрута");
   if(c.currentScreen!=null||manualInput(c))return blocked(c,"вмешательство игрока или меню");
   if(--budget<0)return recover(c,"истёк лимит маршрута");
+  if(buildPoint!=null&&c.player.isOnGround()&&c.player.getEyePos().squaredDistanceTo(buildPoint)<14.44
+      &&!new net.minecraft.util.math.Box(goals.get(0)).expand(.15).intersects(c.player.getBoundingBox())){
+   stop(c);return Result.ARRIVED;
+  }
   if(!frontierSearch&&c.player.isOnGround()&&(placement==null||!new net.minecraft.util.math.Box(placement).intersects(c.player.getBoundingBox()))&&goals.stream().anyMatch(t->visible(c,c.player.getEyePos().add(0,(lowerSide||crouchEye)?-.35:0,0),t,requiredFace,lowerSide)!=null)){stop(c);return Result.ARRIVED;}
   if(c.player.isOnGround()&&index+1<route.size()){
    int y=route.get(index-1).y();

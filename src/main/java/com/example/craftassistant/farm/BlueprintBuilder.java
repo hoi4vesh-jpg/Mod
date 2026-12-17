@@ -521,8 +521,16 @@ final class BlueprintBuilder {
   var state=c.world.getBlockState(support);
   return state.hasBlockEntity()||state.createScreenHandlerFactory(c.world,support)!=null;
  }
+ private ItemStack standSample=ItemStack.EMPTY;
+ void sampleStand(ItemStack stack){
+  if(plan.design==Blueprint.Design.TURBO&&stack.isOf(Items.BREWING_STAND))standSample=stack.copy();
+ }
  private int slot(MinecraftClient c,Blueprint.Cell cell){
   var inv=c.player.getInventory();
+  if(plan.design==Blueprint.Design.TURBO&&cell.block()==Blocks.BREWING_STAND&&!standSample.isEmpty()){
+   for(int i=0;i<36;i++)if(ItemStack.canCombine(inv.getStack(i),standSample))return i;
+   return -1;
+  }
   for(int n=0;n<36;n++){int i=(inv.selectedSlot+n)%36;if(inv.getStack(i).isOf(needed(c,cell)))return i;}
   return -1;
  }
@@ -631,6 +639,7 @@ final class BlueprintBuilder {
  private boolean dismantling;
  private final Set<BlockPos> wallOwned=new HashSet<>();
  private void wall(MinecraftClient c,long now){
+  if(c.world==null||c.player==null)return;
   if(courses==null){
    var grouped=new TreeMap<Integer,List<Blueprint.Cell>>();
    for(var cell:plan.cells())grouped.computeIfAbsent(cell.phase(),k->new ArrayList<>()).add(cell);
@@ -670,6 +679,7 @@ final class BlueprintBuilder {
  }
  private final Set<BlockPos> wallConfirmed=new HashSet<>();
  private void removeStaging(MinecraftClient c,long now){
+  if(c.world==null||c.player==null)return;
   var steps=plan.scaffold();
   for(int i=steps.size()-1;i>=0;i--){
    var p=steps.get(i).pos();
@@ -678,14 +688,18 @@ final class BlueprintBuilder {
    farm.buildTarget(p,null);
    farm.buildStatus("Снимаю леса • осталось "+wallOwned.size(),plan.cells().size());
    if(!c.player.isOnGround()||retry.getOrDefault(p,0L)>now)return;
-   if(new Box(p.up()).intersects(c.player.getBoundingBox())){
+   // Overhanging a block is safe if a different full block supports the feet.
+   var floor=c.player.getBlockPos().down();
+   if(floor.equals(p)||new Box(p.up()).intersects(c.player.getBoundingBox())&&!solid(c,floor)){
     for(int j=i-1;j>=0;j--){
      var back=steps.get(j).pos();
      if(back.getX()==p.getX()&&back.getZ()==p.getZ()||!wallOwned.contains(back))continue;
      if(back.getSquaredDistance(p)>6)break;
-     if(walk.beginAt(c,back.up())){moving=true;routeDeadline=now+120;return;}
+     if(back.equals(floor)||!solid(c,back)||!c.world.getBlockState(back.up()).isAir()
+         ||retry.getOrDefault(back.up(),0L)>now)continue;
+     if(walk.beginAt(c,back.up())){moving=true;routeTarget=back.up();routeDeadline=now+120;return;}
     }
-    if(walk.beginStepAside(c,p.up()))moving=true;
+    if(walk.beginStepAside(c,p.up())){moving=true;routeTarget=p;routeDeadline=now+120;}
     return;
    }
    if(c.world.isChunkLoaded(p)&&clear(c,p,plan.cells().size()))return;
@@ -790,7 +804,9 @@ final class BlueprintBuilder {
    final int requested=Math.max(1,count);
    if(now>=restock){
     restock=now+60;
-    if(farm.fetchConstruction(c,s->s.isOf(item)&&c.player.getInventory().count(item)<requested))return;
+    if(item==Items.BREWING_STAND&&!standSample.isEmpty()){
+     if(farm.fetchConstruction(c,s->ItemStack.canCombine(s,standSample)))return;
+    }else if(farm.fetchConstruction(c,s->s.isOf(item)&&c.player.getInventory().count(item)<requested))return;
    }
    farm.buildStatus("Нужно • "+item.getName().getString()+" ×"+count,completed);return;
   }
@@ -814,7 +830,7 @@ final class BlueprintBuilder {
   if(water.active()){water.tick(c);return;}
   if(drainSource!=null){drain(c,now);return;}
   if(moving){
-   if(routeTarget!=null&&plan.at(routeTarget)!=null&&done(c,plan.at(routeTarget),c.world.getBlockState(routeTarget))){
+   if(!dismantling&&routeTarget!=null&&plan.at(routeTarget)!=null&&done(c,plan.at(routeTarget),c.world.getBlockState(routeTarget))){
     walk.stop(c);moving=false;approach=null;routeTarget=null;return;
    }
    boolean searchExpired=routeTarget!=null&&walk.planning()&&now>=routeDeadline;

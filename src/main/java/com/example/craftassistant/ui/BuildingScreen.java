@@ -29,7 +29,7 @@ public final class BuildingScreen extends Screen{
  private final Map<BuildPalette.Role,Block> palette=new EnumMap<>(BuildPalette.Role.class);
  private Block soil=Blocks.SAND;
  public static void editTick(MinecraftClient c){
-  if(worldEditor==null||c.currentScreen!=null||c.player==null)return;
+  if(worldEditor==null||c.currentScreen!=null||c.player==null||c.world==null)return;
   if(!scope.equals(StorageConfig.scope(c))||CraftAssistantClient.FARM.hasJob()){worldEditor=null;return;}
   if(net.minecraft.client.util.InputUtil.isKeyPressed(c.getWindow().getHandle(),257)){
    var editor=worldEditor;worldEditor=null;c.setScreen(editor);return;

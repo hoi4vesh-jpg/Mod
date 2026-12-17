@@ -111,6 +111,7 @@ public final class FarmAssistant {
   checked=0;total=plan.cells().size();harvested=planted=tilled=stored=collected=0;
   active=true;paused=false;task=null;afterNearby=null;stage=Stage.SCAN;delay=0;buildTarget(null,null);
   resetBuildDrops();blueprintBuilder=new BlueprintBuilder(plan,this,walk,scope);c.setScreen(null);
+  blueprintBuilder.sampleStand(c.player.getMainHandStack());
   status="Строю "+plan.design.label;log("BLUEPRINT_START "+plan.design+" modules="+plan.modules+" longCane="+plan.longCane+" soil="+plan.caneSoil()+" origin="+plan.origin.toShortString());
   return "";
  }

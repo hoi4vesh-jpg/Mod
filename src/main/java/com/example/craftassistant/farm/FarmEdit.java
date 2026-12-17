@@ -149,7 +149,7 @@ public final class FarmEdit {
      ctx.drawTextWithShadow(c.textRenderer,c.textRenderer.trimToWidth(name,w-31),x,y+5,0xFFFFFFFF);
     }else ctx.drawTextWithShadow(c.textRenderer,shown.design.label,x,y+5,0xFFFFFFFF);
     String detail=focus==null?"Наведи на макет":(occupied?"Занято • ":"")+focus.pos().toShortString();
-    ctx.drawTextWithShadow(c.textRenderer,c.textRenderer.trimToWidth(detail+"  |  "+complete+"/"+shown.cells().size(),w-31),x,y+18,occupied?0xFFFF938A:0xFF9CDEE8);
+    ctx.drawTextWithShadow(c.textRenderer,c.textRenderer.trimToWidth(detail+"  |  "+(shown.design==Blueprint.Design.WALL?"Всего ":complete+"/")+shown.cells().size(),w-31),x,y+18,occupied?0xFFFF938A:0xFF9CDEE8);
    }
    if(com.example.craftassistant.ui.BuildingScreen.editingWorld()&&c.currentScreen==null){
     ctx.drawTextWithShadow(c.textRenderer,"Стрелки — сдвиг  •  PgUp/PgDn — высота",8,8,0xFFDBF5FF);
@@ -195,12 +195,12 @@ public final class FarmEdit {
      var corner=blueprint.position(blueprint.width()-1,blueprint.height()-1,blueprint.depth()-1);
      draw(matrices,buffers.getBuffer(RenderLayer.getLines()),new Box(blueprint.origin).union(new Box(corner)),0x55FFCF);
     }
-    if(BuildingScreen.editingWorld())for(var cell:blueprint.scaffold()){
+    if(BuildingScreen.editingWorld())for(var cell:blueprint.previewCells(c.player.getBlockPos(),true)){
      if(cell.pos().getSquaredDistance(c.player.getBlockPos())<1024)
       draw(matrices,buffers.getBuffer(RenderLayer.getLines()),new Box(cell.pos()),0xE8A45B);
     }
     var out=buffers.getBuffer(RenderLayer.getDebugQuads());
-    for(var cell:blueprint.cells()){
+    for(var cell:blueprint.previewCells(c.player.getBlockPos(),false)){
      var pos=cell.pos();
      if(!c.world.isChunkLoaded(pos))continue;
      var state=c.world.getBlockState(pos);
