@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.105
+
+- Recover reachable dirt at the base after removing wall access, bound cleanup time and check the return of surplus bricks.
+
 ## 0.1.0-alpha.104
 
 - Add single walls with in-world sizing, middle-click material sampling, staged supply trips and removable dirt access.

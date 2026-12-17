@@ -678,13 +678,26 @@ final class BlueprintBuilder {
   dismantling=true;
  }
  private final Set<BlockPos> wallConfirmed=new HashSet<>();
+ boolean planIsWall(){return plan.design==Blueprint.Design.WALL;}
+ private long salvageUntil;
+ private int stagingCursor=-1;
  private void removeStaging(MinecraftClient c,long now){
   if(c.world==null||c.player==null)return;
   var steps=plan.scaffold();
-  for(int i=steps.size()-1;i>=0;i--){
+  if(stagingCursor<0)stagingCursor=steps.size();
+  while(stagingCursor>0){
+   int i=stagingCursor-1;
    var p=steps.get(i).pos();
-   if(!wallOwned.contains(p))continue;
-   if(c.world.isChunkLoaded(p)&&!steps.get(i).matches(c.world.getBlockState(p))){wallOwned.remove(p);continue;}
+   if(!wallOwned.contains(p)){stagingCursor--;continue;}
+   if(c.world.isChunkLoaded(p)&&!steps.get(i).matches(c.world.getBlockState(p))){
+    wallOwned.remove(p);stagingCursor--;
+    if(c.world.getBlockState(p).isAir()){
+     // Broken steps can drop dirt several storeys below the mining position.
+     farm.buildDrop(new BlockPos(p.getX(),plan.origin.getY(),p.getZ()),Blocks.DIRT.getDefaultState());
+     salvageUntil=now+620;
+    }
+    continue;
+   }
    farm.buildTarget(p,null);
    farm.buildStatus("Снимаю леса • осталось "+wallOwned.size(),plan.cells().size());
    if(!c.player.isOnGround()||retry.getOrDefault(p,0L)>now)return;
@@ -705,6 +718,10 @@ final class BlueprintBuilder {
    if(c.world.isChunkLoaded(p)&&clear(c,p,plan.cells().size()))return;
    if(walk.beginToward(c,p)){moving=true;routeTarget=p;routeDeadline=now+160;}
    return;
+  }
+  if(now<salvageUntil){
+   if(now<salvageUntil-600){farm.buildStatus("Жду выпадения земли",plan.cells().size());return;}
+   if(farm.collectBuildDrops(c,plan.cells().size(),true))return;
   }
   farm.blueprintDone(c,plan);
  }

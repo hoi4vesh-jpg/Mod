@@ -485,7 +485,8 @@ public final class FarmAssistant {
   if(c.world.getTime()<buildDropRetry)return buildCheckpoint;
   if(!buildCheckpoint&&free(c)>0)return false;
   var drops=new LinkedHashSet<ItemEntity>();
-  for(var p:buildDropSites)if(c.world.isChunkLoaded(p))drops.addAll(c.world.getEntitiesByClass(ItemEntity.class,new Box(p).expand(2.5),e->e.isAlive()&&!blockedBuildDrops.contains(e.getUuid())&&plain(e.getStack())));
+  boolean stagingOnly=blueprintBuilder!=null&&blueprintBuilder.planIsWall();
+  for(var p:buildDropSites)if(c.world.isChunkLoaded(p))drops.addAll(c.world.getEntitiesByClass(ItemEntity.class,new Box(p).expand(2.5),e->e.isAlive()&&(!stagingOnly||e.getStack().isOf(Items.DIRT))&&!blockedBuildDrops.contains(e.getUuid())&&plain(e.getStack())));
   var sorted=drops.stream().sorted(Comparator.comparingDouble(e->e.squaredDistanceTo(c.player))).toList();
   if(free(c)==0||sorted.stream().anyMatch(e->!roomFor(c,e.getStack()))){
    buildUnloading=true;

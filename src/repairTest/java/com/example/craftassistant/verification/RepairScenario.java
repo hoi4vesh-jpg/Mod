@@ -791,6 +791,7 @@ public final class RepairScenario implements ClientModInitializer {
   if(farm.hasJob())return;
   if(plan.cells().stream().anyMatch(c->!c.matches(client.world.getBlockState(c.pos())))||
      plan.scaffold().stream().anyMatch(c->!client.world.getBlockState(c.pos()).isAir()))throw new IllegalStateException("Incomplete wall");
+  if(client.player.getInventory().count(Items.BRICKS)>0)throw new IllegalStateException("Unused bricks not returned");
   System.out.println("WALL_OK 120");client.scheduleStop();
  }
  private volatile String machineError="";
