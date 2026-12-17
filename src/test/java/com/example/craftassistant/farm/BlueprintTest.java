@@ -6,6 +6,26 @@ import org.junit.jupiter.api.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class BlueprintTest {
+ @Test void skyBox(){
+  for(int r=0;r<4;r++){
+   var box=Blueprint.create(Blueprint.Design.SKY,Blueprint.size(50,50,14),Blocks.DIRT,BlockPos.ORIGIN,r,true,Blocks.SAND);
+   for(int x=0;x<50;x++)for(int z=0;z<50;z++){
+    assertEquals(Blocks.DIRT,box.at(box.position(x,0,z)).block());
+    assertEquals(Blocks.GLASS,box.at(box.position(x,13,z)).block());
+   }
+   assertNull(box.at(box.position(25,4,25)));
+   assertNull(box.at(box.position(1,1,0)));
+   assertTrue(box.cells().size()>7000);
+  }
+ }
+ @Test void automaticBasin(){
+  var b=Blueprint.create(Blueprint.Design.LINE,1,Blocks.STONE,BlockPos.ORIGIN);
+  var water=b.position(0,0,3);
+  assertEquals(Blocks.WATER,b.at(water).block());
+  for(var d:Direction.values())if(d!=Direction.UP)assertTrue(b.at(water.offset(d)).phase()<b.at(water).phase());
+  assertEquals(2,b.cells().stream().filter(c->c.block()==Blocks.BARREL).count());
+ }
+
  @BeforeAll static void boot(){net.minecraft.SharedConstants.createGameVersion();net.minecraft.Bootstrap.initialize();}
  @Test void beeModulesHaveIndependentHarvestersAndAnOutputBelowTheHive(){
   for(var design:java.util.List.of(Blueprint.Design.HONEY,Blueprint.Design.COMB)){
@@ -169,7 +189,7 @@ class BlueprintTest {
  }
 
  @Test void brewingLayoutsKeepAReachableAisleAndStableSupports(){
-  for(var d:Blueprint.Design.values())if(d.brewing())for(int turn=0;turn<4;turn++)for(boolean mirror:new boolean[]{false,true}){
+  for(var d:Blueprint.Design.values())if(d.brewing()&&d!=Blueprint.Design.LINE)for(int turn=0;turn<4;turn++)for(boolean mirror:new boolean[]{false,true}){
    var b=Blueprint.create(d,1,Blocks.STONE,BlockPos.ORIGIN,turn,mirror,Blocks.SAND);
    int expected=d==Blueprint.Design.BREW?1:d==Blueprint.Design.BREW_ROW?3:6;
    assertEquals(expected*2,b.cells().size());

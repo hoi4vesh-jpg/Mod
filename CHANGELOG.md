@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-alpha.102
+
+- Add in-world resizable sky garden shells with service stairs, galleries and staged supply trips.
+- Add client-operated Speed II line with bottle filling, barrel input and automatic output.
+
 ## 0.1.0-alpha.101
 
 - Ship pinned Inventory Profiles Next in the standard Fabric JAR. Coordinate automatic refills and record IPN operations, warnings and slot changes in a local rotating log.

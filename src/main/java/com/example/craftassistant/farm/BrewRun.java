@@ -19,6 +19,73 @@ import net.minecraft.util.math.*;
 /** Service each parallel stand only when its next operation is due. */
 public final class BrewRun {
  private BrewRun(){}
+ private enum Step {INPUT,FILL,BREW,OUTPUT}
+ private static Step step;
+ private static Blueprint line;
+ private static net.minecraft.screen.GenericContainerScreenHandler barrel;
+ private static boolean opening;
+ private static int original;
+ private static int bottles(MinecraftClient c,Potion type){
+  int result=0;
+  for(int i=0;i<36;i++){
+   var s=c.player.getInventory().getStack(i);
+   if(s.isOf(Items.POTION)&&PotionUtil.getPotion(s)==type)result++;
+  }
+  return result;
+ }
+ private static void logistics(MinecraftClient c){
+  var inv=c.player.getInventory();var handler=c.player.currentScreenHandler;
+  if(step==Step.FILL){
+   if(handler!=c.player.playerScreenHandler||c.currentScreen!=null)return;
+   if(bottles(c,Potions.WATER)>=3){
+    inv.selectedSlot=original;step=Step.BREW;stations.get(0).due=0;next=clock+4;return;
+   }
+   if(clock-opened>120||inv.getEmptySlot()<0){finish(c,"Проверь воду, положение и место в инвентаре");return;}
+   int i=0;while(i<36&&!inv.getStack(i).isOf(Items.GLASS_BOTTLE))i++;
+   if(i==36){finish(c,"Нет бутылочек");return;}
+   if(i>=9){
+    c.interactionManager.clickSlot(handler.syncId,i,original,SlotActionType.SWAP,c.player);next=clock+5;return;
+   }
+   inv.selectedSlot=i;
+   var pos=line.position(0,0,3);
+   var delta=Vec3d.ofCenter(pos).add(0,.35,0).subtract(c.player.getEyePos());
+   c.player.setYaw((float)Math.toDegrees(Math.atan2(-delta.x,delta.z)));
+   c.player.setPitch((float)-Math.toDegrees(Math.atan2(delta.y,Math.hypot(delta.x,delta.z))));
+   if(!c.world.getBlockState(pos).isOf(Blocks.WATER)||!near(c,pos)){finish(c,"Нет доступа к источнику");return;}
+   c.interactionManager.interactItem(c.player,Hand.MAIN_HAND);next=clock+8;return;
+  }
+  boolean output=step==Step.OUTPUT;
+  var pos=line.position(output?1:-1,0,0);
+  if(!opening){
+   if(c.currentScreen!=null||handler!=c.player.playerScreenHandler)return;
+   if(!near(c,pos)||!c.world.getBlockState(pos).isOf(Blocks.BARREL)){finish(c,"Проверь бочку • "+pos.toShortString());return;}
+   opened=clock;sync=InventorySync.serial();opening=true;
+   c.interactionManager.interactBlock(c.player,Hand.MAIN_HAND,new BlockHitResult(Vec3d.ofCenter(pos),Direction.UP,pos,false));return;
+  }
+  if(clock-opened>100){finish(c,"Бочка не отвечает");return;}
+  if(!(handler instanceof net.minecraft.screen.GenericContainerScreenHandler h)||h.getRows()!=3||!InventorySync.after(h,sync))return;
+  barrel=h;
+  if(!h.getCursorStack().isEmpty()){finish(c,"Освободи курсор");return;}
+  if(output){
+   if(h.slots.subList(0,27).stream().noneMatch(s->s.getStack().isEmpty())&&bottles(c,Potions.STRONG_SWIFTNESS)>0){finish(c,"Бочка готовых зелий заполнена");return;}
+   for(int i=27;i<63;i++){
+    var s=h.getSlot(i).getStack();
+    if(s.isOf(Items.POTION)&&PotionUtil.getPotion(s)==Potions.STRONG_SWIFTNESS){
+     c.interactionManager.clickSlot(h.syncId,i,0,SlotActionType.QUICK_MOVE,c.player);next=clock+5;return;
+    }
+   }
+  }else{
+   for(Item item:new Item[]{Items.GLASS_BOTTLE,Items.NETHER_WART,Items.SUGAR,Items.GLOWSTONE_DUST,Items.BLAZE_POWDER}){
+    if(inv.count(item)>=(item==Items.GLASS_BOTTLE?3-bottles(c,Potions.WATER):1))continue;
+    for(int i=0;i<27;i++)if(h.getSlot(i).getStack().isOf(item)&&!h.getSlot(i).getStack().hasCustomName()){
+     c.interactionManager.clickSlot(h.syncId,i,0,SlotActionType.QUICK_MOVE,c.player);next=clock+4;return;
+    }
+    if(item!=Items.BLAZE_POWDER){finish(c,"Добавь во вход • "+item.getName().getString());return;}
+   }
+  }
+  c.player.closeHandledScreen();barrel=null;opening=false;opened=clock;next=clock+5;
+  step=output?Step.INPUT:Step.FILL;
+ }
  private static final class Station {
   final BlockPos pos;
   int due,failures;
@@ -46,6 +113,12 @@ public final class BrewRun {
    if(!near(c,cell.pos()))return "Встань ближе к центру • "+cell.pos().toShortString();
    stations.add(new Station(cell.pos()));
   }
+  line=plan.design==Blueprint.Design.LINE?plan:null;
+  if(line!=null){
+   if(bottles(c,Potions.STRONG_SWIFTNESS)>0)return "Сначала убери личные зелья скорости II";
+   original=c.player.getInventory().selectedSlot;
+   step=Step.BREW;
+  }
   world=c.world;clock=next=0;status="Запуск";c.setScreen(null);return "";
  }
  private static boolean near(MinecraftClient c,BlockPos pos){
@@ -57,6 +130,11 @@ public final class BrewRun {
   menu=null;current=null;next=clock+3;
  }
  public static void stop(MinecraftClient c){
+  if(line!=null&&c.player!=null){
+   if(barrel!=null&&c.player.currentScreenHandler==barrel&&barrel.getCursorStack().isEmpty())c.player.closeHandledScreen();
+   c.player.getInventory().selectedSlot=original;
+  }
+  line=null;opening=false;barrel=null;
   close(c);world=null;stations.clear();
  }
  private static void finish(MinecraftClient c,String why){
@@ -81,6 +159,7 @@ public final class BrewRun {
    c.player.sendMessage(Text.literal(status),true);
   }
   if(clock<next)return;
+  if(line!=null&&step!=Step.BREW){logistics(c);return;}
   var handler=c.player.currentScreenHandler;
   if(current==null){
    if(c.currentScreen!=null||handler!=c.player.playerScreenHandler||!handler.getCursorStack().isEmpty())return;
@@ -122,6 +201,11 @@ public final class BrewRun {
   boolean fresh=stage==null||stage==Potions.WATER;
   Item ingredient=fresh?Items.NETHER_WART:stage==Potions.AWKWARD?Items.SUGAR:stage==Potions.SWIFTNESS?Items.GLOWSTONE_DUST:null;
   if(ingredient==null){defer(c,-1,"Другое зелье • "+current.pos.toShortString());return;}
+  if(line!=null&&stage==null){
+   if(bottles(c,Potions.STRONG_SWIFTNESS)>0||bottles(c,Potions.WATER)<3){
+    step=bottles(c,Potions.STRONG_SWIFTNESS)>0?Step.OUTPUT:Step.INPUT;close(c);return;
+   }
+  }
   if(fresh&&empty>=0){
    int water=0,from=-1;
    for(int i=5;i<41;i++)if(stack(i).isOf(Items.POTION)&&PotionUtil.getPotion(stack(i))==Potions.WATER){water++;from=i;}

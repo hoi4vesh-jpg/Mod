@@ -71,7 +71,7 @@ final class BlueprintBuilder {
 
  static String site(MinecraftClient c,Blueprint plan,FarmConfig config){
   String scope=StorageConfig.scope(c);
-  if(c.world.getDimension().ultrawarm()&&(plan.design==Blueprint.Design.CANE||plan.design.mobs()))return "Здесь вода испаряется";
+  if(c.world.getDimension().ultrawarm()&&(plan.design==Blueprint.Design.LINE||plan.design==Blueprint.Design.CANE||plan.design.mobs()))return "Здесь вода испаряется";
   Set<BlockPos> footprint=new HashSet<>(plan.clearance());
   for(var cell:plan.cells())footprint.add(cell.pos());
   for(var p:footprint){
@@ -80,6 +80,7 @@ final class BlueprintBuilder {
        ||config.zones(scope).stream().anyMatch(z->z.contains(p)||z.contains(p.down())))return "Пересечение с выбранной зоной: "+p.toShortString();
    var cell=plan.at(p);var state=c.world.getBlockState(p);
    if(cell!=null&&cell.matches(state))continue;
+   if(plan.design==Blueprint.Design.SKY&&!state.isReplaceable())return "Занято • "+p.toShortString();
    if(isTransientPiston(state)||canReplaceFlow(plan,state,cell))continue;
    if(cell==null&&(state.isOf(Blocks.WATER)&&(plan.design.mobs()||plan.channel(p))||plan.design.plants()&&
       (state.isOf(Blocks.BAMBOO)||state.isOf(Blocks.SUGAR_CANE))))continue;
@@ -349,6 +350,9 @@ final class BlueprintBuilder {
    if(buffered.contains(pos)&&!bufferReady(c,pos))return false;
    if(shafts.contains(pos)&&blockedColumn(c,pos))return false;
   }
+  if(plan.design==Blueprint.Design.LINE&&cell.block()==Blocks.WATER){
+   for(var side:Direction.values())if(side!=Direction.UP&&!solid(c,pos.offset(side)))return false;
+  }
   return cell.block()!=Blocks.WATER||plan.design!=Blueprint.Design.CANE||unsafeWaterBoundary(c,cell)==null;
  }
  static boolean railShapeFits(Blueprint plan,BlockPos rail,net.minecraft.block.enums.RailShape shape){
@@ -610,6 +614,66 @@ final class BlueprintBuilder {
   if(best.isEmpty())return false;
   access.addAll(best);farm.buildLog("ACCESS_PLAN target="+destination.toShortString()+" steps="+best);return true;
  }
+ // Only work on the lowest unfinished layer. Walk on completed blocks, never
+ // route to the empty space where the next floor block is going to be placed.
+ private void sky(MinecraftClient c,List<Blueprint.Cell> pending,int completed,long now){
+  int phase=pending.stream().mapToInt(Blueprint.Cell::phase).min().orElseThrow();
+  pending.removeIf(v->v.phase()!=phase);
+  var feet=c.player.getBlockPos();
+  pending.sort(Comparator.comparingDouble(v->v.pos().getSquaredDistance(feet)));
+  Blueprint.Cell missing=null,travel=null;
+  BlockPos landing=null;
+  double best=Double.MAX_VALUE;
+  for(var v:pending){
+   var p=v.pos();
+   if(retry.getOrDefault(p,0L)>now||!c.world.isChunkLoaded(p))continue;
+   if(!c.world.getBlockState(p).isReplaceable()){farm.buildPause(c,"Препятствие • "+p.toShortString());return;}
+   int index=slot(c,v);
+   if(index<0){missing=v;continue;}
+   if(new Box(p).intersects(c.player.getBoundingBox())){
+    if(walk.beginStepAside(c,p)){moving=true;approach=null;return;}
+    continue;
+   }
+   if(!c.player.isOnGround())return;
+   var options=faces(c,v);
+   if(options.isEmpty())continue;
+   for(var f:options){
+    if(cooldowns.getOrDefault(new WorkFace(p,f),0L)>now||interactive(c,f.pos()))continue;
+    var point=Vec3d.ofCenter(f.pos()).add(Vec3d.of(f.side().getVector()).multiply(.5));
+    if(point.squaredDistanceTo(c.player.getEyePos())>17||!dependenciesReady(c,v))continue;
+    if(!farm.select(c,index))return;
+    target=v;approach=f;
+    var hit=new BlockHitResult(point,f.side(),f.pos(),false);
+    aim(c,v,hit);
+    c.interactionManager.interactBlock(c.player,Hand.MAIN_HAND,hit);
+    waiting=true;deadline=now+28;
+    farm.buildTarget(p,f.pos());farm.buildStatus("Коробка • "+plan.dimensions()+" • слой "+(p.getY()-plan.origin.getY()+1),completed);
+    return;
+   }
+   if(landing!=null&&p.getSquaredDistance(feet)>64)break;
+   for(int dy=-3;dy<=0;dy++)for(int x=-2;x<=2;x++)for(int z=-2;z<=2;z++){
+    var base=p.add(x,dy,z);var step=base.up();
+    if(step.equals(feet)||step.equals(p)||!solid(c,base)||!c.world.isAir(step)||!c.world.isAir(step.up()))continue;
+    double score=step.getSquaredDistance(feet)+step.getSquaredDistance(p)*3;
+    if(score<best){best=score;landing=step;travel=v;}
+   }
+  }
+  if(landing!=null&&walk.beginAt(c,landing)){
+   moving=true;approach=null;routeTarget=travel.pos();routeDeadline=now+160;
+   farm.buildTarget(routeTarget,landing);farm.buildStatus("Иду на ярус • "+landing.toShortString(),completed);return;
+  }
+  if(missing!=null){
+   var item=missing.item();
+   int count=(int)pending.stream().filter(v->v.item()==item).count();
+   if(now>=restock){
+    restock=now+60;
+    if(farm.fetchConstruction(c,s->s.isOf(item)&&c.player.getInventory().count(item)<count))return;
+   }
+   farm.buildStatus("Нужно • "+item.getName().getString()+" ×"+count,completed);return;
+  }
+  var p=pending.get(0).pos();farm.buildTarget(p,null);
+  explain(c,"Проверь соединение с платформой • "+p.toShortString(),completed);
+ }
  void tick(MinecraftClient c){
   long now=c.world.getTime();
   if(recovery.active()){recovery.tick(c,plan,farm);return;}
@@ -744,6 +808,7 @@ final class BlueprintBuilder {
   }
   int completed=plan.cells().size()-remaining.size();
   if(farm.collectBuildDrops(c,completed,remaining.isEmpty()))return;
+  if(plan.design==Blueprint.Design.SKY&&!remaining.isEmpty()){sky(c,remaining,completed,now);return;}
   if(serviceAccess(c,now,completed))return;
   remaining.removeIf(cell->heldOpen(cell.pos()));
   if(repairPlug!=null){remaining.add(repairPlug);demand.merge(repairPlug.item(),1,Integer::sum);}

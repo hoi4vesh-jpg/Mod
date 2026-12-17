@@ -13,6 +13,7 @@ public final class Blueprint {
   HONEY("Пчёлы","Пчёлы • мёд"),COMB("Пчёлы","Пчёлы • соты"),
   BLAZE("Ифриты","Ифриты • компактная камера"),BLAZE_WIDE("Ифриты","Ифриты • широкая камера"),
   BREW("Зельеварение","Одна стойка • 3"),BREW_ROW("Зельеварение","Ряд • 9 зелий"),BREW_BANK("Зельеварение","Два ряда • 18 зелий"),
+  SKY("Коробки","Воздушный сад"),LINE("Зельеварение","Автолиния • скорость II"),
   HUT("Дома","Садовый домик"),LODGE("Дома","Мастерская");
   public final String category,label;
   Design(String category,String label){this.category=category;this.label=label;}
@@ -20,9 +21,11 @@ public final class Blueprint {
   public boolean mobs(){return this==XP||this==LOOT;}
   public boolean bees(){return this==HONEY||this==COMB;}
   public boolean blaze(){return this==BLAZE||this==BLAZE_WIDE;}
-  public boolean brewing(){return this==BREW||this==BREW_ROW||this==BREW_BANK;}
-  public int limit(){return plants()?8:bees()?4:this==BLAZE_WIDE?3:mobs()?3:1;}
+  public boolean brewing(){return this==LINE||this==BREW||this==BREW_ROW||this==BREW_BANK;}
+  public int limit(){return this==SKY?646424:plants()?8:bees()?4:this==BLAZE_WIDE?3:mobs()?3:1;}
   public String setup(){return switch(this){
+   case LINE -> "Вход слева, выход справа • встань между стойкой и водой";
+   case SKY -> "Габариты • в режиме движения меняй размер клавишами 1–6";
    case BREW,BREW_ROW,BREW_BANK -> "На стойку • 3 воды, огненный порошок, нарост, сахар, светопыль";
    case HONEY -> "Засели ульи и заполни все 9 слотов каждого раздатчика бутылочками.";
    case COMB -> "Засели ульи и положи ножницы в раздатчики.";
@@ -88,6 +91,7 @@ public final class Blueprint {
   return create(design,count,frame,origin,turns,mirrored,soil,longCane,Map.of());
  }
  public static Blueprint create(Design design,int count,Block frame,BlockPos origin,int turns,boolean mirrored,Block soil,boolean longCane,Map<BuildPalette.Role,Block> choices){
+  if(design==Design.SKY&&count==1)count=size(50,50,14);
   if(count<1||count>design.limit())throw new IllegalArgumentException("Число модулей вне диапазона");
   var materials=new EnumMap<BuildPalette.Role,Block>(BuildPalette.Role.class);
   materials.put(BuildPalette.Role.FRAME,frame);
@@ -102,6 +106,14 @@ public final class Blueprint {
   else if(design.mobs())plan.chamber();
   else if(design.bees())plan.apiary();
   else if(design.blaze())plan.blazeRoom();
+  else if(design==Design.SKY)plan.garden();
+  else if(design==Design.LINE){
+   plan.put(0,0,0,FRAME);plan.put(0,1,0,Blocks.BREWING_STAND);
+   plan.put(-1,0,0,Blocks.BARREL);plan.put(1,0,0,Blocks.BARREL);
+   plan.put(0,-1,3,FRAME);
+   for(var side:Direction.Type.HORIZONTAL)plan.put(side.getOffsetX(),0,3+side.getOffsetZ(),FRAME);
+   plan.put(0,0,3,Blocks.WATER,null,50);
+  }
   else if(design.brewing()){
    int radius=design==Design.BREW?0:1;
    for(int z=0;z<=(design==Design.BREW_BANK?3:0);z+=3)for(int x=-radius;x<=radius;x++){
@@ -113,6 +125,32 @@ public final class Blueprint {
   else plan.house(design==Design.HUT?5:8);
   plan.clear.removeAll(plan.cells.keySet());
   return plan;
+ }
+ // Store dimensions in the existing persisted module field (WWDDHH).
+ public static int size(int w,int d,int h){
+  w=MathHelper.clamp(w,8,64);
+  return w*10000+MathHelper.clamp(d,8,64)*100+MathHelper.clamp(h,5,Math.min(w-1,24));
+ }
+ public int width(){return modules/10000;}
+ public int depth(){return modules/100%100;}
+ public int height(){return modules%100;}
+ public String dimensions(){return width()+" × "+depth()+" × "+height();}
+ private void garden(){
+  int w=width(),d=depth(),top=height()-1;
+  if(size(w,d,height())!=modules)throw new IllegalArgumentException("Размер коробки");
+  for(int x=0;x<w;x++)for(int z=0;z<d;z++){
+   put(x,0,z,FRAME,null,1);
+   put(x,top,z,Blocks.GLASS,null,500);
+   if(x==0||z==0||x==w-1||z==d-1)for(int y=1;y<top;y++)
+    if(!(x==1&&z==0&&y<=2))put(x,y,z,Blocks.GLASS,null,10*y);
+  }
+  // An external staircase and service galleries keep the supply route open.
+  for(int x=0;x<=top;x++){
+   put(x,0,-1,FRAME,null,1);
+   for(int y=0;y<=x;y++)put(x,y,-2,FRAME,null,1+10*y);
+  }
+  for(int y=4;y<=top;y+=4)for(int x=-1;x<=w;x++)for(int z=-1;z<=d;z++)
+   if(x==-1||z==-1||x==w||z==d)put(x,y,z,FRAME,null,10*y+2);
  }
  private void put(int x,int y,int z,Block block){put(x,y,z,block,null,10+y*10);}
  private void put(int x,int y,int z,Block block,Direction facing,int phase){

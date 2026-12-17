@@ -18,8 +18,8 @@ import java.util.*;
 public final class BuildingScreen extends Screen{
  private static Blueprint preview;
  private static BuildingScreen worldEditor;
- private static final boolean[] pressed=new boolean[10];
- private static final int[] KEYS={263,262,265,264,266,267,90,88,77,76};
+ private static final boolean[] pressed=new boolean[16];
+ private static final int[] KEYS={263,262,265,264,266,267,90,88,77,76,49,50,51,52,53,54};
  private int cut=-1;
  public static int slice(){return worldEditor==null?-1:worldEditor.cut;}
  private static final String CONTROLS="←↑↓→ сдвиг  •  PgUp/PgDn высота  •  Z/X поворот  •  M зеркало";
@@ -43,6 +43,12 @@ public final class BuildingScreen extends Screen{
  public static boolean editingWorld(){return worldEditor!=null;}
  private void move(int i){
   if(origin==null)return;
+  if(i>=10){
+   if(design!=Blueprint.Design.SKY)return;
+   int step=(i%2==0?-1:1)*(hasShiftDown()?5:1);
+   modules=Blueprint.size(drawing.width()+(i<12?step:0),drawing.depth()+(i==12||i==13?step:0),drawing.height()+(i>=14?step:0));
+   cut=-1;rebuildPreview();return;
+  }
   if(i==9){
    int top=drawing.cells().stream().mapToInt(cell->cell.pos().getY()-origin.getY()).max().orElse(0);
    cut=cut>=top?-1:cut+1;return;
@@ -69,7 +75,7 @@ public final class BuildingScreen extends Screen{
  public BuildingScreen(){super(Text.literal("Строительство"));}
  public static Blueprint overlay(MinecraftClient c){return visible&&scope.equals(StorageConfig.scope(c))?preview:null;}
  private void select(Blueprint.Design next){
-  cut=-1;palette.clear();design=next;layer=offset=turns=0;mirrored=false;longCane=true;soil=Blocks.SAND;modules=1;origin=null;material=Blocks.COBBLESTONE;
+  cut=-1;palette.clear();design=next;layer=offset=turns=0;mirrored=false;longCane=true;soil=Blocks.SAND;modules=next==Blueprint.Design.SKY?Blueprint.size(50,50,14):1;origin=null;material=Blocks.COBBLESTONE;
   var anchor=CraftAssistantClient.FARM.config().anchor(StorageConfig.scope(client),design);
   if(anchor!=null){
    palette.putAll(BuildPalette.decode(anchor.palette()));
@@ -106,11 +112,15 @@ public final class BuildingScreen extends Screen{
   rebuildPreview();
   int half=(w-4)/2,third=(w-8)/3;
   button(design.category+" ▾",left,0,half,()->{
-   var next=switch(design){case BAMBOO,CANE->Blueprint.Design.XP;case XP->Blueprint.Design.LOOT;case LOOT->Blueprint.Design.BLAZE;case BLAZE,BLAZE_WIDE->Blueprint.Design.HONEY;case HONEY,COMB->Blueprint.Design.BREW;case BREW,BREW_ROW,BREW_BANK->Blueprint.Design.HUT;default->Blueprint.Design.BAMBOO;};
+   var next=switch(design){case BAMBOO,CANE->Blueprint.Design.XP;case XP->Blueprint.Design.LOOT;case LOOT->Blueprint.Design.BLAZE;case BLAZE,BLAZE_WIDE->Blueprint.Design.HONEY;case HONEY,COMB->Blueprint.Design.BREW;case BREW,BREW_ROW,BREW_BANK,LINE->Blueprint.Design.SKY;case SKY->Blueprint.Design.HUT;default->Blueprint.Design.BAMBOO;};
    message="Выбран проект";select(next);
   });
-  button(design.label+" ▾",left+half+4,0,half,()->{message="Выбран проект";select(switch(design){case BAMBOO->Blueprint.Design.CANE;case CANE->Blueprint.Design.BAMBOO;case HONEY->Blueprint.Design.COMB;case COMB->Blueprint.Design.HONEY;case BLAZE->Blueprint.Design.BLAZE_WIDE;case BLAZE_WIDE->Blueprint.Design.BLAZE;case BREW->Blueprint.Design.BREW_ROW;case BREW_ROW->Blueprint.Design.BREW_BANK;case BREW_BANK->Blueprint.Design.BREW;case HUT->Blueprint.Design.LODGE;case LODGE->Blueprint.Design.HUT;default->design;});});
+  button(design.label+" ▾",left+half+4,0,half,()->{message="Выбран проект";select(switch(design){case BAMBOO->Blueprint.Design.CANE;case CANE->Blueprint.Design.BAMBOO;case HONEY->Blueprint.Design.COMB;case COMB->Blueprint.Design.HONEY;case BLAZE->Blueprint.Design.BLAZE_WIDE;case BLAZE_WIDE->Blueprint.Design.BLAZE;case BREW->Blueprint.Design.BREW_ROW;case BREW_ROW->Blueprint.Design.BREW_BANK;case BREW_BANK->Blueprint.Design.LINE;case LINE->Blueprint.Design.BREW;case HUT->Blueprint.Design.LODGE;case LODGE->Blueprint.Design.HUT;default->design;});});
   if(design.brewing())button("Варить скорость II",left,1,half,()->message=com.example.craftassistant.farm.BrewRun.start(client,preview));
+  else if(design==Blueprint.Design.SKY)button(drawing.dimensions()+" • Размер",left,1,half,()->{
+   if(origin==null)anchorHere();
+   if(origin!=null&&!CraftAssistantClient.FARM.hasJob()){visible=true;worldEditor=this;Arrays.fill(pressed,false);client.setScreen(null);}
+  });
   else button(((design.mobs()||design.blaze())?"Спавнеры":design==Blueprint.Design.CANE&&longCane?"Длина ×4":"Модули")+"  "+modules+" / "+design.limit(),left,1,half,()->{modules=modules%design.limit()+1;refresh();});
   button("Материалы проекта",left+half+4,1,half,()->client.setScreen(new BuildingBlocksScreen(this,drawing,choices->{
    palette.clear();palette.putAll(choices);

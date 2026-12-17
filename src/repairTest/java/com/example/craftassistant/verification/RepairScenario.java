@@ -35,6 +35,7 @@ public final class RepairScenario implements ClientModInitializer {
    if(System.currentTimeMillis()-launch>120000)throw new IllegalStateException("Fixture did not load. Screen "+client.currentScreen);
    return;
   }
+  if(stage==15){production(client);return;}
   if(stage==14){brewSpeed(client);return;}
   if(stage==13){refilledBrewing(client);return;}
   if(stage==12){composters(client);return;}
@@ -738,7 +739,76 @@ public final class RepairScenario implements ClientModInitializer {
   for(int n=0;n<36;n++)if(bag.getStack(n).isOf(Items.POTION)&&PotionUtil.getPotion(bag.getStack(n))==Potions.STRONG_SWIFTNESS)speed++;
   if(speed!=18||!client.player.currentScreenHandler.getCursorStack().isEmpty())throw new IllegalStateException("Speed count "+speed+" "+BrewRun.status());
   System.out.println("BREW_SPEED_II_OK count="+speed+" tick="+ticks);
-  System.out.println("CRAFT_ASSISTANT_SURVIVAL_REPAIR_OK");client.scheduleStop();
+  stage=15;stable=ticks=0;started=fixtureReady=false;
+  var host=client.getServer();var id=client.player.getUuid();
+  plan=Blueprint.create(Blueprint.Design.LINE,1,Blocks.STONE,new BlockPos(258,81,0));
+  host.execute(()->{
+   var level=host.getOverworld();var actor=host.getPlayerManager().getPlayer(id);
+   for(int x=250;x<270;x++)for(int z=-6;z<10;z++)for(int y=80;y<=86;y++)
+    level.setBlockState(new BlockPos(x,y,z),(y==80?Blocks.STONE:Blocks.AIR).getDefaultState());
+   actor.teleport(level,258.5,81,1.5,0,0);
+   var bag=actor.getInventory();bag.clear();
+   bag.setStack(0,new ItemStack(Items.STONE,5));
+   bag.setStack(1,new ItemStack(Items.BREWING_STAND));
+   bag.setStack(2,new ItemStack(Items.BARREL,2));
+   bag.setStack(3,new ItemStack(Items.WATER_BUCKET));
+   actor.currentScreenHandler.sendContentUpdates();fixtureReady=true;
+  });
+ }
+ private void production(MinecraftClient client){
+  var farm=CraftAssistantClient.FARM;
+  if(++ticks%100==0)System.out.println("LINE_PROGRESS "+stable+" "+ticks+" "+farm.status()+" "+BrewRun.status()+" "+client.player.getPos());
+  if(ticks>4100)throw new IllegalStateException("Production timeout "+stable+" "+farm.status());
+  if(!fixtureReady)return;
+  var host=client.getServer();var id=client.player.getUuid();
+  if(stable==0||stable==3){
+   if(!started){
+    if(stable==3&&client.player.getY()<100)return;
+    if(client.currentScreen!=null||client.player.getInventory().count(stable==0?Items.WATER_BUCKET:Items.GLASS)==0)return;
+    String issue=farm.applyBlueprint(client,plan);
+    if(!issue.isEmpty())throw new IllegalStateException(issue);
+    started=true;return;
+   }
+   if(farm.hasJob())return;
+   if(plan.cells().stream().anyMatch(cell->!cell.matches(client.world.getBlockState(cell.pos()))))return;
+   if(stable==3){
+    System.out.println("SKY_OK "+plan.cells().size()+" blocks");
+    System.out.println("CRAFT_ASSISTANT_SURVIVAL_REPAIR_OK");client.scheduleStop();return;
+   }
+   System.out.println("LINE_BUILT");stable=1;fixtureReady=false;
+   host.execute(()->{
+    var level=host.getOverworld();var actor=host.getPlayerManager().getPlayer(id);
+    actor.teleport(level,258.5,81,1.5,0,0);
+    var input=(net.minecraft.inventory.Inventory)level.getBlockEntity(plan.position(-1,0,0));
+    input.setStack(0,new ItemStack(Items.GLASS_BOTTLE,3));int i=1;
+    for(var item:new Item[]{Items.BLAZE_POWDER,Items.SUGAR,Items.NETHER_WART,Items.GLOWSTONE_DUST})input.setStack(i++,new ItemStack(item));
+    fixtureReady=true;
+   });
+   return;
+  }
+  if(stable==1){
+   if(client.player.getPos().squaredDistanceTo(258.5,81,1.5)>.1)return;
+   String issue=BrewRun.start(client,plan);
+   if(!issue.isEmpty())throw new IllegalStateException(issue);
+   stable=2;return;
+  }
+  if(BrewRun.active())return;
+  stable=3;started=fixtureReady=false;
+  host.execute(()->{
+   var level=host.getOverworld();var actor=host.getPlayerManager().getPlayer(id);
+   var output=(net.minecraft.inventory.Inventory)level.getBlockEntity(plan.position(1,0,0));
+   int speed=0;
+   for(int i=0;i<27;i++)if(PotionUtil.getPotion(output.getStack(i))==Potions.STRONG_SWIFTNESS)speed++;
+   if(speed!=3)throw new IllegalStateException("Output "+speed+" "+BrewRun.status());
+   System.out.println("LINE_OUTPUT_OK "+speed);
+   plan=Blueprint.create(Blueprint.Design.SKY,Blueprint.size(8,8,5),Blocks.COBBLESTONE,new BlockPos(258,100,0));
+   for(int x=255;x<258;x++)for(int z=-2;z<3;z++)level.setBlockState(new BlockPos(x,100,z),Blocks.STONE.getDefaultState());
+   actor.teleport(level,256.5,101,.5,0,0);
+   var bag=actor.getInventory();bag.clear();
+   for(int n=0;n<8;n++)bag.setStack(n,new ItemStack(n<4?Items.COBBLESTONE:Items.GLASS,64));
+   actor.currentScreenHandler.sendContentUpdates();fixtureReady=true;
+  });
+
  }
  private void foodAndBerries(MinecraftClient client){
   if(!fixtureReady)return;

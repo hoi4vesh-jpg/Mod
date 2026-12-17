@@ -152,6 +152,10 @@ public final class FarmEdit {
    if(com.example.craftassistant.ui.BuildingScreen.editingWorld()&&c.currentScreen==null){
     ctx.drawTextWithShadow(c.textRenderer,"Стрелки — сдвиг  •  PgUp/PgDn — высота",8,8,0xFFDBF5FF);
     ctx.drawTextWithShadow(c.textRenderer,"Z/X — поворот  •  M — зеркало  •  Enter — меню",8,20,0xFFDBF5FF);
+    if(shown!=null&&shown.design==Blueprint.Design.SKY){
+     ctx.drawTextWithShadow(c.textRenderer,shown.dimensions()+" • "+shown.cells().size()+" блоков",8,45,0xFFFFDD88);
+     ctx.drawTextWithShadow(c.textRenderer,"1/2 ширина • 3/4 длина • 5/6 высота • Shift ×5",8,57,0xFFFFFFFF);
+    }
     ctx.drawTextWithShadow(c.textRenderer,"L — слой • "+(BuildingScreen.slice()<0?"все":BuildingScreen.slice()+1),8,32,0xFF9CDEE8);
    }else if(editing(c)&&mode==Mode.RESIZE&&resizing!=null){
     var z=resizing;ctx.fill(5,5,280,42,0xCC172D23);ctx.drawTextWithShadow(c.textRenderer,"ГРАНИЦЫ "+z.crop().label+" • "+(z.maxX()-z.minX()+1)+" × "+(z.maxY()-z.minY()+1)+" × "+(z.maxZ()-z.minZ()+1),8,8,0xFFA8E6A4);
@@ -185,13 +189,17 @@ public final class FarmEdit {
    if(blueprint!=null){
     var eye=c.player.getEyePos();var end=eye.add(c.player.getRotationVec(1).multiply(14));
     double nearest=Double.MAX_VALUE;
+    if(blueprint.design==Blueprint.Design.SKY){
+     var corner=blueprint.position(blueprint.width()-1,blueprint.height()-1,blueprint.depth()-1);
+     draw(matrices,buffers.getBuffer(RenderLayer.getLines()),new Box(blueprint.origin).union(new Box(corner)),0x55FFCF);
+    }
     var out=buffers.getBuffer(RenderLayer.getDebugQuads());
     for(var cell:blueprint.cells()){
      var pos=cell.pos();
      if(!c.world.isChunkLoaded(pos))continue;
      var state=c.world.getBlockState(pos);
      if(cell.matches(state)){complete++;continue;}
-     if(pos.getSquaredDistance(c.player.getBlockPos())>=4096||
+     if(pos.getSquaredDistance(c.player.getBlockPos())>=(blueprint.design==Blueprint.Design.SKY?16384:4096)||
         BuildingScreen.slice()>=0&&pos.getY()-blueprint.origin.getY()!=BuildingScreen.slice())continue;
      boolean conflict=!state.isReplaceable();
      var block=cell.block();
