@@ -622,8 +622,7 @@ final class BlueprintBuilder {
   var feet=c.player.getBlockPos();
   pending.sort(Comparator.comparingDouble(v->v.pos().getSquaredDistance(feet)));
   Blueprint.Cell missing=null,travel=null;
-  BlockPos landing=null;
-  double best=Double.MAX_VALUE;
+  Vec3d reach=null;
   for(var v:pending){
    var p=v.pos();
    if(retry.getOrDefault(p,0L)>now||!c.world.isChunkLoaded(p))continue;
@@ -640,7 +639,11 @@ final class BlueprintBuilder {
    for(var f:options){
     if(cooldowns.getOrDefault(new WorkFace(p,f),0L)>now||interactive(c,f.pos()))continue;
     var point=Vec3d.ofCenter(f.pos()).add(Vec3d.of(f.side().getVector()).multiply(.5));
-    if(point.squaredDistanceTo(c.player.getEyePos())>17||!dependenciesReady(c,v))continue;
+    if(!dependenciesReady(c,v))continue;
+    if(point.squaredDistanceTo(c.player.getEyePos())>17){
+     if(reach==null){travel=v;reach=point;}
+     continue;
+    }
     if(!farm.select(c,index))return;
     target=v;approach=f;
     var hit=new BlockHitResult(point,f.side(),f.pos(),false);
@@ -650,17 +653,11 @@ final class BlueprintBuilder {
     farm.buildTarget(p,f.pos());farm.buildStatus("Коробка • "+plan.dimensions()+" • слой "+(p.getY()-plan.origin.getY()+1),completed);
     return;
    }
-   if(landing!=null&&p.getSquaredDistance(feet)>64)break;
-   for(int dy=-3;dy<=0;dy++)for(int x=-2;x<=2;x++)for(int z=-2;z<=2;z++){
-    var base=p.add(x,dy,z);var step=base.up();
-    if(step.equals(feet)||step.equals(p)||!solid(c,base)||!c.world.isAir(step)||!c.world.isAir(step.up()))continue;
-    double score=step.getSquaredDistance(feet)+step.getSquaredDistance(p)*3;
-    if(score<best){best=score;landing=step;travel=v;}
-   }
+   if(reach!=null&&p.getSquaredDistance(feet)>64)break;
   }
-  if(landing!=null&&walk.beginAt(c,landing)){
+  if(reach!=null&&walk.beginInReach(c,travel.pos(),reach)){
    moving=true;approach=null;routeTarget=travel.pos();routeDeadline=now+160;
-   farm.buildTarget(routeTarget,landing);farm.buildStatus("Иду на ярус • "+landing.toShortString(),completed);return;
+   farm.buildTarget(routeTarget,null);farm.buildStatus("Иду к блоку • "+routeTarget.toShortString(),completed);return;
   }
   if(missing!=null){
    var item=missing.item();
@@ -700,6 +697,7 @@ final class BlueprintBuilder {
    if(result==WarehouseWalk.Result.WALKING)return;
    if(result==WarehouseWalk.Result.BLOCKED){
     if(!searchExpired&&walk.failure().contains("вмешательство")){farm.buildPause(c,"Ручное управление");return;}
+    if(plan.design==Blueprint.Design.SKY&&routeTarget!=null)retry.put(routeTarget,now+120);
     if(approach!=null&&routeTarget!=null)cooldowns.put(new WorkFace(routeTarget,approach),now+220);
     else if(approach!=null)blocked.put(approach,now+300);
     if(!access.isEmpty()&&access.peek().pos().equals(routeTarget)){

@@ -253,6 +253,11 @@ public final class WarehouseWalk {
   if(work.isEmpty()||!beginToward(c,goal))return false;
   lowerWork=List.copyOf(work);lowerLanding=true;return true;
  }
+ private Vec3d buildPoint;
+ public boolean beginInReach(MinecraftClient c,BlockPos block,Vec3d point){
+  if(!beginToward(c,block))return false;
+  buildPoint=point;return true;
+ }
  public boolean beginAt(MinecraftClient c,BlockPos feet){
   if(!beginToward(c,feet))return false;
   exactStand=true;return true;
@@ -322,6 +327,10 @@ public final class WarehouseWalk {
      if(!atWorkLevel(height(p),target.getY()))return false;
      var eye=new Vec3d(p.x()+.5,height(p)+1.62,p.z()+.5);
      return lowerWork.stream().anyMatch(work->visible(c,eye,work)!=null);
+    }
+    if(buildPoint!=null){
+     if(new net.minecraft.util.math.Box(target).intersects(body(p.x()+.5,height(p),p.z()+.5)))return false;
+     return buildPoint.squaredDistanceTo(p.x()+.5,height(p)+1.62,p.z()+.5)<11.56;
     }
     if(exactStand)return pos(p).equals(target);return pickupSearch?PickupReach.overlaps(p.x()+.5,height(p),p.z()+.5,pickupPoint.x,pickupPoint.y,pickupPoint.z):dist(p,target)<2;}
    if(placement!=null&&new net.minecraft.util.math.Box(placement).intersects(body(p.x()+.5,height(p),p.z()+.5)))return false;
@@ -433,5 +442,5 @@ public final class WarehouseWalk {
   c.options.forwardKey.setPressed(true);ownsForward=true;return Result.WALKING;
  }
  private void release(MinecraftClient c){if(ownsForward)c.options.forwardKey.setPressed(false);if(ownsJump)c.options.jumpKey.setPressed(false);if(ownsSprint){c.options.sprintKey.setPressed(false);if(c.player!=null)c.player.setSprinting(false);}ownsForward=ownsJump=ownsSprint=false;}
- public void stop(MinecraftClient c){release(c);placement=null;crouchEye=false;exactStand=lowerLanding=false;lowerWork=List.of();steppingAside=escapingPit=false;route=List.of();search=null;awaitingGround=false;}
+ public void stop(MinecraftClient c){buildPoint=null;release(c);placement=null;crouchEye=false;exactStand=lowerLanding=false;lowerWork=List.of();steppingAside=escapingPit=false;route=List.of();search=null;awaitingGround=false;}
 }
