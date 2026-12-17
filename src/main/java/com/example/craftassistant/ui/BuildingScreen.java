@@ -20,6 +20,7 @@ public final class BuildingScreen extends Screen{
  private static BuildingScreen worldEditor;
  private static final boolean[] pressed=new boolean[16];
  private static final int[] KEYS={263,262,265,264,266,267,90,88,77,76,49,50,51,52,53,54};
+ private boolean picking;
  private int cut=-1;
  public static int slice(){return worldEditor==null?-1:worldEditor.cut;}
  private static final String CONTROLS="←↑↓→ сдвиг  •  PgUp/PgDn высота  •  Z/X поворот  •  M зеркало";
@@ -33,6 +34,17 @@ public final class BuildingScreen extends Screen{
   if(net.minecraft.client.util.InputUtil.isKeyPressed(c.getWindow().getHandle(),257)){
    var editor=worldEditor;worldEditor=null;c.setScreen(editor);return;
   }
+  boolean pick=org.lwjgl.glfw.GLFW.glfwGetMouseButton(c.getWindow().getHandle(),2)==1;
+  if(pick&&!worldEditor.picking&&worldEditor.design.resizable()
+      &&c.crosshairTarget instanceof BlockHitResult h&&h.getType()==HitResult.Type.BLOCK){
+   var block=c.world.getBlockState(h.getBlockPos()).getBlock();
+   if(BuildPalette.Role.FRAME.accepts(block)){
+    worldEditor.palette.put(BuildPalette.Role.FRAME,block);
+    worldEditor.material=block;worldEditor.rebuildPreview();
+    c.player.sendMessage(Text.literal("Материал • "+block.getName().getString()),true);
+   }else c.player.sendMessage(Text.literal("Выбери устойчивый полный блок"),true);
+  }
+  worldEditor.picking=pick;
   for(int i=0;i<KEYS.length;i++){
    boolean down=net.minecraft.client.util.InputUtil.isKeyPressed(c.getWindow().getHandle(),KEYS[i]);
    if(down&&!pressed[i])worldEditor.move(i);
@@ -44,9 +56,10 @@ public final class BuildingScreen extends Screen{
  private void move(int i){
   if(origin==null)return;
   if(i>=10){
-   if(design!=Blueprint.Design.SKY)return;
+   if(!design.resizable())return;
    int step=(i%2==0?-1:1)*(hasShiftDown()?5:1);
-   modules=Blueprint.size(drawing.width()+(i<12?step:0),drawing.depth()+(i==12||i==13?step:0),drawing.height()+(i>=14?step:0));
+   if(design==Blueprint.Design.WALL)modules=Blueprint.wallSize(drawing.width()+(i<12?step:0),drawing.height()+(i>=14?step:0));
+   else modules=Blueprint.size(drawing.width()+(i<12?step:0),drawing.depth()+(i==12||i==13?step:0),drawing.height()+(i>=14?step:0));
    cut=-1;rebuildPreview();return;
   }
   if(i==9){
@@ -112,18 +125,18 @@ public final class BuildingScreen extends Screen{
   rebuildPreview();
   int half=(w-4)/2,third=(w-8)/3;
   button(design.category+" ▾",left,0,half,()->{
-   var next=switch(design){case BAMBOO,CANE->Blueprint.Design.XP;case XP->Blueprint.Design.LOOT;case LOOT->Blueprint.Design.BLAZE;case BLAZE,BLAZE_WIDE->Blueprint.Design.HONEY;case HONEY,COMB->Blueprint.Design.AUTO_SPEED;case AUTO_SPEED,BREW,BREW_ROW,BREW_BANK,LINE->Blueprint.Design.SKY;case SKY->Blueprint.Design.HUT;default->Blueprint.Design.BAMBOO;};
+   var next=switch(design){case BAMBOO,CANE->Blueprint.Design.XP;case XP->Blueprint.Design.LOOT;case LOOT->Blueprint.Design.BLAZE;case BLAZE,BLAZE_WIDE->Blueprint.Design.HONEY;case HONEY,COMB->Blueprint.Design.AUTO_SPEED;case TURBO,AUTO_SPEED,BREW,BREW_ROW,BREW_BANK,LINE->Blueprint.Design.WALL;case WALL->Blueprint.Design.SKY;case SKY->Blueprint.Design.HUT;default->Blueprint.Design.BAMBOO;};
    message="Выбран проект";select(next);
   });
-  button(design.label+" ▾",left+half+4,0,half,()->{message="Выбран проект";select(switch(design){case BAMBOO->Blueprint.Design.CANE;case CANE->Blueprint.Design.BAMBOO;case HONEY->Blueprint.Design.COMB;case COMB->Blueprint.Design.HONEY;case BLAZE->Blueprint.Design.BLAZE_WIDE;case BLAZE_WIDE->Blueprint.Design.BLAZE;case BREW->Blueprint.Design.BREW_ROW;case BREW_ROW->Blueprint.Design.BREW_BANK;case BREW_BANK->Blueprint.Design.LINE;case LINE->Blueprint.Design.AUTO_SPEED;case AUTO_SPEED->Blueprint.Design.BREW;case HUT->Blueprint.Design.LODGE;case LODGE->Blueprint.Design.HUT;default->design;});});
-  if(design==Blueprint.Design.AUTO_SPEED)button("Загрузка",left,1,half,()->{message="На 3 бутылки • 1 нарост, 1 сахар, 1 светопыль + топливо в стойку";visible=true;});
+  button(design.label+" ▾",left+half+4,0,half,()->{message="Выбран проект";select(switch(design){case BAMBOO->Blueprint.Design.CANE;case CANE->Blueprint.Design.BAMBOO;case HONEY->Blueprint.Design.COMB;case COMB->Blueprint.Design.HONEY;case BLAZE->Blueprint.Design.BLAZE_WIDE;case BLAZE_WIDE->Blueprint.Design.BLAZE;case BREW->Blueprint.Design.BREW_ROW;case BREW_ROW->Blueprint.Design.BREW_BANK;case BREW_BANK->Blueprint.Design.LINE;case LINE->Blueprint.Design.AUTO_SPEED;case AUTO_SPEED->Blueprint.Design.TURBO;case TURBO->Blueprint.Design.BREW;case HUT->Blueprint.Design.LODGE;case LODGE->Blueprint.Design.HUT;default->design;});});
+  if(design.machine())button("Загрузка",left,1,half,()->{message="Сундуки • порошок, нарост, сахар, светопыль, 3–27 бутылок";visible=true;});
   else if(design.brewing())button("Варить скорость II",left,1,half,()->message=com.example.craftassistant.farm.BrewRun.start(client,preview));
-  else if(design==Blueprint.Design.SKY)button(drawing.dimensions()+" • Размер",left,1,half,()->{
+  else if(design.resizable())button(drawing.dimensions()+" • Размер",left,1,half,()->{
    if(origin==null)anchorHere();
    if(origin!=null&&!CraftAssistantClient.FARM.hasJob()){visible=true;worldEditor=this;Arrays.fill(pressed,false);client.setScreen(null);}
   });
   else button(((design.mobs()||design.blaze())?"Спавнеры":design==Blueprint.Design.CANE&&longCane?"Длина ×4":"Модули")+"  "+modules+" / "+design.limit(),left,1,half,()->{modules=modules%design.limit()+1;refresh();});
-  if(design==Blueprint.Design.AUTO_SPEED)button("Подсказки в мире",left+half+4,1,half,()->{visible=true;message="Наведи прицел на выбрасыватели • до 27 бутылок за загрузку";});
+  if(design.machine())button("Подсказки в мире",left+half+4,1,half,()->{visible=true;message="Наведи на сундук • бутылки кратно 3, выход должен быть пуст";});
   else button("Материалы проекта",left+half+4,1,half,()->client.setScreen(new BuildingBlocksScreen(this,drawing,choices->{
    palette.clear();palette.putAll(choices);
    material=choices.getOrDefault(BuildPalette.Role.FRAME,material);
@@ -164,6 +177,7 @@ public final class BuildingScreen extends Screen{
     counts.merge(cell.item(),1,Integer::sum);
     if(cell.block()==Blocks.RAIL)counts.merge(net.minecraft.item.Items.HOPPER_MINECART,1,Integer::sum);
    }
+   if(!plan.scaffold().isEmpty())counts.merge(net.minecraft.item.Items.DIRT,plan.scaffold().size(),Integer::sum);
    var goods=new ArrayList<>(counts.entrySet());if(offset>=goods.size())offset=0;
    for(int i=offset;i<Math.min(offset+4,goods.size());i++)ctx.drawTextWithShadow(textRenderer,goods.get(i).getKey().getName().getString()+" ×"+goods.get(i).getValue(),left+8,top+(i-offset)*11,0xFFE6DFCF);
   }else{

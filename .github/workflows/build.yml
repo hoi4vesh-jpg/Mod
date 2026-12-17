@@ -102,7 +102,7 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v6
       - run: sudo apt-get update && sudo apt-get install -y xvfb xauth libgl1-mesa-dri libglx-mesa0 libopenal1 libflite1
-      - name: Build 769 blocks in survival and press the button once
+      - name: Build 783 blocks in survival and press the button once
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
           ALSOFT_DRIVERS: 'null'
@@ -122,8 +122,40 @@ jobs:
             run/config/craft-assistant-farm.log
             run/crash-reports/
 
+  wall-test:
+    name: Wall with resupply and staging removal
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v6
+      - run: sudo apt-get update && sudo apt-get install -y xvfb xauth libgl1-mesa-dri libglx-mesa0 libopenal1 libflite1
+      - name: Build a 12 by 10 wall starting with seven bricks
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          ALSOFT_DRIVERS: 'null'
+        run: |
+          set -euo pipefail
+          mkdir -p run
+          printf 'onboardAccessibility:false\npauseOnLostFocus:false\nrenderDistance:4\nsimulationDistance:5\n' > run/options.txt
+          timeout --kill-after=20s 390s xvfb-run -a ./gradlew --no-daemon runClient -PcraftAssistantRepairTest -PwallTest 2>&1 | tee survival-repair.log
+          grep -F 'WALL_OK 120' survival-repair.log
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: wall-logs
+          path: |
+            survival-repair.log
+            run/config/craft-assistant-construction.log
+            run/config/craft-assistant-farm.log
+            run/crash-reports/
+
   release:
-    needs: [build, repair-test, brewer-test]
+    needs: [build, repair-test, brewer-test, wall-test]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:

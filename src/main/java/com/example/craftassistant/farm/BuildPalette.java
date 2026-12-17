@@ -39,6 +39,7 @@ public final class BuildPalette {
   }
  }
  public static List<Role> roles(Blueprint.Design design){
+  if(design==Blueprint.Design.WALL)return List.of(Role.FRAME);
   if(design==Blueprint.Design.SKY)return List.of(Role.FRAME,Role.WALL);
   if(design.brewing())return List.of(Role.FRAME);
   var result=new ArrayList<>(List.of(Role.FRAME));

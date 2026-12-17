@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-alpha.104
+
+- Add single walls with in-world sizing, middle-click material sampling, staged supply trips and removable dirt access.
+- Feed Speed II from five labeled chests, isolate fuel and add a separate 10-second brewing-stage preset.
+
 ## 0.1.0-alpha.103
 
 - Add a vanilla Speed II machine with a bottle cutoff, timed output, automatic repeater calibration and port labels. The brewer runs without Craft Assistant after one button press.

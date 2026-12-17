@@ -71,17 +71,21 @@ final class BlueprintBuilder {
 
  static String site(MinecraftClient c,Blueprint plan,FarmConfig config){
   String scope=StorageConfig.scope(c);
-  if(c.world.getDimension().ultrawarm()&&(plan.design==Blueprint.Design.AUTO_SPEED||plan.design==Blueprint.Design.LINE||plan.design==Blueprint.Design.CANE||plan.design.mobs()))return "Здесь вода испаряется";
+  if(c.world.getDimension().ultrawarm()&&(plan.design.machine()||plan.design==Blueprint.Design.LINE||plan.design==Blueprint.Design.CANE||plan.design.mobs()))return "Здесь вода испаряется";
   Set<BlockPos> footprint=new HashSet<>(plan.clearance());
   for(var cell:plan.cells())footprint.add(cell.pos());
+  for(var step:plan.scaffold())footprint.add(step.pos());
   for(var p:footprint){
-   if(!c.world.isChunkLoaded(p)||!c.world.getWorldBorder().contains(p)||p.getY()<c.world.getBottomY()||p.getY()>=c.world.getTopY())return "Вне доступной области: "+p.toShortString();
+   if(!c.world.isChunkLoaded(p)&&plan.design!=Blueprint.Design.WALL||!c.world.getWorldBorder().contains(p)||p.getY()<c.world.getBottomY()||p.getY()>=c.world.getTopY())return "Вне доступной области: "+p.toShortString();
    if(config.reserved(scope,p)||CraftAssistantClient.SORTER.config().excluded(scope,p)
        ||config.zones(scope).stream().anyMatch(z->z.contains(p)||z.contains(p.down())))return "Пересечение с выбранной зоной: "+p.toShortString();
-   var cell=plan.at(p);var state=c.world.getBlockState(p);
+   if(!c.world.isChunkLoaded(p))continue;
+   var cell=plan.at(p);
+   if(plan.design==Blueprint.Design.WALL&&cell==null&&c.world.getBlockState(p).isOf(Blocks.DIRT))continue;
+   var state=c.world.getBlockState(p);
    if(cell!=null&&cell.matches(state))continue;
-   if(plan.design==Blueprint.Design.AUTO_SPEED&&!state.isAir()&&!cell.adjust(state))return "Освободи площадку • "+p.toShortString();
-   if(plan.design==Blueprint.Design.SKY&&!state.isReplaceable())return "Занято • "+p.toShortString();
+   if(plan.design.machine()&&!state.isAir()&&!cell.adjust(state))return "Освободи площадку • "+p.toShortString();
+   if(plan.design.resizable()&&!state.isReplaceable())return "Занято • "+p.toShortString();
    if(isTransientPiston(state)||canReplaceFlow(plan,state,cell))continue;
    if(cell==null&&(state.isOf(Blocks.WATER)&&(plan.design.mobs()||plan.channel(p))||plan.design.plants()&&
       (state.isOf(Blocks.BAMBOO)||state.isOf(Blocks.SUGAR_CANE))))continue;
@@ -351,7 +355,7 @@ final class BlueprintBuilder {
    if(buffered.contains(pos)&&!bufferReady(c,pos))return false;
    if(shafts.contains(pos)&&blockedColumn(c,pos))return false;
   }
-  if((plan.design==Blueprint.Design.AUTO_SPEED||plan.design==Blueprint.Design.LINE)&&cell.block()==Blocks.WATER){
+  if((plan.design.machine()||plan.design==Blueprint.Design.LINE)&&cell.block()==Blocks.WATER){
    for(var side:Direction.values())if(side!=Direction.UP&&!solid(c,pos.offset(side)))return false;
   }
   return cell.block()!=Blocks.WATER||plan.design!=Blueprint.Design.CANE||unsafeWaterBoundary(c,cell)==null;
@@ -526,7 +530,7 @@ final class BlueprintBuilder {
   var delta=hit.getPos().subtract(c.player.getEyePos());
   float yaw=(float)Math.toDegrees(Math.atan2(-delta.x,delta.z));
   float pitch=(float)-Math.toDegrees(Math.atan2(delta.y,Math.hypot(delta.x,delta.z)));
-  if(plan.design==Blueprint.Design.AUTO_SPEED&&cell.facing()!=null&&cell.block()!=Blocks.HOPPER){
+  if(plan.design.machine()&&cell.facing()!=null&&cell.block()!=Blocks.HOPPER){
    c.player.setYaw(cell.facing().getOpposite().asRotation());c.player.setPitch(0);return;
   }
   if(cell.block()==Blocks.OBSERVER||cell.block()==Blocks.PISTON||cell.block() instanceof BeehiveBlock||cell.block()==Blocks.COMPARATOR||cell.block()==Blocks.DISPENSER){
@@ -568,7 +572,7 @@ final class BlueprintBuilder {
    float value=stack.getMiningSpeedMultiplier(state);
    if(value>speed&&!FarmAssistant.worn(stack)){best=n;speed=value;}
   }
-  if(best<0&&state.getHardness(c.world,pos)>0&&triedTools.add(state.getBlock().asItem())
+  if(best<0&&!dismantling&&state.getHardness(c.world,pos)>0&&triedTools.add(state.getBlock().asItem())
       &&farm.fetchConstruction(c,stack->!FarmAssistant.worn(stack)&&stack.getMiningSpeedMultiplier(state)>1))return true;
   if(best<0)for(int n=0;n<36;n++)if(c.player.getInventory().getStack(n).isEmpty()){best=n;break;}
   if(best>=0&&!farm.select(c,best))return true;
@@ -621,8 +625,78 @@ final class BlueprintBuilder {
  // Only work on the lowest unfinished layer. Walk on completed blocks, never
  // route to the empty space where the next floor block is going to be placed.
  private long tuningUntil;
+ // Sweep only the active layer. A final audit catches placements rolled back by the server.
+ private List<List<Blueprint.Cell>> courses;
+ private int course,wallDone;
+ private boolean dismantling;
+ private final Set<BlockPos> wallOwned=new HashSet<>();
+ private void wall(MinecraftClient c,long now){
+  if(courses==null){
+   var grouped=new TreeMap<Integer,List<Blueprint.Cell>>();
+   for(var cell:plan.cells())grouped.computeIfAbsent(cell.phase(),k->new ArrayList<>()).add(cell);
+   for(var cell:plan.scaffold())grouped.computeIfAbsent(cell.phase(),k->new ArrayList<>()).add(cell);
+   courses=new ArrayList<>(grouped.values());
+   if(plan.cells().stream().allMatch(v->c.world.isChunkLoaded(v.pos())&&v.matches(c.world.getBlockState(v.pos()))))dismantling=true;
+  }
+  if(dismantling){removeStaging(c,now);return;}
+  while(course<courses.size()){
+   var row=courses.get(course);
+   var todo=new ArrayList<Blueprint.Cell>();
+   BlockPos distant=null;
+   for(var v:row){
+    if(!c.world.isChunkLoaded(v.pos())){
+     if(!wallConfirmed.contains(v.pos()))distant=v.pos();
+    }else if(!v.matches(c.world.getBlockState(v.pos())))todo.add(v);
+    else wallConfirmed.add(v.pos());
+   }
+   boolean staging=plan.at(row.get(0).pos())==null;
+   if(!todo.isEmpty()){
+    if(!staging)wallDone=row.get(0).phase()/10*plan.width()+row.size()-todo.size();
+    sky(c,todo,wallDone,now);return;
+   }
+   if(distant!=null){
+    farm.buildTarget(distant,null);farm.buildStatus("К следующему участку • "+distant.toShortString(),wallDone);
+    if(walk.beginToward(c,distant)){routeTarget=distant;moving=true;routeDeadline=now+180;}
+    return;
+   }
+   course++;
+  }
+  for(int i=0;i<courses.size();i++)for(var v:courses.get(i)){
+   if(plan.at(v.pos())!=null&&c.world.isChunkLoaded(v.pos())&&!v.matches(c.world.getBlockState(v.pos()))){
+    wallConfirmed.remove(v.pos());course=i;return;
+   }
+  }
+  dismantling=true;
+ }
+ private final Set<BlockPos> wallConfirmed=new HashSet<>();
+ private void removeStaging(MinecraftClient c,long now){
+  var steps=plan.scaffold();
+  for(int i=steps.size()-1;i>=0;i--){
+   var p=steps.get(i).pos();
+   if(!wallOwned.contains(p))continue;
+   if(c.world.isChunkLoaded(p)&&!steps.get(i).matches(c.world.getBlockState(p))){wallOwned.remove(p);continue;}
+   farm.buildTarget(p,null);
+   farm.buildStatus("Снимаю леса • осталось "+wallOwned.size(),plan.cells().size());
+   if(!c.player.isOnGround()||retry.getOrDefault(p,0L)>now)return;
+   if(new Box(p.up()).intersects(c.player.getBoundingBox())){
+    for(int j=i-1;j>=0;j--){
+     var back=steps.get(j).pos();
+     if(back.getX()==p.getX()&&back.getZ()==p.getZ()||!wallOwned.contains(back))continue;
+     if(back.getSquaredDistance(p)>6)break;
+     if(walk.beginAt(c,back.up())){moving=true;routeDeadline=now+120;return;}
+    }
+    if(walk.beginStepAside(c,p.up()))moving=true;
+    return;
+   }
+   if(c.world.isChunkLoaded(p)&&clear(c,p,plan.cells().size()))return;
+   if(walk.beginToward(c,p)){moving=true;routeTarget=p;routeDeadline=now+160;}
+   return;
+  }
+  farm.blueprintDone(c,plan);
+ }
  private void sky(MinecraftClient c,List<Blueprint.Cell> pending,int completed,long now){
-  boolean machine=plan.design==Blueprint.Design.AUTO_SPEED;
+  boolean machine=plan.design.machine();
+  boolean wall=plan.design==Blueprint.Design.WALL;
   if(now<tuningUntil)return;
   int phase=pending.stream().mapToInt(Blueprint.Cell::phase).min().orElseThrow();
   pending.removeIf(v->v.phase()!=phase);
@@ -692,10 +766,18 @@ final class BlueprintBuilder {
     aim(c,v,hit);
     c.interactionManager.interactBlock(c.player,Hand.MAIN_HAND,hit);
     waiting=true;deadline=now+28;
-    farm.buildTarget(p,f.pos());farm.buildStatus("Коробка • "+plan.dimensions()+" • слой "+(p.getY()-plan.origin.getY()+1),completed);
+    farm.buildTarget(p,f.pos());farm.buildStatus((wall?(plan.at(p)==null?"Леса • ":"Стена • "):"Коробка • ")+plan.dimensions()+" • слой "+(p.getY()-plan.origin.getY()+1),completed);
     return;
    }
    if(reach!=null&&p.getSquaredDistance(feet)>64)break;
+  }
+  if(wall&&reach!=null&&travel.pos().getY()>c.player.getY()+3){
+   // Climb to an existing landing before attempting a high face from below.
+   int level=travel.pos().getY()-plan.origin.getY();
+   var landing=plan.position(0,level/4*4,1);
+   if(level>=4&&solid(c,landing)&&c.player.getY()<landing.getY()&&walk.beginAt(c,landing.up())){
+    moving=true;routeTarget=travel.pos();routeDeadline=now+200;return;
+   }
   }
   if(reach!=null&&walk.beginInReach(c,travel.pos(),reach)){
    moving=true;approach=null;routeTarget=travel.pos();routeDeadline=now+160;
@@ -704,9 +786,11 @@ final class BlueprintBuilder {
   if(missing!=null){
    var item=missing.item();
    int count=(int)pending.stream().filter(v->v.item()==item).count();
+   if(wall)count=Math.min(512,(plan.at(missing.pos())==null?plan.scaffold().size()-wallOwned.size():plan.cells().size()-completed));
+   final int requested=Math.max(1,count);
    if(now>=restock){
     restock=now+60;
-    if(farm.fetchConstruction(c,s->s.isOf(item)&&c.player.getInventory().count(item)<count))return;
+    if(farm.fetchConstruction(c,s->s.isOf(item)&&c.player.getInventory().count(item)<requested))return;
    }
    farm.buildStatus("Нужно • "+item.getName().getString()+" ×"+count,completed);return;
   }
@@ -739,7 +823,7 @@ final class BlueprintBuilder {
    if(result==WarehouseWalk.Result.WALKING)return;
    if(result==WarehouseWalk.Result.BLOCKED){
     if(!searchExpired&&walk.failure().contains("вмешательство")){farm.buildPause(c,"Ручное управление");return;}
-    if((plan.design==Blueprint.Design.SKY||plan.design==Blueprint.Design.AUTO_SPEED)&&routeTarget!=null)retry.put(routeTarget,now+120);
+    if((plan.design.resizable()||plan.design.machine())&&routeTarget!=null)retry.put(routeTarget,now+120);
     if(approach!=null&&routeTarget!=null)cooldowns.put(new WorkFace(routeTarget,approach),now+220);
     else if(approach!=null)blocked.put(approach,now+300);
     if(!access.isEmpty()&&access.peek().pos().equals(routeTarget)){
@@ -775,6 +859,7 @@ final class BlueprintBuilder {
     }
     if(cartBed(target))stableBeds.put(target.pos(),now-20);
     if(target.equals(bumperTask))temporary.put(target.pos(),state);
+    if(plan.design==Blueprint.Design.WALL&&verified&&plan.at(target.pos())==null)wallOwned.add(target.pos());
     placementFailures.remove(target.pos());
     farm.buildLog("PLACED "+target.pos().toShortString()+" state="+state+" support="+approach);
     waiting=false;target=null;
@@ -795,7 +880,7 @@ final class BlueprintBuilder {
   if(aimed!=null){
    if(now<deadline)return;
    var cell=target;var hit=aimed;aimed=null;
-   var check=plan.design==Blueprint.Design.AUTO_SPEED&&cell.block()!=Blocks.WATER?hit:WarehouseWalk.visible(c,c.player.getEyePos(),approach.pos(),approach.side());
+   var check=plan.design.machine()&&cell.block()!=Blocks.WATER?hit:WarehouseWalk.visible(c,c.player.getEyePos(),approach.pos(),approach.side());
    boolean toggle=gate(c,cell);
    if(sneaking&&!c.player.isSneaking()&&now<deadline+6){aimed=hit;return;}
    if(check!=null&&dependenciesReady(c,cell)&&(!sneaking||c.player.isSneaking())&&(cart(c,cell)||readyToPlace(c.world.getBlockState(cell.pos()),cell))&&(toggle||c.player.getMainHandStack().isOf(needed(c,cell)))){
@@ -829,6 +914,7 @@ final class BlueprintBuilder {
    if(sneaking)c.options.sneakKey.setPressed(false);
    sneaking=false;return;
   }
+  if(plan.design==Blueprint.Design.WALL){wall(c,now);return;}
   placingCart=false;
   if(plan.tracks())updateRepairs(c,now);
   if(plan.design==Blueprint.Design.CANE&&drainUnsafeWater(c,now))return;
@@ -849,7 +935,7 @@ final class BlueprintBuilder {
   }
   int completed=plan.cells().size()-remaining.size();
   if(farm.collectBuildDrops(c,completed,remaining.isEmpty()))return;
-  if((plan.design==Blueprint.Design.SKY||plan.design==Blueprint.Design.AUTO_SPEED)&&!remaining.isEmpty()){sky(c,remaining,completed,now);return;}
+  if((plan.design.resizable()||plan.design.machine())&&!remaining.isEmpty()){sky(c,remaining,completed,now);return;}
   if(serviceAccess(c,now,completed))return;
   remaining.removeIf(cell->heldOpen(cell.pos()));
   if(repairPlug!=null){remaining.add(repairPlug);demand.merge(repairPlug.item(),1,Integer::sum);}

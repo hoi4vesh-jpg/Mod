@@ -35,6 +35,7 @@ public final class RepairScenario implements ClientModInitializer {
    if(System.currentTimeMillis()-launch>120000)throw new IllegalStateException("Fixture did not load. Screen "+client.currentScreen);
    return;
   }
+  if(Boolean.getBoolean("craftassistant.wall")){wall(client);return;}
   if(Boolean.getBoolean("craftassistant.machine")){machine(client);return;}
   if(stage==15){production(client);return;}
   if(stage==14){brewSpeed(client);return;}
@@ -756,6 +757,42 @@ public final class RepairScenario implements ClientModInitializer {
    actor.currentScreenHandler.sendContentUpdates();fixtureReady=true;
   });
  }
+ private void wall(MinecraftClient client){
+  var host=client.getServer();var id=client.player.getUuid();var farm=CraftAssistantClient.FARM;
+  var depot=new BlockPos(-3,100,1);
+  if(plan==null){
+   plan=Blueprint.create(Blueprint.Design.WALL,Blueprint.wallSize(12,10),Blocks.BRICKS,new BlockPos(0,100,0));
+   host.execute(()->{
+    var level=host.getOverworld();var actor=host.getPlayerManager().getPlayer(id);
+    for(int x=-5;x<15;x++)for(int z=-3;z<=6;z++)for(int y=99;y<=112;y++)
+     level.setBlockState(new BlockPos(x,y,z),(y==99?Blocks.SMOOTH_STONE:Blocks.AIR).getDefaultState());
+    actor.changeGameMode(GameMode.SURVIVAL);
+    actor.teleport(level,-1.5,100,1.5,0,0);
+    level.setBlockState(depot,Blocks.CHEST.getDefaultState());
+    var chest=(net.minecraft.inventory.Inventory)level.getBlockEntity(depot);
+    for(int i=0;i<4;i++)chest.setStack(i,new ItemStack(i<2?Items.BRICKS:Items.DIRT,64));
+    var bag=actor.getInventory();bag.clear();
+    bag.setStack(0,new ItemStack(Items.BRICKS,7));
+    bag.setStack(1,new ItemStack(Items.DIAMOND_SHOVEL));
+    actor.currentScreenHandler.sendContentUpdates();fixtureReady=true;
+   });
+   return;
+  }
+  if(++ticks>4500)throw new IllegalStateException("Wall timeout "+farm.status());
+  if(!fixtureReady)return;
+  if(!started){
+   if(client.player.getBlockY()!=100||client.player.getInventory().count(Items.BRICKS)!=7||client.currentScreen!=null)return;
+   farm.config().chest(StorageConfig.scope(client),depot,true,true);
+   String issue=farm.applyBlueprint(client,plan);
+   if(!issue.isEmpty())throw new IllegalStateException(issue);
+   started=true;return;
+  }
+  if(ticks%100==0)System.out.println("WALL "+ticks+" "+farm.status()+" at "+client.player.getPos()+" dirt="+plan.scaffold().stream().filter(c->c.matches(client.world.getBlockState(c.pos()))).count());
+  if(farm.hasJob())return;
+  if(plan.cells().stream().anyMatch(c->!c.matches(client.world.getBlockState(c.pos())))||
+     plan.scaffold().stream().anyMatch(c->!client.world.getBlockState(c.pos()).isAir()))throw new IllegalStateException("Incomplete wall");
+  System.out.println("WALL_OK 120");client.scheduleStop();
+ }
  private volatile String machineError="";
  private void machine(MinecraftClient client){
   var host=client.getServer();var id=client.player.getUuid();var farm=CraftAssistantClient.FARM;
@@ -804,13 +841,13 @@ public final class RepairScenario implements ClientModInitializer {
     System.out.println("MACHINE_BUILD_OK "+plan.cells().size());
     for(var cell:plan.cells()){
      var p=cell.pos();
-     if(cell.block()==Blocks.DROPPER){
-      var item=p.equals(plan.position(-1,5,4))?Items.GLASS_BOTTLE:p.equals(plan.position(-1,5,0))?Items.NETHER_WART:p.equals(plan.position(0,5,-1))?Items.SUGAR:Items.GLOWSTONE_DUST;
+     if(cell.block()==Blocks.CHEST){
+      var item=p.equals(plan.position(-1,7,4))?Items.GLASS_BOTTLE:p.equals(plan.position(-1,7,0))?Items.NETHER_WART:p.equals(plan.position(0,7,-1))?Items.SUGAR:p.equals(plan.position(1,5,1))?Items.BLAZE_POWDER:Items.GLOWSTONE_DUST;
       var inv=(net.minecraft.inventory.Inventory)level.getBlockEntity(p);
       inv.setStack(0,new ItemStack(item,item==Items.GLASS_BOTTLE?6:5));
       inv.markDirty();level.updateComparators(p,cell.block());
      }
-     if(cell.block()==Blocks.BREWING_STAND)((net.minecraft.inventory.Inventory)level.getBlockEntity(p)).setStack(4,new ItemStack(Items.BLAZE_POWDER,1));
+
     }
    });
   }
@@ -828,7 +865,7 @@ public final class RepairScenario implements ClientModInitializer {
    }
    if(n!=6){machineError="output "+n;return;}
    for(int x=-1;x<=1;x++){
-    var in=(net.minecraft.inventory.Inventory)level.getBlockEntity(plan.position(x,5,x==0?-1:0));
+    var in=(net.minecraft.inventory.Inventory)level.getBlockEntity(plan.position(x,x==1?6:5,x==0?-1:0));
     if(in.getStack(0).getCount()!=3){machineError="unexpected ingredient use";return;}
    }
    System.out.println("MACHINE_SPEED_OK 6");

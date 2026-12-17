@@ -14,6 +14,8 @@ public final class Blueprint {
   BLAZE("Ифриты","Ифриты • компактная камера"),BLAZE_WIDE("Ифриты","Ифриты • широкая камера"),
   BREW("Зельеварение","Одна стойка • 3"),BREW_ROW("Зельеварение","Ряд • 9 зелий"),BREW_BANK("Зельеварение","Два ряда • 18 зелий"),
   AUTO_SPEED("Зельеварение","Редстоун • скорость II"),
+  TURBO("Зельеварение","Скорость II • стойка ×2"),
+  WALL("Стены","Отдельная стена"),
   SKY("Коробки","Воздушный сад"),LINE("Зельеварение","Автолиния • скорость II"),
   HUT("Дома","Садовый домик"),LODGE("Дома","Мастерская");
   public final String category,label;
@@ -23,9 +25,12 @@ public final class Blueprint {
   public boolean bees(){return this==HONEY||this==COMB;}
   public boolean blaze(){return this==BLAZE||this==BLAZE_WIDE;}
   public boolean brewing(){return this==LINE||this==BREW||this==BREW_ROW||this==BREW_BANK;}
-  public int limit(){return this==SKY?646424:plants()?8:bees()?4:this==BLAZE_WIDE?3:mobs()?3:1;}
+  public boolean machine(){return this==AUTO_SPEED||this==TURBO;}
+  public boolean resizable(){return this==SKY||this==WALL;}
+  public int limit(){return this==WALL?512384:this==SKY?646424:plants()?8:bees()?4:this==BLAZE_WIDE?3:mobs()?3:1;}
   public String setup(){return switch(this){
-   case AUTO_SPEED -> "38 × 27 × 8 • загрузи припасы и нажми дубовую кнопку один раз";
+   case AUTO_SPEED,TURBO -> "38 × 27 × 9 • пополни 5 сундуков, нажми кнопку один раз";
+   case WALL -> "Размер в мире • 1/2 длина • 5/6 высота • леса из земли";
    case LINE -> "Вход слева, выход справа • встань между стойкой и водой";
    case SKY -> "Габариты • в режиме движения меняй размер клавишами 1–6";
    case BREW,BREW_ROW,BREW_BANK -> "На стойку • 3 воды, огненный порошок, нарост, сахар, светопыль";
@@ -99,6 +104,7 @@ public final class Blueprint {
   return create(design,count,frame,origin,turns,mirrored,soil,longCane,Map.of());
  }
  public static Blueprint create(Design design,int count,Block frame,BlockPos origin,int turns,boolean mirrored,Block soil,boolean longCane,Map<BuildPalette.Role,Block> choices){
+  if(design==Design.WALL&&count==1)count=wallSize(16,6);
   if(design==Design.SKY&&count==1)count=size(50,50,14);
   if(count<1||count>design.limit())throw new IllegalArgumentException("Число модулей вне диапазона");
   var materials=new EnumMap<BuildPalette.Role,Block>(BuildPalette.Role.class);
@@ -114,7 +120,8 @@ public final class Blueprint {
   else if(design.mobs())plan.chamber();
   else if(design.bees())plan.apiary();
   else if(design.blaze())plan.blazeRoom();
-  else if(design==Design.AUTO_SPEED)plan.machine();
+  else if(design.machine())plan.machine();
+  else if(design==Design.WALL)plan.wall();
   else if(design==Design.SKY)plan.garden();
   else if(design==Design.LINE){
    plan.put(0,0,0,FRAME);plan.put(0,1,0,Blocks.BREWING_STAND);
@@ -140,10 +147,41 @@ public final class Blueprint {
   w=MathHelper.clamp(w,8,64);
   return w*10000+MathHelper.clamp(d,8,64)*100+MathHelper.clamp(h,5,Math.min(w-1,24));
  }
- public int width(){return modules/10000;}
- public int depth(){return modules/100%100;}
- public int height(){return modules%100;}
- public String dimensions(){return width()+" × "+depth()+" × "+height();}
+ public static int wallSize(int length,int height){
+  return MathHelper.clamp(length,1,512)*1000+MathHelper.clamp(height,1,384);
+ }
+ private final List<Cell> scaffold=new ArrayList<>();
+ public List<Cell> scaffold(){return Collections.unmodifiableList(scaffold);}
+ private void staging(int x,int y,int z,int phase){
+  scaffold.add(new Cell(position(x,y,z),Blocks.DIRT,null,phase));
+ }
+ private void wall(){
+  if(wallSize(width(),height())!=modules)throw new IllegalArgumentException("Размер стены");
+  for(int y=0;y<height();y++)for(int x=0;x<width();x++)put(x,y,0,FRAME,null,y*10);
+  // Turn on alternate lanes. Each two-block step attaches to its predecessor.
+  if(height()<=4)return;
+  staging(0,0,1,1);
+  for(int base=0;base+4<height();base+=4){
+   boolean forward=base%8==0;
+   int x=forward?0:4,z=forward?2:3;
+   if(base==0||!forward)staging(x,base,z,base*10+2);
+   for(int step=1;step<=4;step++){
+    x+=forward?1:-1;
+    int y=base+step;
+    staging(x,y-1,z,y*10-8);
+    staging(x,y,z,y*10-7);
+   }
+   int top=base+4;
+   if(z==3)staging(x,top,2,top*10-6);
+   // Continuous supply path, built outwards from the landing.
+   for(int i=x;i>=0;i--)staging(i,top,1,top*10-5);
+   for(int i=x+1;i<width();i++)staging(i,top,1,top*10-5);
+  }
+ }
+ public int width(){return design==Design.WALL?modules/1000:modules/10000;}
+ public int depth(){return design==Design.WALL?1:modules/100%100;}
+ public int height(){return design==Design.WALL?modules%1000:modules%100;}
+ public String dimensions(){return design==Design.WALL?width()+" × "+height():width()+" × "+depth()+" × "+height();}
  private static class Machine {
   static final List<Cell> PARTS=read();
   private static List<Cell> read(){
@@ -162,14 +200,25 @@ public final class Blueprint {
   }
  }
  private void machine(){
+  int fast=96;
   for(var part:Machine.PARTS){
    var q=part.pos();var p=position(q.getX(),q.getY(),q.getZ());
-   cells.put(p,new Cell(p,part.block(),direction(part.facing()),part.phase(),part.delay()));
+   // Shorten only the idle return leg. Leave filling, dosing and drain pulses unchanged.
+   int delay=part.delay();
+   if(design==Design.TURBO&&q.getX()>=13&&delay==4&&fast>0){delay=1;fast--;}
+   cells.put(p,new Cell(p,part.block(),direction(part.facing()),part.phase(),delay));
   }
  }
  public String port(Cell cell){
-  if(design!=Design.AUTO_SPEED)return "";
+  if(!design.machine())return "";
   var p=cell.pos();
+  if(cell.block()==Blocks.CHEST){
+   if(p.equals(position(1,5,1)))return "Топливо • огненный порошок";
+   if(p.equals(position(-1,7,4)))return "Бутылочки • 3–27, кратно 3";
+   if(p.equals(position(-1,7,0)))return "Адский нарост";
+   if(p.equals(position(0,7,-1)))return "Сахар";
+   return "Светопыль";
+  }
   if(cell.block()==Blocks.DROPPER){
    if(p.equals(position(-1,5,4)))return "Пустые бутылочки • кратно 3";
    if(p.equals(position(-1,5,0)))return "Адский нарост";

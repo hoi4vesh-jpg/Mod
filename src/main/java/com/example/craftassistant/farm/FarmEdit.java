@@ -154,9 +154,9 @@ public final class FarmEdit {
    if(com.example.craftassistant.ui.BuildingScreen.editingWorld()&&c.currentScreen==null){
     ctx.drawTextWithShadow(c.textRenderer,"Стрелки — сдвиг  •  PgUp/PgDn — высота",8,8,0xFFDBF5FF);
     ctx.drawTextWithShadow(c.textRenderer,"Z/X — поворот  •  M — зеркало  •  Enter — меню",8,20,0xFFDBF5FF);
-    if(shown!=null&&shown.design==Blueprint.Design.SKY){
+    if(shown!=null&&shown.design.resizable()){
      ctx.drawTextWithShadow(c.textRenderer,shown.dimensions()+" • "+shown.cells().size()+" блоков",8,45,0xFFFFDD88);
-     ctx.drawTextWithShadow(c.textRenderer,"1/2 ширина • 3/4 длина • 5/6 высота • Shift ×5",8,57,0xFFFFFFFF);
+     ctx.drawTextWithShadow(c.textRenderer,shown.design==Blueprint.Design.WALL?"1/2 длина • 5/6 высота • Shift ×5 • СКМ материал":"1/2 ширина • 3/4 длина • 5/6 высота • Shift ×5",8,57,0xFFFFFFFF);
     }
     ctx.drawTextWithShadow(c.textRenderer,"L — слой • "+(BuildingScreen.slice()<0?"все":BuildingScreen.slice()+1),8,32,0xFF9CDEE8);
    }else if(editing(c)&&mode==Mode.RESIZE&&resizing!=null){
@@ -191,9 +191,13 @@ public final class FarmEdit {
    if(blueprint!=null){
     var eye=c.player.getEyePos();var end=eye.add(c.player.getRotationVec(1).multiply(14));
     double nearest=Double.MAX_VALUE;
-    if(blueprint.design==Blueprint.Design.SKY){
+    if(blueprint.design.resizable()){
      var corner=blueprint.position(blueprint.width()-1,blueprint.height()-1,blueprint.depth()-1);
      draw(matrices,buffers.getBuffer(RenderLayer.getLines()),new Box(blueprint.origin).union(new Box(corner)),0x55FFCF);
+    }
+    if(BuildingScreen.editingWorld())for(var cell:blueprint.scaffold()){
+     if(cell.pos().getSquaredDistance(c.player.getBlockPos())<1024)
+      draw(matrices,buffers.getBuffer(RenderLayer.getLines()),new Box(cell.pos()),0xE8A45B);
     }
     var out=buffers.getBuffer(RenderLayer.getDebugQuads());
     for(var cell:blueprint.cells()){
@@ -202,11 +206,11 @@ public final class FarmEdit {
      var state=c.world.getBlockState(pos);
      if(cell.matches(state)){
       complete++;
-      if(blueprint.design==Blueprint.Design.AUTO_SPEED&&c.crosshairTarget instanceof net.minecraft.util.hit.BlockHitResult aim
+      if(blueprint.design.machine()&&c.crosshairTarget instanceof net.minecraft.util.hit.BlockHitResult aim
           &&aim.getBlockPos().equals(pos)&&!blueprint.port(cell).isEmpty()){focus=cell;nearest=-1;occupied=false;}
       continue;
      }
-     if(pos.getSquaredDistance(c.player.getBlockPos())>=(blueprint.design==Blueprint.Design.SKY?16384:4096)||
+     if(pos.getSquaredDistance(c.player.getBlockPos())>=(blueprint.design.resizable()?16384:4096)||
         BuildingScreen.slice()>=0&&pos.getY()-blueprint.origin.getY()!=BuildingScreen.slice())continue;
      boolean conflict=!state.isReplaceable();
      var block=cell.block();

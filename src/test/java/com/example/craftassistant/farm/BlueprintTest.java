@@ -9,7 +9,7 @@ class BlueprintTest {
  @Test void autonomousBrewerHasIsolatedWaterAndOrientedTimingLoop(){
   for(int turn=0;turn<4;turn++)for(boolean mirror:new boolean[]{false,true}){
    var p=Blueprint.create(Blueprint.Design.AUTO_SPEED,1,Blocks.STONE,BlockPos.ORIGIN,turn,mirror,Blocks.SAND);
-   assertEquals(769,p.cells().size());
+   assertEquals(783,p.cells().size());
    assertEquals(214,p.cells().stream().filter(c->c.block()==Blocks.REPEATER).count());
    var stand=p.position(0,4,0);
    assertEquals(Blocks.BREWING_STAND,p.at(stand).block());
@@ -23,6 +23,38 @@ class BlueprintTest {
      assertTrue(c.matches(state.with(net.minecraft.block.RepeaterBlock.DELAY,c.delay())));
      assertNotNull(p.at(c.pos().down()));
     }
+   }
+  }
+ }
+
+ @Test void turboOnlyShortensReturnDelay(){
+  var vanilla=Blueprint.create(Blueprint.Design.AUTO_SPEED,1,Blocks.STONE,BlockPos.ORIGIN);
+  var fast=Blueprint.create(Blueprint.Design.TURBO,1,Blocks.STONE,BlockPos.ORIGIN);
+  int saved=0;
+  for(var c:fast.cells()){
+   var base=vanilla.at(c.pos());
+   assertEquals(base.block(),c.block());
+   assertEquals(base.facing(),c.facing());
+   if(base.delay()!=c.delay())assertTrue(c.pos().getX()>=13);
+   saved+=base.delay()-c.delay();
+   if(c.block()==Blocks.CHEST){
+    assertEquals(Blocks.HOPPER,fast.at(c.pos().down()).block());
+    assertFalse(fast.port(c).isBlank());
+   }
+  }
+  assertEquals(288,saved);
+  assertEquals(5,fast.cells().stream().filter(c->c.block()==Blocks.CHEST).count());
+ }
+ @Test void wallFootprint(){
+  for(int r=0;r<4;r++)for(boolean flip:new boolean[]{false,true})for(int w:new int[]{1,11,50}){
+   var p=Blueprint.create(Blueprint.Design.WALL,Blueprint.wallSize(w,23),Blocks.BRICKS,BlockPos.ORIGIN,r,flip,Blocks.SAND);
+   assertEquals(w*23,p.cells().size());
+   for(int y=0;y<23;y++)for(int x=0;x<w;x++)assertEquals(Blocks.BRICKS,p.at(p.position(x,y,0)).block());
+   var seen=new java.util.HashSet<BlockPos>();
+   for(var s:p.scaffold()){
+    assertTrue(seen.add(s.pos()));
+    assertNull(p.at(s.pos()));
+    assertTrue(java.util.Arrays.stream(Direction.values()).anyMatch(d->seen.contains(s.pos().offset(d))||p.at(s.pos().offset(d))!=null));
    }
   }
  }
