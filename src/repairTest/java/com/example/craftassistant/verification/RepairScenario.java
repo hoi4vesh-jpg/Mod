@@ -747,11 +747,11 @@ public final class RepairScenario implements ClientModInitializer {
    for(int x=250;x<270;x++)for(int z=-6;z<10;z++)for(int y=80;y<=86;y++)
     level.setBlockState(new BlockPos(x,y,z),(y==80?Blocks.STONE:Blocks.AIR).getDefaultState());
    actor.teleport(level,258.5,81,1.5,0,0);
-   var bag=actor.getInventory();bag.clear();
-   bag.setStack(0,new ItemStack(Items.STONE,5));
-   bag.setStack(1,new ItemStack(Items.BREWING_STAND));
-   bag.setStack(2,new ItemStack(Items.BARREL,2));
-   bag.setStack(3,new ItemStack(Items.WATER_BUCKET));
+   var lineBag=actor.getInventory();lineBag.clear();
+   lineBag.setStack(0,new ItemStack(Items.STONE,5));
+   lineBag.setStack(1,new ItemStack(Items.BREWING_STAND));
+   lineBag.setStack(2,new ItemStack(Items.BARREL,2));
+   lineBag.setStack(3,new ItemStack(Items.WATER_BUCKET));
    actor.currentScreenHandler.sendContentUpdates();fixtureReady=true;
   });
  }
