@@ -71,7 +71,7 @@ final class BlueprintBuilder {
 
  static String site(MinecraftClient c,Blueprint plan,FarmConfig config){
   String scope=StorageConfig.scope(c);
-  if(c.world.getDimension().ultrawarm()&&(plan.design==Blueprint.Design.LINE||plan.design==Blueprint.Design.CANE||plan.design.mobs()))return "Здесь вода испаряется";
+  if(c.world.getDimension().ultrawarm()&&(plan.design==Blueprint.Design.AUTO_SPEED||plan.design==Blueprint.Design.LINE||plan.design==Blueprint.Design.CANE||plan.design.mobs()))return "Здесь вода испаряется";
   Set<BlockPos> footprint=new HashSet<>(plan.clearance());
   for(var cell:plan.cells())footprint.add(cell.pos());
   for(var p:footprint){
@@ -80,6 +80,7 @@ final class BlueprintBuilder {
        ||config.zones(scope).stream().anyMatch(z->z.contains(p)||z.contains(p.down())))return "Пересечение с выбранной зоной: "+p.toShortString();
    var cell=plan.at(p);var state=c.world.getBlockState(p);
    if(cell!=null&&cell.matches(state))continue;
+   if(plan.design==Blueprint.Design.AUTO_SPEED&&!state.isAir()&&!cell.adjust(state))return "Освободи площадку • "+p.toShortString();
    if(plan.design==Blueprint.Design.SKY&&!state.isReplaceable())return "Занято • "+p.toShortString();
    if(isTransientPiston(state)||canReplaceFlow(plan,state,cell))continue;
    if(cell==null&&(state.isOf(Blocks.WATER)&&(plan.design.mobs()||plan.channel(p))||plan.design.plants()&&
@@ -350,7 +351,7 @@ final class BlueprintBuilder {
    if(buffered.contains(pos)&&!bufferReady(c,pos))return false;
    if(shafts.contains(pos)&&blockedColumn(c,pos))return false;
   }
-  if(plan.design==Blueprint.Design.LINE&&cell.block()==Blocks.WATER){
+  if((plan.design==Blueprint.Design.AUTO_SPEED||plan.design==Blueprint.Design.LINE)&&cell.block()==Blocks.WATER){
    for(var side:Direction.values())if(side!=Direction.UP&&!solid(c,pos.offset(side)))return false;
   }
   return cell.block()!=Blocks.WATER||plan.design!=Blueprint.Design.CANE||unsafeWaterBoundary(c,cell)==null;
@@ -504,7 +505,7 @@ final class BlueprintBuilder {
   for(var side:List.of(Direction.DOWN,Direction.WEST,Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.UP)){
    if(cell.block()==Blocks.HOPPER&&side!=cell.facing())continue;
    if((cell.block()==Blocks.BAMBOO||cell.block()==Blocks.SUGAR_CANE||cell.block()==Blocks.REDSTONE_WIRE
-        ||cell.block()==Blocks.COMPARATOR||cell.block()==Blocks.DANDELION||cell.block() instanceof LanternBlock||cell.block() instanceof TorchBlock||cell.block() instanceof SlabBlock||cell.block()==Blocks.RAIL)&&side!=Direction.DOWN)continue;
+        ||cell.block()==Blocks.REPEATER||cell.block()==Blocks.OAK_BUTTON||cell.block()==Blocks.REDSTONE_TORCH||cell.block()==Blocks.COMPARATOR||cell.block()==Blocks.DANDELION||cell.block() instanceof LanternBlock||cell.block() instanceof TorchBlock||cell.block() instanceof SlabBlock||cell.block()==Blocks.RAIL)&&side!=Direction.DOWN)continue;
    var pos=cell.pos().offset(side);var state=c.world.getBlockState(pos);
    if(state.isReplaceable()||state.getOutlineShape(c.world,pos).isEmpty())continue;
    if(cell.block()==Blocks.WATER&&state.getBlock() instanceof FluidFillable)continue;
@@ -525,6 +526,9 @@ final class BlueprintBuilder {
   var delta=hit.getPos().subtract(c.player.getEyePos());
   float yaw=(float)Math.toDegrees(Math.atan2(-delta.x,delta.z));
   float pitch=(float)-Math.toDegrees(Math.atan2(delta.y,Math.hypot(delta.x,delta.z)));
+  if(plan.design==Blueprint.Design.AUTO_SPEED&&cell.facing()!=null&&cell.block()!=Blocks.HOPPER){
+   c.player.setYaw(cell.facing().getOpposite().asRotation());c.player.setPitch(0);return;
+  }
   if(cell.block()==Blocks.OBSERVER||cell.block()==Blocks.PISTON||cell.block() instanceof BeehiveBlock||cell.block()==Blocks.COMPARATOR||cell.block()==Blocks.DISPENSER){
    // Ask the actual item for its state at this yaw (observer and piston face opposite ways).
    pitch=cell.block()==Blocks.DISPENSER?-90:0;c.player.setPitch(pitch);
@@ -616,7 +620,10 @@ final class BlueprintBuilder {
  }
  // Only work on the lowest unfinished layer. Walk on completed blocks, never
  // route to the empty space where the next floor block is going to be placed.
+ private long tuningUntil;
  private void sky(MinecraftClient c,List<Blueprint.Cell> pending,int completed,long now){
+  boolean machine=plan.design==Blueprint.Design.AUTO_SPEED;
+  if(now<tuningUntil)return;
   int phase=pending.stream().mapToInt(Blueprint.Cell::phase).min().orElseThrow();
   pending.removeIf(v->v.phase()!=phase);
   var feet=c.player.getBlockPos();
@@ -626,10 +633,23 @@ final class BlueprintBuilder {
   for(var v:pending){
    var p=v.pos();
    if(retry.getOrDefault(p,0L)>now||!c.world.isChunkLoaded(p))continue;
-   if(!c.world.getBlockState(p).isReplaceable()){farm.buildPause(c,"Препятствие • "+p.toShortString());return;}
+   var live=c.world.getBlockState(p);
+   if(machine&&v.adjust(live)){
+    var center=Vec3d.ofCenter(p);
+    if(center.squaredDistanceTo(c.player.getEyePos())>17){
+     if(reach==null){travel=v;reach=center;}
+     continue;
+    }
+    if(!protectedPosition(c,p)){
+     c.interactionManager.interactBlock(c.player,Hand.MAIN_HAND,new BlockHitResult(center,Direction.UP,p,false));
+     tuningUntil=now+3;
+    }
+    return;
+   }
+   if(!live.isReplaceable()){farm.buildPause(c,"Препятствие • "+p.toShortString());return;}
    int index=slot(c,v);
    if(index<0){missing=v;continue;}
-   if(new Box(p).intersects(c.player.getBoundingBox())){
+   if(new Box(p).intersects(c.player.getBoundingBox())&&(!machine||v.block().getDefaultState().isFullCube(c.world,p))){
     if(walk.beginStepAside(c,p)){moving=true;approach=null;return;}
     continue;
    }
@@ -637,7 +657,12 @@ final class BlueprintBuilder {
    var options=faces(c,v);
    if(options.isEmpty())continue;
    for(var f:options){
-    if(cooldowns.getOrDefault(new WorkFace(p,f),0L)>now||interactive(c,f.pos()))continue;
+    if(cooldowns.getOrDefault(new WorkFace(p,f),0L)>now||!machine&&interactive(c,f.pos()))continue;
+    if(machine){
+     var support=c.world.getBlockState(f.pos());
+     if(support.isOf(Blocks.REPEATER)||support.isOf(Blocks.REDSTONE_WIRE)||support.isOf(Blocks.COMPARATOR)
+        ||support.isOf(Blocks.REDSTONE_TORCH)||support.isOf(Blocks.OAK_BUTTON))continue;
+    }
     var point=Vec3d.ofCenter(f.pos()).add(Vec3d.of(f.side().getVector()).multiply(.5));
     if(!dependenciesReady(c,v))continue;
     if(point.squaredDistanceTo(c.player.getEyePos())>17){
@@ -647,6 +672,23 @@ final class BlueprintBuilder {
     if(!farm.select(c,index))return;
     target=v;approach=f;
     var hit=new BlockHitResult(point,f.side(),f.pos(),false);
+    if(machine){
+     if(v.block()==Blocks.WATER){
+      var view=WarehouseWalk.visible(c,c.player.getEyePos(),f.pos(),f.side());
+      if(view==null){
+       target=null;approach=null;
+       if(walk.beginPlacement(c,f.pos(),f.side(),p,false)){
+        moving=true;approach=f;routeTarget=p;routeDeadline=now+160;return;
+       }
+       continue;
+      }
+      hit=view;
+     }
+     sneaking=interactive(c,f.pos());
+     if(sneaking)c.options.sneakKey.setPressed(true);
+     aim(c,v,hit);aimed=hit;deadline=now+2;
+     farm.buildTarget(p,f.pos());farm.buildStatus("Редстоун • "+v.block().getName().getString(),completed);return;
+    }
     aim(c,v,hit);
     c.interactionManager.interactBlock(c.player,Hand.MAIN_HAND,hit);
     waiting=true;deadline=now+28;
@@ -697,7 +739,7 @@ final class BlueprintBuilder {
    if(result==WarehouseWalk.Result.WALKING)return;
    if(result==WarehouseWalk.Result.BLOCKED){
     if(!searchExpired&&walk.failure().contains("вмешательство")){farm.buildPause(c,"Ручное управление");return;}
-    if(plan.design==Blueprint.Design.SKY&&routeTarget!=null)retry.put(routeTarget,now+120);
+    if((plan.design==Blueprint.Design.SKY||plan.design==Blueprint.Design.AUTO_SPEED)&&routeTarget!=null)retry.put(routeTarget,now+120);
     if(approach!=null&&routeTarget!=null)cooldowns.put(new WorkFace(routeTarget,approach),now+220);
     else if(approach!=null)blocked.put(approach,now+300);
     if(!access.isEmpty()&&access.peek().pos().equals(routeTarget)){
@@ -724,6 +766,7 @@ final class BlueprintBuilder {
     }
     retry.put(pos,now+100);return;
    }
+   if(target.adjust(state)){waiting=false;target=null;return;}
    boolean verified=target.matches(state);
    if(verified&&cartBed(target)&&now<deadline-15)return;
    if(verified||target.block() instanceof FenceGateBlock&&state.isOf(target.block())&&!target.matches(state)&&now>=deadline-34){
@@ -752,7 +795,7 @@ final class BlueprintBuilder {
   if(aimed!=null){
    if(now<deadline)return;
    var cell=target;var hit=aimed;aimed=null;
-   var check=WarehouseWalk.visible(c,c.player.getEyePos(),approach.pos(),approach.side());
+   var check=plan.design==Blueprint.Design.AUTO_SPEED&&cell.block()!=Blocks.WATER?hit:WarehouseWalk.visible(c,c.player.getEyePos(),approach.pos(),approach.side());
    boolean toggle=gate(c,cell);
    if(sneaking&&!c.player.isSneaking()&&now<deadline+6){aimed=hit;return;}
    if(check!=null&&dependenciesReady(c,cell)&&(!sneaking||c.player.isSneaking())&&(cart(c,cell)||readyToPlace(c.world.getBlockState(cell.pos()),cell))&&(toggle||c.player.getMainHandStack().isOf(needed(c,cell)))){
@@ -806,7 +849,7 @@ final class BlueprintBuilder {
   }
   int completed=plan.cells().size()-remaining.size();
   if(farm.collectBuildDrops(c,completed,remaining.isEmpty()))return;
-  if(plan.design==Blueprint.Design.SKY&&!remaining.isEmpty()){sky(c,remaining,completed,now);return;}
+  if((plan.design==Blueprint.Design.SKY||plan.design==Blueprint.Design.AUTO_SPEED)&&!remaining.isEmpty()){sky(c,remaining,completed,now);return;}
   if(serviceAccess(c,now,completed))return;
   remaining.removeIf(cell->heldOpen(cell.pos()));
   if(repairPlug!=null){remaining.add(repairPlug);demand.merge(repairPlug.item(),1,Integer::sum);}

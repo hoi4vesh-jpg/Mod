@@ -35,6 +35,7 @@ public final class RepairScenario implements ClientModInitializer {
    if(System.currentTimeMillis()-launch>120000)throw new IllegalStateException("Fixture did not load. Screen "+client.currentScreen);
    return;
   }
+  if(Boolean.getBoolean("craftassistant.machine")){machine(client);return;}
   if(stage==15){production(client);return;}
   if(stage==14){brewSpeed(client);return;}
   if(stage==13){refilledBrewing(client);return;}
@@ -755,6 +756,86 @@ public final class RepairScenario implements ClientModInitializer {
    actor.currentScreenHandler.sendContentUpdates();fixtureReady=true;
   });
  }
+ private volatile String machineError="";
+ private void machine(MinecraftClient client){
+  var host=client.getServer();var id=client.player.getUuid();var farm=CraftAssistantClient.FARM;
+  if(plan==null){
+   plan=Blueprint.create(Blueprint.Design.AUTO_SPEED,1,Blocks.STONE,new BlockPos(0,100,0));
+   host.execute(()->{
+    var level=host.getOverworld();var actor=host.getPlayerManager().getPlayer(id);
+    for(int x=-21;x<=26;x++)for(int z=-17;z<=18;z++)for(int y=99;y<=109;y++)
+     level.setBlockState(new BlockPos(x,y,z),(y==99?Blocks.SMOOTH_STONE:Blocks.AIR).getDefaultState());
+    actor.changeGameMode(GameMode.SURVIVAL);
+    actor.teleport(level,-8.5,100,2.5,0,0);
+    var bag=actor.getInventory();bag.clear();
+    var counts=new java.util.LinkedHashMap<Item,Integer>();
+    for(var cell:plan.cells())counts.merge(cell.item(),1,Integer::sum);
+    counts.forEach((item,n)->{
+     for(int i=0;i<n;i+=64)actor.giveItemStack(new ItemStack(item,Math.min(n-i,64)));
+    });
+    actor.currentScreenHandler.sendContentUpdates();fixtureReady=true;
+   });
+   return;
+  }
+  if(++ticks>15800||!machineError.isEmpty())throw new IllegalStateException("Machine "+machineError+" "+farm.status());
+  if(!fixtureReady)return;
+  if(!started){
+   if(client.player.getBlockY()!=100||client.player.getInventory().count(Items.REPEATER)!=214||client.currentScreen!=null)return;
+   String issue=farm.applyBlueprint(client,plan);
+   if(!issue.isEmpty())throw new IllegalStateException(issue);
+   started=true;return;
+  }
+  if(ticks%200==0){
+   var open=plan.cells().stream().filter(c->!c.matches(client.world.getBlockState(c.pos()))).toList();
+   System.out.println("MACHINE tick="+ticks+" pending="+open.size()+" at="+client.player.getPos()+" "+farm.status()+" first="+open.stream().limit(2).toList());
+   if(stable==0){
+    if(open.size()==lastPending&&++idleSamples>4)throw new IllegalStateException("Stalled "+farm.status());
+    if(open.size()!=lastPending)idleSamples=0;
+    lastPending=open.size();
+   }
+  }
+  if(BrewRun.active())throw new IllegalStateException("Client brewing was enabled");
+  if(farm.hasJob())return;
+  if(stable==0){
+   stable=ticks;
+   host.execute(()->{
+    var level=host.getOverworld();var actor=host.getPlayerManager().getPlayer(id);
+    for(var cell:plan.cells())if(!cell.matches(level.getBlockState(cell.pos()))){machineError="not built "+cell;return;}
+    System.out.println("MACHINE_BUILD_OK "+plan.cells().size());
+    for(var cell:plan.cells()){
+     var p=cell.pos();
+     if(cell.block()==Blocks.DROPPER){
+      var item=p.equals(plan.position(-1,5,4))?Items.GLASS_BOTTLE:p.equals(plan.position(-1,5,0))?Items.NETHER_WART:p.equals(plan.position(0,5,-1))?Items.SUGAR:Items.GLOWSTONE_DUST;
+      var inv=(net.minecraft.inventory.Inventory)level.getBlockEntity(p);
+      inv.setStack(0,new ItemStack(item,item==Items.GLASS_BOTTLE?6:5));
+      inv.markDirty();level.updateComparators(p,cell.block());
+     }
+     if(cell.block()==Blocks.BREWING_STAND)((net.minecraft.inventory.Inventory)level.getBlockEntity(p)).setStack(4,new ItemStack(Items.BLAZE_POWDER,1));
+    }
+   });
+  }
+  if(ticks==stable+40)host.execute(()->{
+   var level=host.getOverworld();var actor=host.getPlayerManager().getPlayer(id);
+   var p=plan.position(-16,5,11);
+   level.getBlockState(p).onUse(level,actor,net.minecraft.util.Hand.MAIN_HAND,new net.minecraft.util.hit.BlockHitResult(Vec3d.ofCenter(p),Direction.UP,p,false));
+  });
+  if(ticks==stable+3400)host.execute(()->{
+   var level=host.getOverworld();var out=(net.minecraft.inventory.Inventory)level.getBlockEntity(plan.position(1,3,0));
+   int n=0;
+   for(int i=0;i<out.size();i++)if(!out.getStack(i).isEmpty()){
+    if(PotionUtil.getPotion(out.getStack(i))!=Potions.STRONG_SWIFTNESS){machineError="wrong potion";return;}
+    n++;
+   }
+   if(n!=6){machineError="output "+n;return;}
+   for(int x=-1;x<=1;x++){
+    var in=(net.minecraft.inventory.Inventory)level.getBlockEntity(plan.position(x,5,x==0?-1:0));
+    if(in.getStack(0).getCount()!=3){machineError="unexpected ingredient use";return;}
+   }
+   System.out.println("MACHINE_SPEED_OK 6");
+   client.execute(client::scheduleStop);
+  });
+ }
+ private int lastPending=-1,idleSamples;
  private void production(MinecraftClient client){
   var farm=CraftAssistantClient.FARM;
   if(++ticks%100==0)System.out.println("LINE_PROGRESS "+stable+" "+ticks+" "+farm.status()+" "+BrewRun.status()+" "+client.player.getPos());

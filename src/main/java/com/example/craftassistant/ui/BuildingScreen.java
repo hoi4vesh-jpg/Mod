@@ -112,17 +112,19 @@ public final class BuildingScreen extends Screen{
   rebuildPreview();
   int half=(w-4)/2,third=(w-8)/3;
   button(design.category+" ▾",left,0,half,()->{
-   var next=switch(design){case BAMBOO,CANE->Blueprint.Design.XP;case XP->Blueprint.Design.LOOT;case LOOT->Blueprint.Design.BLAZE;case BLAZE,BLAZE_WIDE->Blueprint.Design.HONEY;case HONEY,COMB->Blueprint.Design.BREW;case BREW,BREW_ROW,BREW_BANK,LINE->Blueprint.Design.SKY;case SKY->Blueprint.Design.HUT;default->Blueprint.Design.BAMBOO;};
+   var next=switch(design){case BAMBOO,CANE->Blueprint.Design.XP;case XP->Blueprint.Design.LOOT;case LOOT->Blueprint.Design.BLAZE;case BLAZE,BLAZE_WIDE->Blueprint.Design.HONEY;case HONEY,COMB->Blueprint.Design.AUTO_SPEED;case AUTO_SPEED,BREW,BREW_ROW,BREW_BANK,LINE->Blueprint.Design.SKY;case SKY->Blueprint.Design.HUT;default->Blueprint.Design.BAMBOO;};
    message="Выбран проект";select(next);
   });
-  button(design.label+" ▾",left+half+4,0,half,()->{message="Выбран проект";select(switch(design){case BAMBOO->Blueprint.Design.CANE;case CANE->Blueprint.Design.BAMBOO;case HONEY->Blueprint.Design.COMB;case COMB->Blueprint.Design.HONEY;case BLAZE->Blueprint.Design.BLAZE_WIDE;case BLAZE_WIDE->Blueprint.Design.BLAZE;case BREW->Blueprint.Design.BREW_ROW;case BREW_ROW->Blueprint.Design.BREW_BANK;case BREW_BANK->Blueprint.Design.LINE;case LINE->Blueprint.Design.BREW;case HUT->Blueprint.Design.LODGE;case LODGE->Blueprint.Design.HUT;default->design;});});
-  if(design.brewing())button("Варить скорость II",left,1,half,()->message=com.example.craftassistant.farm.BrewRun.start(client,preview));
+  button(design.label+" ▾",left+half+4,0,half,()->{message="Выбран проект";select(switch(design){case BAMBOO->Blueprint.Design.CANE;case CANE->Blueprint.Design.BAMBOO;case HONEY->Blueprint.Design.COMB;case COMB->Blueprint.Design.HONEY;case BLAZE->Blueprint.Design.BLAZE_WIDE;case BLAZE_WIDE->Blueprint.Design.BLAZE;case BREW->Blueprint.Design.BREW_ROW;case BREW_ROW->Blueprint.Design.BREW_BANK;case BREW_BANK->Blueprint.Design.LINE;case LINE->Blueprint.Design.AUTO_SPEED;case AUTO_SPEED->Blueprint.Design.BREW;case HUT->Blueprint.Design.LODGE;case LODGE->Blueprint.Design.HUT;default->design;});});
+  if(design==Blueprint.Design.AUTO_SPEED)button("Загрузка",left,1,half,()->{message="На 3 бутылки • 1 нарост, 1 сахар, 1 светопыль + топливо в стойку";visible=true;});
+  else if(design.brewing())button("Варить скорость II",left,1,half,()->message=com.example.craftassistant.farm.BrewRun.start(client,preview));
   else if(design==Blueprint.Design.SKY)button(drawing.dimensions()+" • Размер",left,1,half,()->{
    if(origin==null)anchorHere();
    if(origin!=null&&!CraftAssistantClient.FARM.hasJob()){visible=true;worldEditor=this;Arrays.fill(pressed,false);client.setScreen(null);}
   });
   else button(((design.mobs()||design.blaze())?"Спавнеры":design==Blueprint.Design.CANE&&longCane?"Длина ×4":"Модули")+"  "+modules+" / "+design.limit(),left,1,half,()->{modules=modules%design.limit()+1;refresh();});
-  button("Материалы проекта",left+half+4,1,half,()->client.setScreen(new BuildingBlocksScreen(this,drawing,choices->{
+  if(design==Blueprint.Design.AUTO_SPEED)button("Подсказки в мире",left+half+4,1,half,()->{visible=true;message="Наведи прицел на выбрасыватели • до 27 бутылок за загрузку";});
+  else button("Материалы проекта",left+half+4,1,half,()->client.setScreen(new BuildingBlocksScreen(this,drawing,choices->{
    palette.clear();palette.putAll(choices);
    material=choices.getOrDefault(BuildPalette.Role.FRAME,material);
    soil=choices.getOrDefault(BuildPalette.Role.CANE_SOIL,soil);

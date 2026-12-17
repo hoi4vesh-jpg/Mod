@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.103
+
+- Add a vanilla Speed II machine with a bottle cutoff, timed output, automatic repeater calibration and port labels. The brewer runs without Craft Assistant after one button press.
+
 ## 0.1.0-alpha.102
 
 - Add in-world resizable sky garden shells with service stairs, galleries and staged supply trips.

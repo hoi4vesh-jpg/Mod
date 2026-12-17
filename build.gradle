@@ -6,7 +6,7 @@ plugins {
 }
 
 group = 'com.legend'
-version = '0.1.0-alpha.102'
+version = '0.1.0-alpha.103'
 base { archivesName = 'craft-assistant-mc1.20' }
 
 repositories {
@@ -89,6 +89,7 @@ if (project.hasProperty('craftAssistantRepairTest')) {
     }
     loom.runs.client {
         vmArg "-Dfabric.addMods=${fixtureJar.get().archiveFile.get().asFile.absolutePath}"
+        if (project.hasProperty('machineTest')) vmArg '-Dcraftassistant.machine=true'
         programArgs '--quickPlaySingleplayer', 'RepairFixture'
     }
     tasks.named('runClient') {

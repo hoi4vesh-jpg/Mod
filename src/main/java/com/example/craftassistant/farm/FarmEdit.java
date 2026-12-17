@@ -144,6 +144,8 @@ public final class FarmEdit {
      ctx.drawItem(focus.item().getDefaultStack(),x,y+8);x+=21;
      String name=focus.block().getName().getString()+(focus.facing()==null?"":" • "+switch(focus.facing()){
       case NORTH->"север";case SOUTH->"юг";case EAST->"восток";case WEST->"запад";case UP->"вверх";case DOWN->"вниз";});
+     if(!shown.port(focus).isEmpty())name=shown.port(focus);
+     if(focus.block()==Blocks.REPEATER)name+=" • "+focus.delay();
      ctx.drawTextWithShadow(c.textRenderer,c.textRenderer.trimToWidth(name,w-31),x,y+5,0xFFFFFFFF);
     }else ctx.drawTextWithShadow(c.textRenderer,shown.design.label,x,y+5,0xFFFFFFFF);
     String detail=focus==null?"Наведи на макет":(occupied?"Занято • ":"")+focus.pos().toShortString();
@@ -198,7 +200,12 @@ public final class FarmEdit {
      var pos=cell.pos();
      if(!c.world.isChunkLoaded(pos))continue;
      var state=c.world.getBlockState(pos);
-     if(cell.matches(state)){complete++;continue;}
+     if(cell.matches(state)){
+      complete++;
+      if(blueprint.design==Blueprint.Design.AUTO_SPEED&&c.crosshairTarget instanceof net.minecraft.util.hit.BlockHitResult aim
+          &&aim.getBlockPos().equals(pos)&&!blueprint.port(cell).isEmpty()){focus=cell;nearest=-1;occupied=false;}
+      continue;
+     }
      if(pos.getSquaredDistance(c.player.getBlockPos())>=(blueprint.design==Blueprint.Design.SKY?16384:4096)||
         BuildingScreen.slice()>=0&&pos.getY()-blueprint.origin.getY()!=BuildingScreen.slice())continue;
      boolean conflict=!state.isReplaceable();

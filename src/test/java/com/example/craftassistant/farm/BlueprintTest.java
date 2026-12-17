@@ -6,6 +6,27 @@ import org.junit.jupiter.api.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class BlueprintTest {
+ @Test void autonomousBrewerHasIsolatedWaterAndOrientedTimingLoop(){
+  for(int turn=0;turn<4;turn++)for(boolean mirror:new boolean[]{false,true}){
+   var p=Blueprint.create(Blueprint.Design.AUTO_SPEED,1,Blocks.STONE,BlockPos.ORIGIN,turn,mirror,Blocks.SAND);
+   assertEquals(769,p.cells().size());
+   assertEquals(214,p.cells().stream().filter(c->c.block()==Blocks.REPEATER).count());
+   var stand=p.position(0,4,0);
+   assertEquals(Blocks.BREWING_STAND,p.at(stand).block());
+   assertEquals(Blocks.GLASS,p.at(p.position(-1,4,2)).block());
+   assertFalse(p.design.brewing());
+   for(var c:p.cells()){
+    if(c.block()==Blocks.DISPENSER)assertEquals(Blocks.WATER,p.at(c.pos().offset(c.facing())).block());
+    if(c.block()==Blocks.REPEATER){
+     var state=Blocks.REPEATER.getDefaultState().with(net.minecraft.block.RepeaterBlock.FACING,c.facing());
+     assertEquals(c.delay()==1,c.matches(state));
+     assertTrue(c.matches(state.with(net.minecraft.block.RepeaterBlock.DELAY,c.delay())));
+     assertNotNull(p.at(c.pos().down()));
+    }
+   }
+  }
+ }
+
  @Test void skyBox(){
   for(int r=0;r<4;r++){
    var box=Blueprint.create(Blueprint.Design.SKY,Blueprint.size(50,50,14),Blocks.DIRT,BlockPos.ORIGIN,r,true,Blocks.SAND);

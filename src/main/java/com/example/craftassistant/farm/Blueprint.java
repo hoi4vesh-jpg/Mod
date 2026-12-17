@@ -13,6 +13,7 @@ public final class Blueprint {
   HONEY("Пчёлы","Пчёлы • мёд"),COMB("Пчёлы","Пчёлы • соты"),
   BLAZE("Ифриты","Ифриты • компактная камера"),BLAZE_WIDE("Ифриты","Ифриты • широкая камера"),
   BREW("Зельеварение","Одна стойка • 3"),BREW_ROW("Зельеварение","Ряд • 9 зелий"),BREW_BANK("Зельеварение","Два ряда • 18 зелий"),
+  AUTO_SPEED("Зельеварение","Редстоун • скорость II"),
   SKY("Коробки","Воздушный сад"),LINE("Зельеварение","Автолиния • скорость II"),
   HUT("Дома","Садовый домик"),LODGE("Дома","Мастерская");
   public final String category,label;
@@ -24,6 +25,7 @@ public final class Blueprint {
   public boolean brewing(){return this==LINE||this==BREW||this==BREW_ROW||this==BREW_BANK;}
   public int limit(){return this==SKY?646424:plants()?8:bees()?4:this==BLAZE_WIDE?3:mobs()?3:1;}
   public String setup(){return switch(this){
+   case AUTO_SPEED -> "38 × 27 × 8 • загрузи припасы и нажми дубовую кнопку один раз";
    case LINE -> "Вход слева, выход справа • встань между стойкой и водой";
    case SKY -> "Габариты • в режиме движения меняй размер клавишами 1–6";
    case BREW,BREW_ROW,BREW_BANK -> "На стойку • 3 воды, огненный порошок, нарост, сахар, светопыль";
@@ -33,7 +35,11 @@ public final class Blueprint {
    default -> "";
   };}
  }
- public record Cell(BlockPos pos,Block block,Direction facing,int phase){
+ public record Cell(BlockPos pos,Block block,Direction facing,int phase,int delay){
+  public Cell(BlockPos pos,Block block,Direction facing,int phase){this(pos,block,facing,phase,1);}
+  public boolean adjust(BlockState s){
+   return block==Blocks.REPEATER&&s.isOf(block)&&s.get(RepeaterBlock.FACING)==facing&&s.get(RepeaterBlock.DELAY)!=delay;
+  }
   public Item item(){return block==Blocks.WATER?Items.WATER_BUCKET:block.asItem();}
   public boolean matches(BlockState s){
    if(block==Blocks.WATER)return s.isOf(block)&&s.getFluidState().isStill();
@@ -43,6 +49,8 @@ public final class Blueprint {
    if(block instanceof FenceGateBlock)return s.get(FenceGateBlock.OPEN);
    if(block instanceof CampfireBlock)return s.get(CampfireBlock.LIT);
    if(block instanceof SlabBlock)return s.get(SlabBlock.TYPE)==net.minecraft.block.enums.SlabType.BOTTOM;
+   if(block==Blocks.REPEATER)return s.get(RepeaterBlock.FACING)==facing&&s.get(RepeaterBlock.DELAY)==delay;
+   if(block==Blocks.OAK_BUTTON)return s.get(ButtonBlock.FACE)==net.minecraft.block.enums.BlockFace.FLOOR;
    if(facing==null)return true;
    if(block==Blocks.COMPARATOR)return s.get(ComparatorBlock.FACING)==facing;
    if(block instanceof BeehiveBlock)return s.get(BeehiveBlock.FACING)==facing;
@@ -106,6 +114,7 @@ public final class Blueprint {
   else if(design.mobs())plan.chamber();
   else if(design.bees())plan.apiary();
   else if(design.blaze())plan.blazeRoom();
+  else if(design==Design.AUTO_SPEED)plan.machine();
   else if(design==Design.SKY)plan.garden();
   else if(design==Design.LINE){
    plan.put(0,0,0,FRAME);plan.put(0,1,0,Blocks.BREWING_STAND);
@@ -135,6 +144,44 @@ public final class Blueprint {
  public int depth(){return modules/100%100;}
  public int height(){return modules%100;}
  public String dimensions(){return width()+" × "+depth()+" × "+height();}
+ private static class Machine {
+  static final List<Cell> PARTS=read();
+  private static List<Cell> read(){
+   try(var input=new java.io.BufferedReader(new java.io.InputStreamReader(
+       Objects.requireNonNull(Blueprint.class.getResourceAsStream("/speed-machine.txt")),java.nio.charset.StandardCharsets.UTF_8))){
+    var parts=new ArrayList<Cell>();
+    for(String line:input.lines().toList()){
+     var a=line.split(" ");
+     var pos=new BlockPos(Integer.parseInt(a[0]),Integer.parseInt(a[1]),Integer.parseInt(a[2]));
+     var block=net.minecraft.registry.Registries.BLOCK.get(new net.minecraft.util.Identifier("minecraft",a[3]));
+     int phase=block==Blocks.WATER?90:block==Blocks.OAK_BUTTON?100:10*pos.getY()+1;
+     parts.add(new Cell(pos,block,Direction.byName(a[4]),phase,Integer.parseInt(a[5])));
+    }
+    return List.copyOf(parts);
+   }catch(java.io.IOException ex){throw new java.io.UncheckedIOException(ex);}
+  }
+ }
+ private void machine(){
+  for(var part:Machine.PARTS){
+   var q=part.pos();var p=position(q.getX(),q.getY(),q.getZ());
+   cells.put(p,new Cell(p,part.block(),direction(part.facing()),part.phase(),part.delay()));
+  }
+ }
+ public String port(Cell cell){
+  if(design!=Design.AUTO_SPEED)return "";
+  var p=cell.pos();
+  if(cell.block()==Blocks.DROPPER){
+   if(p.equals(position(-1,5,4)))return "Пустые бутылочки • кратно 3";
+   if(p.equals(position(-1,5,0)))return "Адский нарост";
+   if(p.equals(position(0,5,-1)))return "Сахар";
+   return "Светопыль";
+  }
+  if(cell.block()==Blocks.BREWING_STAND)return "Топливо • огненный порошок";
+  if(cell.block()==Blocks.BARREL)return "Выход • скорость II";
+  if(cell.block()==Blocks.OAK_BUTTON)return "Пуск • нажать один раз";
+  if(cell.block()==Blocks.DISPENSER)return "Раздатчик • оставить пустым";
+  return "";
+ }
  private void garden(){
   int w=width(),d=depth(),top=height()-1;
   if(size(w,d,height())!=modules)throw new IllegalArgumentException("Размер коробки");
