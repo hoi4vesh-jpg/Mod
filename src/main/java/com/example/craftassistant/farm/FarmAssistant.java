@@ -523,7 +523,7 @@ public final class FarmAssistant {
   }
   if(find(c,FarmAssistant::buildReturn)<0){finish(c,completion+" • инвентарь разгружен");return;}
   if(config.construction(scope).isEmpty()){finish(c,completion+" • сундук стройматериалов не назначен");return;}
-  if(!visitChest(c,false,"",false))pause(c,completion+" • нужен свободный доступный сундук для выгрузки");
+  if(!visitChest(c,false,"",false))finish(c,completion+" • нет места на складе, остатки в инвентаре");
  }
  private void restoreSlot(MinecraftClient c){
   if(c.player!=null&&c.world==world)c.player.getInventory().selectedSlot=originalSlot;
@@ -1586,7 +1586,7 @@ public final class FarmAssistant {
       travel=Travel.ESCAPE;status="Выхожу из ямы";return;
      }
      if(travel==Travel.TASK||travel==Travel.ASIDE||travel==Travel.ESCAPE){skip(c,"Нет маршрута к грядке");return;}
-     if(travel==Travel.CHEST){if(fetchingMeal||seekingHoe&&needHoe&&constructionItem==null)closeChest(c,true);else if(constructionItem!=null){if(builder!=null)builder.deferSupplies(c);fetchingMeal=fetchingBuildTool=false;constructionItem=null;stage=Stage.SCAN;}else if(clearBackpack||buildUnloading)closeChest(c,true);else if(!returning&&!supply){if(clearUnloadPassage(c))return;storageNotice(c);closeChest(c,false);}else pause(c,"Нет маршрута к сундуку: "+walk.failure());return;}
+     if(travel==Travel.CHEST){if(fetchingMeal||seekingHoe&&needHoe&&constructionItem==null)closeChest(c,true);else if(constructionItem!=null){if(builder!=null)builder.deferSupplies(c);fetchingMeal=fetchingBuildTool=false;constructionItem=null;stage=Stage.SCAN;}else if(clearBackpack||buildUnloading)closeChest(c,true);else if(!returning&&!supply){if(clearUnloadPassage(c))return;storageNotice(c);closeChest(c,false);}else if(returning)finish(c,completion+" • склад недоступен, остатки в инвентаре");else pause(c,"Нет маршрута к сундуку: "+walk.failure());return;}
      if(travel==Travel.DROP){missedDrops.put(dropPos,c.world.getTime()+200);seekingDrop=null;stage=Stage.PICKUP;return;}
     }
     if(travel==Travel.FIELD_CENTER){stage=Stage.SCAN;}
@@ -1595,7 +1595,7 @@ public final class FarmAssistant {
      if(chestValid(c,chestPos)&&chestHit(c,chestPos)!=null)openChest(c,chestPos);
      else closeChest(c,true);
     }
-    else if(travel==Travel.CHEST){if(!visitChest(c,supply,wantedSeed,needHoe)){if(constructionItem!=null){fetchingMeal=fetchingBuildTool=false;constructionItem=null;stage=Stage.SCAN;}else if(clearBackpack||buildUnloading)closeChest(c,true);else if(!returning&&!supply){storageNotice(c);closeChest(c,true);}else pause(c,"Сундук недоступен");}}
+    else if(travel==Travel.CHEST){if(!visitChest(c,supply,wantedSeed,needHoe)){if(constructionItem!=null){fetchingMeal=fetchingBuildTool=false;constructionItem=null;stage=Stage.SCAN;}else if(clearBackpack||buildUnloading)closeChest(c,true);else if(!returning&&!supply){storageNotice(c);closeChest(c,true);}else if(returning)finish(c,completion+" • склад недоступен, остатки в инвентаре");else pause(c,"Сундук недоступен");}}
     else if(travel==Travel.DROP){stage=Stage.PICKUP;pickupWaiting=true;delay=6;}
     else {if(travel==Travel.TASK){chooseReachedTask(c);harvestOnArrival(c);}stage=Stage.ACT;}
    }

@@ -765,6 +765,7 @@ public final class RepairScenario implements ClientModInitializer {
    if(!started){
     if(stable==3&&client.player.getY()<100)return;
     if(client.currentScreen!=null||client.player.getInventory().count(stable==0?Items.WATER_BUCKET:Items.GLASS)==0)return;
+    if(stable==3)farm.config().chest(StorageConfig.scope(client),new BlockPos(255,101,0),true,true);
     String issue=farm.applyBlueprint(client,plan);
     if(!issue.isEmpty())throw new IllegalStateException(issue);
     started=true;return;
@@ -805,7 +806,12 @@ public final class RepairScenario implements ClientModInitializer {
    for(int x=255;x<258;x++)for(int z=-2;z<3;z++)level.setBlockState(new BlockPos(x,100,z),Blocks.STONE.getDefaultState());
    actor.teleport(level,256.5,101,.5,0,0);
    var bag=actor.getInventory();bag.clear();
-   for(int n=0;n<8;n++)bag.setStack(n,new ItemStack(n<4?Items.COBBLESTONE:Items.GLASS,64));
+   var depot=new BlockPos(255,101,0);
+   level.setBlockState(depot,Blocks.CHEST.getDefaultState());
+   var chest=(net.minecraft.inventory.Inventory)level.getBlockEntity(depot);
+   for(int n=0;n<8;n++)chest.setStack(n,new ItemStack(n<4?Items.COBBLESTONE:Items.GLASS,64));
+   bag.setStack(0,new ItemStack(Items.COBBLESTONE,12));
+   bag.setStack(1,new ItemStack(Items.GLASS,2));
    actor.currentScreenHandler.sendContentUpdates();fixtureReady=true;
   });
 
