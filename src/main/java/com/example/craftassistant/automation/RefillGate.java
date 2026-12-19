@@ -44,7 +44,14 @@ public final class RefillGate {
         return low;
     }
 
-    private int batch(ScreenHandler h,List<Integer> sources){
+    public boolean canRepeat(ScreenHandler h,net.minecraft.inventory.Inventory inventory){
+        if(h!=owner.get()||!h.getCursorStack().isEmpty())return false;
+        var stacks=new ArrayList<ItemStack>();
+        for(int i=0;i<Math.min(36,inventory.size());i++)stacks.add(inventory.getStack(i));
+        return batch(h,stacks)>0;
+    }
+
+    private int batch(ScreenHandler h,List<ItemStack> sources){
         int maximum=64;
         boolean any=false;
         for(int i=0;i<pattern.length;i++){
@@ -54,8 +61,7 @@ public final class RefillGate {
             if(wanted.isEmpty())continue;
             any=true;
             int stock=0;
-            for(int source:sources){
-                var stack=h.getSlot(source).getStack();
+            for(var stack:sources){
                 if(ItemStack.canCombine(stack,wanted))stock+=stack.getCount();
             }
             var counts=new java.util.ArrayList<Integer>();
@@ -78,7 +84,7 @@ public final class RefillGate {
         var sources=new ArrayList<Integer>();
         for(var slot:h.slots)if(slot.inventory==c.player.getInventory()&&slot.getIndex()>=0&&slot.getIndex()<36
                 &&slot.hasStack()&&slot.canTakeItems(c.player))sources.add(slot.id);
-        int n=batch(h,sources);
+        int n=batch(h,sources.stream().map(i->h.getSlot(i).getStack()).toList());
         if(n==0){InventoryEvents.record("refill incomplete sync="+h.syncId);cancel();return;}
         for(int source:sources){
             var held=h.getSlot(source).getStack().copy();
