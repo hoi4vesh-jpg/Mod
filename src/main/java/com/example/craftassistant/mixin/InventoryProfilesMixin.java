@@ -23,10 +23,10 @@ abstract class InventoryProfilesMixin {
             return;
         }
         var table=player.currentScreenHandler;
-        if((table instanceof CraftingScreenHandler || table instanceof PlayerScreenHandler)
-                && !RefillGate.MANUAL.canRepeat(table,player.getInventory())){
-            InventoryEvents.record("recipe blocked incomplete sync="+table.syncId);
-            cir.setReturnValue(false);
-        }else InventoryEvents.record("recipe allowed sync="+table.syncId);
+        if(table instanceof CraftingScreenHandler || table instanceof PlayerScreenHandler){
+            boolean scheduled=RefillGate.MANUAL.request(table);
+            if(scheduled)InventoryEvents.record("refill scheduled sync="+table.syncId);
+            cir.setReturnValue(scheduled);
+        }
     }
 }

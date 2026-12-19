@@ -142,6 +142,7 @@ public final class CraftAssistantClient implements ClientModInitializer {
                     QUICK_AUTOMATION.armQuickCraft(client, quickRecipe);
                 }
             }
+            com.example.craftassistant.automation.RefillGate.MANUAL.tick(client);
             com.example.craftassistant.farm.FarmEdit.tick(client);
             com.example.craftassistant.storage.StorageEdit.tick(client);
             if(FARM.hasJob()) FARM.tick(client);
@@ -233,6 +234,7 @@ public final class CraftAssistantClient implements ClientModInitializer {
     }
 
     private static void stopAll(MinecraftClient client) {
+        com.example.craftassistant.automation.RefillGate.MANUAL.cancel();
         BrewRun.stop(client);
         CraftChestPicker.cancel();
         AUTOMATION.stop(client);

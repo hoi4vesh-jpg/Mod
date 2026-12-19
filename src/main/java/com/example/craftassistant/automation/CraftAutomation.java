@@ -2,6 +2,7 @@ package com.example.craftassistant.automation;
 
 import com.example.craftassistant.data.RecipeDefinition;
 import com.example.craftassistant.storage.StorageConfig;
+import com.example.craftassistant.storage.WarehouseWalk;
 import com.example.craftassistant.storage.InventorySync;
 import com.example.craftassistant.storage.StorageAssistant;
 import com.example.craftassistant.data.RecipeStore;
@@ -458,6 +459,7 @@ public final class CraftAutomation {
         if (client.currentScreen instanceof net.minecraft.client.gui.screen.GameMenuScreen
                 && !client.isInSingleplayer()) client.setScreen(null);
 
+        if(walkingTo!=null){advanceWalk(client);return;}
         if(chestPortion!=null){
             if(!isVerifiedResourceHandler(client)||!chestPortion.valid(client.player.currentScreenHandler)){
                 chestPortion=null;
@@ -635,7 +637,7 @@ public final class CraftAutomation {
                 }
                 if (tableOpenCooldown <= 0) {
                     if (!tryOpenNearbyCraftingTable(client)) {
-                        status = "Верстак не найден в радиусе взаимодействия. Подойди к нему.";
+                        status = "Ищу доступный верстак • радиус 16, высота ±8";
                     }
                     tableOpenCooldown = 12;
                 } else {
@@ -1403,6 +1405,17 @@ public final class CraftAutomation {
             var ready=CraftPlanner.createInventoryFirst(store.all(),stock,selectedTargetRecipe,requestedAmount);
             if(ready.steps().isEmpty() || CraftPlanner.directCrafts(ready.steps().get(0).recipe(),stock)<1)
                 return false;
+            var first=ready.steps().get(0).recipe();
+            long available=CraftPlanner.directCrafts(first,stock);
+            long outstanding=order==null?requestedAmount:order.outstanding();
+            if(outstanding>2&&!RecipeStore.signature(first).equals(RecipeStore.signature(selectedTargetRecipe)))
+                outstanding=Long.MAX_VALUE;
+            if(boundChests(client).size()>1&&SupplyHistory.topUp(available,producerGridLimit(first),outstanding,
+                    36-occupiedInventorySlots(client.player),chestCandidates.size()-chestIndex,allResourcesFound())){
+                status="Дополняю партию • "+available+" • следующий сундук";
+                loadLog("CRAFT_TOP_UP available="+available+" next="+chestIndex+" chest="+productiveChest);
+                return false;
+            }
             // Do not change the ongoing material pass unless the replacement
             // plan actually has a complete, physically available first recipe.
             plan=ready.steps();
@@ -1455,6 +1468,14 @@ public final class CraftAutomation {
             BlockPos pos = chestCandidates.get(chestIndex);
             BlockEntity blockEntity = client.world.getBlockEntity(pos);
             var bound=boundChests(client);
+            if(!bound.isEmpty()&&bound.contains(pos)&&knownSupply(client,pos,32)
+                    &&(!validSupply(client,pos)||client.player.getEyePos().squaredDistanceTo(Vec3d.ofCenter(pos))>20.25)){
+                if(retryPath.getOrDefault(pos,0)<=taskTicks){
+                    approach(client,pos);
+                    return;
+                }
+                chestIndex++;continue;
+            }
             if (!(blockEntity instanceof Inventory) || !validSupply(client,pos) || (!bound.isEmpty()&&!bound.contains(pos))) {
                 containerPassContainersVisited++;
                 chestIndex++;
@@ -1462,6 +1483,7 @@ public final class CraftAutomation {
             }
 
             containerPassContainersVisited++;
+            if(!bound.isEmpty())supplyHistory.visited(pos,taskTicks);
             BlockHitResult hit = new BlockHitResult(
                     new Vec3d(pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5),
                     Direction.UP, pos, false);
@@ -1624,7 +1646,9 @@ public final class CraftAutomation {
     }
 
     private void pauseOrUseContainers(MinecraftClient client, String reason) {
-        writeDiagnostic(client, "CA-PICKAXE-PAUSE", reason);
+        if(reason.startsWith("CA-PICKAXE-HAND")&&store.getResourceSource().followsPickaxeWithContainers())
+            loadLog("CRAFT_SOURCE_SKIP "+reason);
+        else writeDiagnostic(client, "CA-PICKAXE-PAUSE", reason);
         verifiedPickaxeHandler = null;
         if (client.currentScreen == null && craftAfterPickaxe(client)) return;
         if (store.getResourceSource().followsPickaxeWithContainers()
@@ -2068,8 +2092,11 @@ public final class CraftAutomation {
     }
 
     public static boolean validSupply(MinecraftClient client,BlockPos pos){
+        return knownSupply(client,pos,5);
+    }
+    private static boolean knownSupply(MinecraftClient client,BlockPos pos,int radius){
         if(client.player==null||client.world==null||!client.world.isChunkLoaded(pos)
-                ||client.player.squaredDistanceTo(Vec3d.ofCenter(pos))>25.0
+                ||client.player.squaredDistanceTo(Vec3d.ofCenter(pos))>radius*radius
                 ||!StorageAssistant.container(client,pos)||!(client.world.getBlockEntity(pos) instanceof Inventory))return false;
         String farmScope=StorageConfig.scope(client);
         var farmConfig=com.example.craftassistant.CraftAssistantClient.FARM.config();
@@ -2082,9 +2109,9 @@ public final class CraftAutomation {
         var bound=boundChests(client);
         if(!bound.isEmpty()){
             List<BlockPos> chosen=new ArrayList<>();
-            for(var pos:bound)if(validSupply(client,pos) && !chosen.contains(StorageAssistant.otherChestHalf(client,pos)))
+            for(var pos:bound)if(knownSupply(client,pos,32) && !chosen.contains(StorageAssistant.otherChestHalf(client,pos)))
                 chosen.add(pos);
-            return chosen;
+            return supplyHistory.pinned(chosen,taskTicks);
         }
         var choices=supplyChoices(client,radius);
         var wanted=new java.util.HashSet<String>();
@@ -3382,33 +3409,60 @@ public final class CraftAutomation {
                 && slot.getMaxItemCount(cursor) > existing.getCount();
     }
 
+    private final WarehouseWalk craftWalk=new WarehouseWalk().farmSafe();
+    private BlockPos walkingTo;
+    private Stage walkingStage;
+    private int walkUntil;
+    private final Map<BlockPos,Integer> retryPath=new java.util.HashMap<>();
+
+    private boolean approach(MinecraftClient client,BlockPos pos){
+        if(!client.player.currentScreenHandler.getCursorStack().isEmpty()
+                ||!craftWalk.begin(client,List.of(pos)))return false;
+        walkingTo=pos;walkingStage=stage;walkUntil=taskTicks+320;
+        status=(stage==Stage.WAITING_FOR_TABLE?"Иду к верстаку • ":"Иду к сундуку • ")+pos.toShortString();
+        loadLog("CRAFT_WALK stage="+stage+" target="+pos+" from="+client.player.getBlockPos());
+        return true;
+    }
+
+    private void advanceWalk(MinecraftClient client){
+        var target=walkingTo;
+        if(stage!=walkingStage||client.currentScreen!=null||client.player.currentScreenHandler!=client.player.playerScreenHandler
+                ||!client.player.currentScreenHandler.getCursorStack().isEmpty()){
+            craftWalk.stop(client);walkingTo=null;return;
+        }
+        var result=taskTicks>=walkUntil?WarehouseWalk.Result.BLOCKED:craftWalk.tick(client);
+        if(result==WarehouseWalk.Result.WALKING)return;
+        craftWalk.stop(client);walkingTo=null;tableOpenCooldown=0;
+        if(result==WarehouseWalk.Result.BLOCKED){
+            retryPath.put(target,taskTicks+100);
+            status="Нет подхода • "+target.toShortString()+" • ищу другой путь";
+            loadLog("CRAFT_PATH_BLOCKED target="+target+" reason="+craftWalk.failure());
+        }else loadLog("CRAFT_ARRIVED target="+target+" feet="+client.player.getBlockPos());
+    }
+
     private boolean tryOpenNearbyCraftingTable(MinecraftClient client) {
-        if (client.player == null || client.world == null || client.interactionManager == null) return false;
-        BlockPos center = client.player.getBlockPos();
-        BlockPos nearest = null;
-        double nearestDistance = Double.MAX_VALUE;
-        int radius = 5;
-        for (int dx = -radius; dx <= radius; dx++) {
-            for (int dy = -radius; dy <= radius; dy++) {
-                for (int dz = -radius; dz <= radius; dz++) {
-                    if (dx * dx + dy * dy + dz * dz > radius * radius) continue;
-                    BlockPos pos = center.add(dx, dy, dz);
-                    if (!(client.world.getBlockState(pos).getBlock() instanceof CraftingTableBlock)) continue;
-                    double distance = client.player.squaredDistanceTo(Vec3d.ofCenter(pos));
-                    // If the previous table ignored us, try another visible table.
-                    double score=distance+(pos.equals(lastTableAttempt)?26.0:0);
-                    if (distance <= 25.0 && score < nearestDistance && com.example.craftassistant.storage.WarehouseWalk.visible(client,client.player.getEyePos(),pos)!=null) {
-                        nearest = pos.toImmutable();
-                        nearestDistance = score;
-                    }
+        if(client.player==null||client.world==null||client.interactionManager==null)return false;
+        var center=client.player.getBlockPos();
+        var eye=client.player.getEyePos();
+        BlockPos fallback=null;
+        BlockHitResult hit=null;
+        double best=Double.MAX_VALUE,near=Double.MAX_VALUE;
+        for(var pos:BlockPos.iterate(center.add(-16,-8,-16),center.add(16,8,16))){
+            if(!client.world.isChunkLoaded(pos)||!(client.world.getBlockState(pos).getBlock() instanceof CraftingTableBlock)
+                   ||retryPath.getOrDefault(pos,0)>taskTicks)continue;
+            double distance=eye.squaredDistanceTo(Vec3d.ofCenter(pos));
+            double score=distance+(pos.equals(lastTableAttempt)?26:0);
+            if(distance<=25&&score<best){
+                var visible=WarehouseWalk.visible(client,eye,pos.toImmutable());
+                if(visible!=null&&eye.squaredDistanceTo(visible.getPos())<=20.25){
+                    hit=visible;best=score;continue;
                 }
             }
+            if(score<near){fallback=pos.toImmutable();near=score;}
         }
-        if (nearest == null) return false;
-        BlockHitResult hit = com.example.craftassistant.storage.WarehouseWalk.visible(client,client.player.getEyePos(),nearest);
-        if(hit==null)return false;
-        lastTableAttempt=nearest;
-        status="Открываю верстак "+nearest.toShortString();
+        if(hit==null)return fallback!=null&&approach(client,fallback);
+        lastTableAttempt=hit.getBlockPos();
+        status="Открываю верстак "+lastTableAttempt.toShortString();
         client.interactionManager.interactBlock(client.player, Hand.MAIN_HAND, hit);
         return true;
     }
@@ -3547,6 +3601,8 @@ public final class CraftAutomation {
             }
         }
         if(active)loadLog("CRAFT_END stage="+stage+" ticks="+taskTicks+" result="+newStatus);
+        if(walkingTo!=null)craftWalk.stop(MinecraftClient.getInstance());
+        walkingTo=null;retryPath.clear();tableOpenCooldown=0;
         order=null;
         gridRetries.reset();
         checkAfterChest=false;

@@ -35,6 +35,7 @@ public final class RepairScenario implements ClientModInitializer {
    if(System.currentTimeMillis()-launch>120000)throw new IllegalStateException("Fixture did not load. Screen "+client.currentScreen);
    return;
   }
+  if(Boolean.getBoolean("craftassistant.batch")){batch(client);return;}
   if(Boolean.getBoolean("craftassistant.wall")){wall(client);return;}
   if(Boolean.getBoolean("craftassistant.machine")){machine(client);return;}
   if(stage==15){production(client);return;}
@@ -756,6 +757,73 @@ public final class RepairScenario implements ClientModInitializer {
    lineBag.setStack(3,new ItemStack(Items.WATER_BUCKET));
    actor.currentScreenHandler.sendContentUpdates();fixtureReady=true;
   });
+ }
+ private void batch(MinecraftClient c){
+  var host=c.getServer();var uuid=c.player.getUuid();var craft=CraftAssistantClient.AUTOMATION;
+  var a=new BlockPos(-2,100,2);var b=new BlockPos(2,100,2);var table=new BlockPos(10,100,0);
+  if(++ticks>1000)throw new IllegalStateException("Batch timeout "+stage+" "+craft.status()+" pos="+c.player.getPos());
+  if(ticks==1){
+   host.execute(()->{
+    var w=host.getOverworld();var actor=host.getPlayerManager().getPlayer(uuid);
+    for(int x=-5;x<=14;x++)for(int z=-4;z<=5;z++)for(int y=99;y<=104;y++)
+     w.setBlockState(new BlockPos(x,y,z),(y==99?Blocks.STONE:Blocks.AIR).getDefaultState());
+    actor.changeGameMode(GameMode.SURVIVAL);actor.teleport(w,.5,100,.5,0,0);
+    actor.getInventory().clear();actor.currentScreenHandler.sendContentUpdates();
+    w.setBlockState(table,Blocks.CRAFTING_TABLE.getDefaultState());
+    for(var pos:new BlockPos[]{a,b}){
+     w.setBlockState(pos,Blocks.CHEST.getDefaultState());
+     var chest=(net.minecraft.inventory.Inventory)w.getBlockEntity(pos);
+     chest.setStack(0,new ItemStack(Items.GOLD_NUGGET,pos.equals(a)?9:54));chest.markDirty();
+    }
+    fixtureReady=true;
+   });
+   return;
+  }
+  if(!fixtureReady)return;
+  var h=c.player.currentScreenHandler;
+  var bag=c.player.getInventory();
+  if(!started){
+   if(c.currentScreen!=null||c.player.getBlockY()!=100||!StorageAssistant.container(c,b))return;
+   var recipe=compression(Items.GOLD_NUGGET,Items.GOLD_INGOT);
+   var store=CraftAssistantClient.STORE;store.add(recipe);
+   for(var pos:new BlockPos[]{a,b})store.bindCraftChest(StorageConfig.scope(c),recipe,pos);
+   craft.arm(c,recipe,7);started=true;return;
+  }
+  if(stage==0){
+   if(h instanceof net.minecraft.screen.CraftingScreenHandler&&bag.count(Items.GOLD_NUGGET)+9*bag.count(Items.GOLD_INGOT)<63)
+    throw new IllegalStateException("Left before collecting both inputs");
+   if(craft.isActive())return;
+   if(bag.count(Items.GOLD_INGOT)!=7||c.player.getX()<5)throw new IllegalStateException("Batch or walk failed "+craft.status());
+   System.out.println("BATCH_WALK_OK "+c.player.getPos());
+   if(!(h instanceof net.minecraft.screen.CraftingScreenHandler)){
+    if(ticks%10==0)c.interactionManager.interactBlock(c.player,net.minecraft.util.Hand.MAIN_HAND,WarehouseWalk.visible(c,c.player.getEyePos(),table));
+    return;
+   }
+   stage=1;
+   host.execute(()->{
+    var actor=host.getPlayerManager().getPlayer(uuid);var menu=actor.currentScreenHandler;
+    actor.getInventory().setStack(12,new ItemStack(Items.GOLD_NUGGET,64));
+    for(int i=1;i<=9;i++)menu.getSlot(i).setStack(new ItemStack(Items.GOLD_NUGGET));
+    menu.sendContentUpdates();
+   });
+   return;
+  }
+  if(stage==1){
+   if(bag.count(Items.GOLD_NUGGET)!=64||!h.getSlot(0).getStack().isOf(Items.GOLD_INGOT))return;
+   c.interactionManager.clickSlot(h.syncId,0,0,net.minecraft.screen.slot.SlotActionType.QUICK_MOVE,c.player);
+   try{
+    var type=Class.forName("org.anti_ad.mc.ipnext.event.ContinuousCraftingHandler$Monitor");
+    var ctor=type.getDeclaredConstructor(net.minecraft.screen.ScreenHandler.class);ctor.setAccessible(true);
+    var method=type.getDeclaredMethod("autoRefill");method.setAccessible(true);
+    method.invoke(ctor.newInstance(h));
+   }catch(ReflectiveOperationException e){throw new IllegalStateException(e);}
+   stage=2;stable=ticks;return;
+  }
+  if(stage==2&&ticks-stable>30){
+   if(!h.getCursorStack().isEmpty()||bag.count(Items.GOLD_NUGGET)!=1)throw new IllegalStateException("Wrong refill "+h.getCursorStack()+" remaining="+bag.count(Items.GOLD_NUGGET));
+   for(int i=1;i<=9;i++)if(h.getSlot(i).getStack().getCount()!=7)throw new IllegalStateException("Wrong cell "+i);
+   System.out.println("IPN_REFILL_OK 64 = 9x7 + 1");c.scheduleStop();
+  }
  }
  private void wall(MinecraftClient client){
   var host=client.getServer();var id=client.player.getUuid();var farm=CraftAssistantClient.FARM;

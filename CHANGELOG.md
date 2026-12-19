@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-alpha.106
+
+- Top up bulk orders across pinned containers and rotate recently visited sources. Route to workbenches and selected supplies with bounded retries.
+- Share exact vanilla drag and remainder handling with IPN manual refill. Check mixed capacities and keep the user cursor untouched.
+
 ## 0.1.0-alpha.105
 
 - Recover reachable dirt at the base after removing wall access, bound cleanup time and check the return of surplus bricks.

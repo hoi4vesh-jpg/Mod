@@ -26,5 +26,17 @@ final class SupplyHistory<T> {
         return ready.isEmpty()?candidates:ready;
     }
 
-    void clear(){seen.clear();}
+    private final Map<T,Integer> lastVisit=new HashMap<>();
+    void visited(T chest,int tick){lastVisit.put(chest,tick);}
+    List<T> pinned(List<T> candidates,int tick){
+        lastVisit.values().removeIf(t->tick-t>=400);
+        var ordered=new ArrayList<>(candidates);
+        ordered.sort(Comparator.comparingInt(c->lastVisit.getOrDefault(c,-1)));
+        return ordered;
+    }
+    static boolean topUp(long available,int limit,long outstanding,int free,int alternatives,boolean satisfied){
+        return alternatives>0 && !satisfied && free>=2 && outstanding>2
+                && available<Math.min(limit,outstanding);
+    }
+    void clear(){seen.clear();lastVisit.clear();}
 }
