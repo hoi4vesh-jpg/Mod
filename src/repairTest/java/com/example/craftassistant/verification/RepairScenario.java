@@ -633,9 +633,13 @@ public final class RepairScenario implements ClientModInitializer {
   System.out.println("COMPOSTERS_OK made="+inv.count(Items.COMPOSTER)+" peakLogs="+peakLogs+" ticks="+ticks);
   if(client.currentScreen!=null)client.player.closeHandledScreen();
   stage=13;ticks=0;started=false;fixtureReady=false;
+ }
+ private void prepareRefill(MinecraftClient client){
   var server=client.getServer();var uuid=client.player.getUuid();
   server.execute(()->{
    var player=server.getPlayerManager().getPlayer(uuid);
+   // The previous craft can still own the server handler after the client closes it.
+   if(fixtureReady||player.currentScreenHandler!=player.playerScreenHandler)return;
    player.getInventory().clear();
    server.getRecipeManager().get(new net.minecraft.util.Identifier("minecraft:brewing_stand")).ifPresent(recipe->player.unlockRecipes(java.util.List.of(recipe)));
    for(int i=9;i<17;i++)player.getInventory().setStack(i,new ItemStack(i<11?Items.BLAZE_ROD:Items.COBBLESTONE,i==10?63:64));
@@ -647,7 +651,8 @@ public final class RepairScenario implements ClientModInitializer {
  private boolean requestedRefill;
  private void refilledBrewing(MinecraftClient client){
   var craft=CraftAssistantClient.AUTOMATION;var inv=client.player.getInventory();
-  if(++ticks>450)throw new IllegalStateException("Refill timeout "+craft.status());
+  if(++ticks>450)throw new IllegalStateException("Refill timeout "+craft.status()+" ready="+fixtureReady+" menu="+client.currentScreen+" rods="+inv.count(Items.BLAZE_ROD)+" stone="+inv.count(Items.COBBLESTONE));
+  if(!fixtureReady&&ticks%5==0&&client.currentScreen==null)prepareRefill(client);
   if(!started){
    if(!fixtureReady||client.currentScreen!=null||inv.count(Items.BLAZE_ROD)!=127||inv.count(Items.COBBLESTONE)!=384)return;
    var base=CraftAssistantClient.STORE.findByOutput(new ItemStack(Items.BREWING_STAND));

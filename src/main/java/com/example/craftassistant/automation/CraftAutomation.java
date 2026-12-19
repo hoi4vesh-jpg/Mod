@@ -1468,8 +1468,10 @@ public final class CraftAutomation {
             BlockPos pos = chestCandidates.get(chestIndex);
             BlockEntity blockEntity = client.world.getBlockEntity(pos);
             var bound=boundChests(client);
-            if(!bound.isEmpty()&&bound.contains(pos)&&knownSupply(client,pos,32)
-                    &&(!validSupply(client,pos)||client.player.getEyePos().squaredDistanceTo(Vec3d.ofCenter(pos))>20.25)){
+            boolean selected=bound.contains(pos);
+            var visible=selected?WarehouseWalk.visible(client,client.player.getEyePos(),pos):null;
+            if(selected&&knownSupply(client,pos,32)&&visible==null
+                    &&client.player.getEyePos().squaredDistanceTo(Vec3d.ofCenter(pos))>20.25){
                 if(retryPath.getOrDefault(pos,0)<=taskTicks){
                     approach(client,pos);
                     return;
@@ -1484,7 +1486,7 @@ public final class CraftAutomation {
 
             containerPassContainersVisited++;
             if(!bound.isEmpty())supplyHistory.visited(pos,taskTicks);
-            BlockHitResult hit = new BlockHitResult(
+            BlockHitResult hit = visible!=null?visible:new BlockHitResult(
                     new Vec3d(pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5),
                     Direction.UP, pos, false);
             beforeChestSync=InventorySync.serial();
@@ -2092,7 +2094,8 @@ public final class CraftAutomation {
     }
 
     public static boolean validSupply(MinecraftClient client,BlockPos pos){
-        return knownSupply(client,pos,5);
+        return knownSupply(client,pos,5)||(knownSupply(client,pos,7)
+                &&WarehouseWalk.visible(client,client.player.getEyePos(),pos)!=null);
     }
     private static boolean knownSupply(MinecraftClient client,BlockPos pos,int radius){
         if(client.player==null||client.world==null||!client.world.isChunkLoaded(pos)
@@ -3416,7 +3419,7 @@ public final class CraftAutomation {
     private final Map<BlockPos,Integer> retryPath=new java.util.HashMap<>();
 
     private boolean approach(MinecraftClient client,BlockPos pos){
-        if(!client.player.currentScreenHandler.getCursorStack().isEmpty()
+        if(client.player==null||client.world==null||!client.player.currentScreenHandler.getCursorStack().isEmpty()
                 ||!craftWalk.begin(client,List.of(pos)))return false;
         walkingTo=pos;walkingStage=stage;walkUntil=taskTicks+320;
         status=(stage==Stage.WAITING_FOR_TABLE?"Иду к верстаку • ":"Иду к сундуку • ")+pos.toShortString();
@@ -3426,7 +3429,7 @@ public final class CraftAutomation {
 
     private void advanceWalk(MinecraftClient client){
         var target=walkingTo;
-        if(stage!=walkingStage||client.currentScreen!=null||client.player.currentScreenHandler!=client.player.playerScreenHandler
+        if(client.player==null||client.world==null||stage!=walkingStage||client.currentScreen!=null||client.player.currentScreenHandler!=client.player.playerScreenHandler
                 ||!client.player.currentScreenHandler.getCursorStack().isEmpty()){
             craftWalk.stop(client);walkingTo=null;return;
         }
