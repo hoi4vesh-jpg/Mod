@@ -18,6 +18,9 @@ abstract class CraftCaptureMixin {
         var h=player.currentScreenHandler;
         com.example.craftassistant.diagnostics.InventoryEvents.click(h,slot,button,action.name());
         if(slot==0 && sync==h.syncId && (h instanceof CraftingScreenHandler || h instanceof PlayerScreenHandler)
-                && !h.getSlot(0).getStack().isEmpty())RefillGate.MANUAL.capture(h);
+                && !h.getSlot(0).getStack().isEmpty()){
+            if(com.example.craftassistant.diagnostics.InventoryEvents.blocked())RefillGate.MANUAL.cancel();
+            else RefillGate.MANUAL.capture(h);
+        }
     }
 }

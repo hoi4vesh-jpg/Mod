@@ -811,14 +811,10 @@ public final class RepairScenario implements ClientModInitializer {
    return;
   }
   if(stage==1){
+   if(ticks%40==0)System.out.println("MANUAL_WAIT "+h.syncId+" stock="+bag.count(Items.GOLD_NUGGET)+" result="+h.getSlot(0).getStack());
    if(bag.count(Items.GOLD_NUGGET)!=64||!h.getSlot(0).getStack().isOf(Items.GOLD_INGOT))return;
    c.interactionManager.clickSlot(h.syncId,0,0,net.minecraft.screen.slot.SlotActionType.QUICK_MOVE,c.player);
-   try{
-    var type=Class.forName("org.anti_ad.mc.ipnext.event.ContinuousCraftingHandler$Monitor");
-    var ctor=type.getDeclaredConstructor(net.minecraft.screen.ScreenHandler.class);ctor.setAccessible(true);
-    var method=type.getDeclaredMethod("autoRefill");method.setAccessible(true);
-    method.invoke(ctor.newInstance(h));
-   }catch(ReflectiveOperationException e){throw new IllegalStateException(e);}
+   // Only the real IPN after-craft event may initiate refill.
    stage=2;stable=ticks;return;
   }
   if(stage==2&&ticks-stable>30){

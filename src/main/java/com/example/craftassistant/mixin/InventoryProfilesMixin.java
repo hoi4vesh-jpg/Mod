@@ -19,6 +19,7 @@ abstract class InventoryProfilesMixin {
     private void ca$guard(CallbackInfoReturnable<Boolean> cir){
         var player=MinecraftClient.getInstance().player;
         if(player==null || InventoryEvents.blocked()){
+            RefillGate.MANUAL.cancel();
             cir.setReturnValue(false);
             return;
         }
