@@ -790,8 +790,10 @@ public final class RepairScenario implements ClientModInitializer {
    craft.arm(c,recipe,7);started=true;return;
   }
   if(stage==0){
-   if(h instanceof net.minecraft.screen.CraftingScreenHandler&&bag.count(Items.GOLD_NUGGET)+9*bag.count(Items.GOLD_INGOT)<63)
-    throw new IllegalStateException("Left before collecting both inputs");
+   if(h instanceof net.minecraft.screen.CraftingScreenHandler&&!sawOpen){
+    sawOpen=true;
+    if(bag.count(Items.GOLD_NUGGET)!=63)throw new IllegalStateException("Left before collecting both inputs");
+   }
    if(craft.isActive())return;
    if(bag.count(Items.GOLD_INGOT)!=7||c.player.getX()<5)throw new IllegalStateException("Batch or walk failed "+craft.status());
    System.out.println("BATCH_WALK_OK "+c.player.getPos());
