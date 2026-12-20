@@ -12,15 +12,22 @@ public final class LayoutProbe {
                 && b.getMessage().getString().contains(label)){b.onPress();return;}
         throw new IllegalStateException("Missing button "+label);
     }
-    public static void wallControls(MinecraftClient client){
+    public static void wallControls(MinecraftClient client,net.minecraft.util.math.BlockPos depot){
         var screen=new BuildingScreen();
         client.setScreen(screen);
         press(screen,"▾");
         press(screen,"Отдельная");
         press(screen,"Сундуки");
+        var hit=new net.minecraft.util.hit.BlockHitResult(net.minecraft.util.math.Vec3d.ofCenter(depot),
+            net.minecraft.util.math.Direction.EAST,depot,false);
+        net.fabricmc.fabric.api.event.player.UseBlockCallback.EVENT.invoker().interact(
+            client.player,client.world,net.minecraft.util.Hand.MAIN_HAND,hit);
         long window=client.getWindow().getHandle();
         if(!com.example.craftassistant.CraftAssistantClient.handleGlobalKey(window,257,0,1)||client.currentScreen!=screen)
             throw new IllegalStateException("Material editor return");
+        var scope=com.example.craftassistant.storage.StorageConfig.scope(client);
+        if(com.example.craftassistant.CraftAssistantClient.FARM.config().construction(scope).stream()
+                .noneMatch(chest->chest.pos().equals(depot)))throw new IllegalStateException("Chest selection failed");
         var old=client.crosshairTarget;
         client.crosshairTarget=new net.minecraft.util.hit.BlockHitResult(client.player.getPos(),net.minecraft.util.math.Direction.UP,client.player.getBlockPos().down(),false);
         press(screen,"Двигать");

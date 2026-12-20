@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.108
+
+- Guard world resize events on disconnect. Test material chest assignment via the use callback and build a double-thickness wall in survival.
+
 ## 0.1.0-alpha.107
 
 - Direct design picker and construction chest selection with Enter to save.

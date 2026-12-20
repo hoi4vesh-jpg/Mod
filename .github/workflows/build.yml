@@ -134,7 +134,7 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v6
       - run: sudo apt-get update && sudo apt-get install -y xvfb xauth libgl1-mesa-dri libglx-mesa0 libopenal1 libflite1
-      - name: Build a 12 by 10 wall starting with seven bricks
+      - name: Build a 12 by 2 by 10 wall starting with seven bricks
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
           ALSOFT_DRIVERS: 'null'
@@ -143,7 +143,7 @@ jobs:
           mkdir -p run
           printf 'onboardAccessibility:false\npauseOnLostFocus:false\nrenderDistance:4\nsimulationDistance:5\n' > run/options.txt
           timeout --kill-after=20s 390s xvfb-run -a ./gradlew --no-daemon runClient -PcraftAssistantRepairTest -PwallTest 2>&1 | tee survival-repair.log
-          grep -F 'WALL_OK 120' survival-repair.log
+          grep -F 'WALL_OK 240' survival-repair.log
       - uses: actions/upload-artifact@v7
         if: always()
         with:

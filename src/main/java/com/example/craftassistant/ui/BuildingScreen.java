@@ -67,7 +67,7 @@ public final class BuildingScreen extends Screen{
  public static void stopEditing(){worldEditor=null;chestEditor=null;}
  public static boolean editingWorld(){return worldEditor!=null;}
  private void move(int i){
-  if(origin==null)return;
+  if(origin==null||client==null||client.player==null)return;
   if(i>=10){
    if(!design.resizable())return;
    int step=(i%2==0?-1:1)*(hasShiftDown()?5:1);
@@ -144,7 +144,7 @@ public final class BuildingScreen extends Screen{
    palette.clear();palette.putAll(preview.palette());design=preview.design;origin=preview.origin;modules=preview.modules;material=preview.material();turns=preview.turns;mirrored=preview.mirrored;longCane=preview.longCane;soil=preview.caneSoil();
   }
   rebuildPreview();
-  int half=(w-4)/2,third=(w-8)/3;
+  int half=(w-4)/2;
   if(choosing){
    var designs=Blueprint.Design.values();
    int rows=(designs.length+1)/2;

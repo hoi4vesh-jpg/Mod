@@ -832,7 +832,7 @@ public final class RepairScenario implements ClientModInitializer {
   var host=client.getServer();var id=client.player.getUuid();var farm=CraftAssistantClient.FARM;
   var depot=new BlockPos(-3,100,1);
   if(plan==null){
-   plan=Blueprint.create(Blueprint.Design.WALL,Blueprint.wallSize(12,10),Blocks.BRICKS,new BlockPos(0,100,0));
+   plan=Blueprint.create(Blueprint.Design.WALL,Blueprint.wallSize(12,2,10),Blocks.BRICKS,new BlockPos(0,100,0));
    host.execute(()->{
     var level=host.getOverworld();var actor=host.getPlayerManager().getPlayer(id);
     for(int x=-5;x<15;x++)for(int z=-3;z<=6;z++)for(int y=99;y<=112;y++)
@@ -841,7 +841,7 @@ public final class RepairScenario implements ClientModInitializer {
     actor.teleport(level,-1.5,100,1.5,0,0);
     level.setBlockState(depot,Blocks.CHEST.getDefaultState());
     var chest=(net.minecraft.inventory.Inventory)level.getBlockEntity(depot);
-    for(int i=0;i<4;i++)chest.setStack(i,new ItemStack(i<2?Items.BRICKS:Items.DIRT,64));
+    for(int i=0;i<6;i++)chest.setStack(i,new ItemStack(i<4?Items.BRICKS:Items.DIRT,64));
     var bag=actor.getInventory();bag.clear();
     bag.setStack(0,new ItemStack(Items.BRICKS,7));
     bag.setStack(1,new ItemStack(Items.DIAMOND_SHOVEL));
@@ -853,8 +853,8 @@ public final class RepairScenario implements ClientModInitializer {
   if(!fixtureReady)return;
   if(!started){
    if(client.player.getBlockY()!=100||client.player.getInventory().count(Items.BRICKS)!=7||client.currentScreen!=null)return;
-   com.example.craftassistant.ui.LayoutProbe.wallControls(client);
-   farm.config().chest(StorageConfig.scope(client),depot,true,true);
+   if(!client.world.getBlockState(depot).isOf(Blocks.CHEST))return;
+   com.example.craftassistant.ui.LayoutProbe.wallControls(client,depot);
    String issue=farm.applyBlueprint(client,plan);
    if(!issue.isEmpty())throw new IllegalStateException(issue);
    started=true;return;
@@ -864,7 +864,7 @@ public final class RepairScenario implements ClientModInitializer {
   if(plan.cells().stream().anyMatch(c->!c.matches(client.world.getBlockState(c.pos())))||
      plan.scaffold().stream().anyMatch(c->!client.world.getBlockState(c.pos()).isAir()))throw new IllegalStateException("Incomplete wall");
   if(client.player.getInventory().count(Items.BRICKS)>0)throw new IllegalStateException("Unused bricks not returned");
-  System.out.println("WALL_OK 120");client.scheduleStop();
+  System.out.println("WALL_OK "+plan.cells().size());client.scheduleStop();
  }
  private volatile String machineError="";
  private void machine(MinecraftClient client){
