@@ -158,6 +158,13 @@ public final class Blueprint {
   return (d-1)*1000000+w*1000+h;
  }
  private int stairStart(){return Math.max(0,(width()-5)/2);}
+ // Project onto the outside edge along the transformed local depth axis.
+ public BlockPos serviceFeet(BlockPos cell){
+  var axis=position(0,0,1).subtract(origin);
+  var diff=cell.subtract(origin);
+  int localZ=diff.getX()*axis.getX()+diff.getZ()*axis.getZ();
+  return cell.add(axis.multiply(depth()-localZ));
+ }
  public BlockPos wallLanding(int y){
   return position(stairStart()+(y%8==4?4:0),y,depth());
  }

@@ -755,6 +755,20 @@ final class BlueprintBuilder {
    int index=slot(c,v);
    if(index<0){missing=v;continue;}
    if(new Box(p).intersects(c.player.getBoundingBox())&&(!machine||v.block().getDefaultState().isFullCube(c.world,p))){
+    // The nearest empty square can be another target in this very course.
+    // Leave the entire footprint before filling either lane.
+    if(wall&&plan.at(p)!=null){
+     var outside=plan.serviceFeet(p);
+     if(solid(c,outside.down())&&c.world.getBlockState(outside).isAir()
+         &&c.world.getBlockState(outside.up()).isAir()&&retry.getOrDefault(outside,0L)<=now
+         &&walk.beginAt(c,outside)){
+      moving=true;approach=null;routeTarget=outside;routeDeadline=now+120;
+      farm.buildTarget(outside,null);
+      farm.buildStatus("Освобождаю ряд • "+outside.toShortString(),completed);
+      farm.buildLog("WALL_STEP_OUT occupied="+p+" destination="+outside);
+      return;
+     }
+    }
     if(walk.beginStepAside(c,p)){moving=true;approach=null;return;}
     continue;
    }

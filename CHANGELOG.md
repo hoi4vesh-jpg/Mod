@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.109
+
+- Walk off the entire wall course onto a supported service lane before filling occupied cells. Verify the exit under every rotation and mirror.
+
 ## 0.1.0-alpha.108
 
 - Guard world resize events on disconnect. Test material chest assignment via the use callback and build a double-thickness wall in survival.

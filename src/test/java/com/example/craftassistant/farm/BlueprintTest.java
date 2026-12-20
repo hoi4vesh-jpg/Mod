@@ -66,6 +66,9 @@ class BlueprintTest {
     assertNull(p.at(s.pos()));
     assertTrue(java.util.Arrays.stream(Direction.values()).anyMatch(d->seen.contains(s.pos().offset(d))||p.at(s.pos().offset(d))!=null));
    }
+   for(int x=0;x<w;x++)for(int z=0;z<3;z++){
+    assertEquals(p.position(x,5,3),p.serviceFeet(p.position(x,5,z)));
+   }
    for(int y:new int[]{4,8}){
     assertTrue(seen.contains(p.wallLanding(y)));
     for(int x=0;x<w;x++)assertTrue(seen.contains(p.position(x,y,3)));
