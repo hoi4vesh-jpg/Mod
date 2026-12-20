@@ -27,11 +27,11 @@ public final class Blueprint {
   public boolean brewing(){return this==LINE||this==BREW||this==BREW_ROW||this==BREW_BANK;}
   public boolean machine(){return this==AUTO_SPEED||this==TURBO;}
   public boolean resizable(){return this==SKY||this==WALL;}
-  public int limit(){return this==WALL?512384:this==SKY?646424:plants()?8:bees()?4:this==BLAZE_WIDE?3:mobs()?3:1;}
+  public int limit(){return this==WALL?15512384:this==SKY?646424:plants()?8:bees()?4:this==BLAZE_WIDE?3:mobs()?3:1;}
   public String setup(){return switch(this){
    case TURBO -> "Держи стойку ×2 в руке при старте для точного выбора";
    case AUTO_SPEED -> "38 × 27 × 9 • пополни 5 сундуков, нажми кнопку один раз";
-   case WALL -> "Размер в мире • 1/2 длина • 5/6 высота • леса из земли";
+   case WALL -> "Размер в мире • 1/2 длина • 3/4 толщина • 5/6 высота";
    case LINE -> "Вход слева, выход справа • встань между стойкой и водой";
    case SKY -> "Габариты • в режиме движения меняй размер клавишами 1–6";
    case BREW,BREW_ROW,BREW_BANK -> "На стойку • 3 воды, огненный порошок, нарост, сахар, светопыль";
@@ -149,7 +149,17 @@ public final class Blueprint {
   return w*10000+MathHelper.clamp(d,8,64)*100+MathHelper.clamp(h,5,Math.min(w-1,24));
  }
  public static int wallSize(int length,int height){
-  return MathHelper.clamp(length,1,512)*1000+MathHelper.clamp(height,1,384);
+  return wallSize(length,1,height);
+ }
+ // The low six digits stay compatible with walls saved before alpha.107.
+ public static int wallSize(int length,int thickness,int height){
+  int w=MathHelper.clamp(length,1,512),h=MathHelper.clamp(height,1,384);
+  int d=MathHelper.clamp(thickness,1,Math.min(16,196608/(w*h)));
+  return (d-1)*1000000+w*1000+h;
+ }
+ private int stairStart(){return Math.max(0,(width()-5)/2);}
+ public BlockPos wallLanding(int y){
+  return position(stairStart()+(y%8==4?4:0),y,depth());
  }
  // Cache the detailed part of a large preview until the observer moves to a new tile.
  private BlockPos previewTile;
@@ -168,17 +178,17 @@ public final class Blueprint {
  private final List<Cell> scaffold=new ArrayList<>();
  public List<Cell> scaffold(){return Collections.unmodifiableList(scaffold);}
  private void staging(int x,int y,int z,int phase){
-  scaffold.add(new Cell(position(x,y,z),Blocks.DIRT,null,phase));
+  scaffold.add(new Cell(position(x,y,z+depth()-1),Blocks.DIRT,null,phase));
  }
  private void wall(){
-  if(wallSize(width(),height())!=modules)throw new IllegalArgumentException("Размер стены");
-  for(int y=0;y<height();y++)for(int x=0;x<width();x++)put(x,y,0,FRAME,null,y*10);
+  if(wallSize(width(),depth(),height())!=modules)throw new IllegalArgumentException("Размер стены");
+  for(int y=0;y<height();y++)for(int z=0;z<depth();z++)for(int x=0;x<width();x++)put(x,y,z,FRAME,null,y*10);
   // Turn on alternate lanes. Each two-block step attaches to its predecessor.
   if(height()<=4)return;
-  staging(0,0,1,1);
+  staging(stairStart(),0,1,1);
   for(int base=0;base+4<height();base+=4){
    boolean forward=base%8==0;
-   int x=forward?0:4,z=forward?2:3;
+   int x=stairStart()+(forward?0:4),z=forward?2:3;
    if(base==0||!forward)staging(x,base,z,base*10+2);
    for(int step=1;step<=4;step++){
     x+=forward?1:-1;
@@ -193,10 +203,10 @@ public final class Blueprint {
    for(int i=x+1;i<width();i++)staging(i,top,1,top*10-5);
   }
  }
- public int width(){return design==Design.WALL?modules/1000:modules/10000;}
- public int depth(){return design==Design.WALL?1:modules/100%100;}
+ public int width(){return design==Design.WALL?modules%1000000/1000:modules/10000;}
+ public int depth(){return design==Design.WALL?1+modules/1000000:modules/100%100;}
  public int height(){return design==Design.WALL?modules%1000:modules%100;}
- public String dimensions(){return design==Design.WALL?width()+" × "+height():width()+" × "+depth()+" × "+height();}
+ public String dimensions(){return width()+" × "+depth()+" × "+height();}
  private static class Machine {
   static final List<Cell> PARTS=read();
   private static List<Cell> read(){

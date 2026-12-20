@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.107
+
+- Direct design picker and construction chest selection with Enter to save.
+- Wall length, thickness and height keys in preview, centered switchbacks and full service galleries.
+- Added rotated wall geometry tests and a client control check before survival construction.
+
 ## 0.1.0-alpha.106
 
 - Top up bulk orders across pinned containers and rotate recently visited sources. Route to workbenches and selected supplies with bounded retries.

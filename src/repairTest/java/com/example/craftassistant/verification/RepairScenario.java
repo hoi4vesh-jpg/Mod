@@ -853,6 +853,7 @@ public final class RepairScenario implements ClientModInitializer {
   if(!fixtureReady)return;
   if(!started){
    if(client.player.getBlockY()!=100||client.player.getInventory().count(Items.BRICKS)!=7||client.currentScreen!=null)return;
+   com.example.craftassistant.ui.LayoutProbe.wallControls(client);
    farm.config().chest(StorageConfig.scope(client),depot,true,true);
    String issue=farm.applyBlueprint(client,plan);
    if(!issue.isEmpty())throw new IllegalStateException(issue);

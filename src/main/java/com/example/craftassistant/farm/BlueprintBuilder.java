@@ -660,7 +660,7 @@ final class BlueprintBuilder {
    }
    boolean staging=plan.at(row.get(0).pos())==null;
    if(!todo.isEmpty()){
-    if(!staging)wallDone=row.get(0).phase()/10*plan.width()+row.size()-todo.size();
+    if(!staging)wallDone=row.get(0).phase()/10*plan.width()*plan.depth()+row.size()-todo.size();
     sky(c,todo,wallDone,now);return;
    }
    if(distant!=null){
@@ -805,7 +805,7 @@ final class BlueprintBuilder {
   if(wall&&reach!=null&&travel.pos().getY()>c.player.getY()+3){
    // Climb to an existing landing before attempting a high face from below.
    int level=travel.pos().getY()-plan.origin.getY();
-   var landing=plan.position(0,level/4*4,1);
+   var landing=plan.wallLanding(level/4*4);
    if(level>=4&&solid(c,landing)&&c.player.getY()<landing.getY()&&walk.beginAt(c,landing.up())){
     moving=true;routeTarget=travel.pos();routeDeadline=now+200;return;
    }

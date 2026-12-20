@@ -71,6 +71,7 @@ public final class FarmEdit {
   if(c.player==null||StorageConfig.scope(c).isEmpty()||FarmAssistant.busyOther()||m==Mode.BUILD&&CraftAssistantClient.FARM.hasJob())return;
   begin(c);StorageEdit.stop();mode=m;crop=selected;scope=StorageConfig.scope(c);first=null;c.setScreen(null);
  }
+ public static boolean selectingMaterials(MinecraftClient c){return mode==Mode.MATERIALS&&editing(c);}
  private static boolean editing(MinecraftClient c){return active()&&!suspended&&scope.equals(StorageConfig.scope(c))&&(!CraftAssistantClient.FARM.hasJob()||CraftAssistantClient.FARM.paused())&&!FarmAssistant.busyOther();}
  private static BlockPos ground(MinecraftClient c,BlockPos p){return ground(c,p,crop);}
  private static BlockPos ground(MinecraftClient c,BlockPos p,FarmRules.Crop crop){
@@ -152,11 +153,13 @@ public final class FarmEdit {
     ctx.drawTextWithShadow(c.textRenderer,c.textRenderer.trimToWidth(detail+"  |  "+(shown.design==Blueprint.Design.WALL?"Всего ":complete+"/")+shown.cells().size(),w-31),x,y+18,occupied?0xFFFF938A:0xFF9CDEE8);
    }
    if(com.example.craftassistant.ui.BuildingScreen.editingWorld()&&c.currentScreen==null){
+    ctx.fill(4,4,Math.min(307,c.getWindow().getScaledWidth()-4),shown!=null&&shown.design.resizable()?82:44,0xDE101C29);
     ctx.drawTextWithShadow(c.textRenderer,"Стрелки — сдвиг  •  PgUp/PgDn — высота",8,8,0xFFDBF5FF);
     ctx.drawTextWithShadow(c.textRenderer,"Z/X — поворот  •  M — зеркало  •  Enter — меню",8,20,0xFFDBF5FF);
     if(shown!=null&&shown.design.resizable()){
      ctx.drawTextWithShadow(c.textRenderer,shown.dimensions()+" • "+shown.cells().size()+" блоков",8,45,0xFFFFDD88);
-     ctx.drawTextWithShadow(c.textRenderer,shown.design==Blueprint.Design.WALL?"1/2 длина • 5/6 высота • Shift ×5 • СКМ материал":"1/2 ширина • 3/4 длина • 5/6 высота • Shift ×5",8,57,0xFFFFFFFF);
+     ctx.drawTextWithShadow(c.textRenderer,shown.design==Blueprint.Design.WALL?"1/2 длина • 3/4 толщина • 5/6 высота":"1/2 ширина • 3/4 длина • 5/6 высота",8,57,0xFFFFFFFF);
+     ctx.drawTextWithShadow(c.textRenderer,"− / + в паре • Shift ×5 • СКМ материал",8,69,0xFF9CDEE8);
     }
     ctx.drawTextWithShadow(c.textRenderer,"L — слой • "+(BuildingScreen.slice()<0?"все":BuildingScreen.slice()+1),8,32,0xFF9CDEE8);
    }else if(editing(c)&&mode==Mode.RESIZE&&resizing!=null){
@@ -171,7 +174,7 @@ public final class FarmEdit {
    }else if(editing(c)){
     ctx.fill(5,5,280,42,0xCC172D23);ctx.drawTextWithShadow(c.textRenderer,"ФЕРМА • "+(mode==Mode.WATER?"Водозабор":mode==Mode.MATERIALS?"Стройматериалы":mode==Mode.ZONE?crop.label:mode==Mode.SUPPLY?"Семена / инструменты":"Сундуки урожая"),8,8,0xFFA8E6A4);
     ctx.drawTextWithShadow(c.textRenderer,(mode==Mode.ZONE||mode==Mode.WATER)?(first==null?"ПКМ — первый угол грунта":"ПКМ — второй угол грунта"):"ПКМ — назначить сундук",8,20,0xFFFFFFFF);
-    ctx.drawTextWithShadow(c.textRenderer,"ЛКМ — удалить (можно по полу) | F6 — сохранить",8,32,0xFFFFFFFF);
+    ctx.drawTextWithShadow(c.textRenderer,BuildingScreen.choosingChests()?"ЛКМ — убрать • Enter — сохранить и вернуться":"ЛКМ — удалить (можно по полу) | F6 — сохранить",8,32,0xFFFFFFFF);
    }else if(f.hasJob()){
     int width=Math.min(270,c.getWindow().getScaledWidth()-12);ctx.fill(5,5,5+width,49,0xCC172D23);
     ctx.drawTextWithShadow(c.textRenderer,c.textRenderer.trimToWidth("ФЕРМА • "+f.status(),width-6),8,8,0xFFA8E6A4);

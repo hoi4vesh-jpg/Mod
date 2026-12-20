@@ -54,6 +54,25 @@ class BlueprintTest {
   assertFalse(start.contains(p.at(end)));
   assertTrue(p.previewCells(end,false).contains(p.at(end)));
  }
+ @Test void thickWallsMoveAccessWithTheServiceFace(){
+  assertEquals(12010,Blueprint.wallSize(12,1,10));
+  for(int r=0;r<4;r++)for(boolean flip:new boolean[]{false,true})for(int w:new int[]{1,16,51}){
+   var p=Blueprint.create(Blueprint.Design.WALL,Blueprint.wallSize(w,3,10),Blocks.BRICKS,BlockPos.ORIGIN,r,flip,Blocks.SAND);
+   assertEquals(w*30,p.cells().size());
+   assertEquals(3,p.depth());
+   var seen=new java.util.HashSet<BlockPos>();
+   for(var s:p.scaffold()){
+    assertTrue(seen.add(s.pos()));
+    assertNull(p.at(s.pos()));
+    assertTrue(java.util.Arrays.stream(Direction.values()).anyMatch(d->seen.contains(s.pos().offset(d))||p.at(s.pos().offset(d))!=null));
+   }
+   for(int y:new int[]{4,8}){
+    assertTrue(seen.contains(p.wallLanding(y)));
+    for(int x=0;x<w;x++)assertTrue(seen.contains(p.position(x,y,3)));
+   }
+   assertTrue(seen.contains(p.position(Math.max(0,(w-5)/2),0,3)));
+  }
+ }
  @Test void wallFootprint(){
   for(int r=0;r<4;r++)for(boolean flip:new boolean[]{false,true})for(int w:new int[]{1,11,50}){
    var p=Blueprint.create(Blueprint.Design.WALL,Blueprint.wallSize(w,23),Blocks.BRICKS,BlockPos.ORIGIN,r,flip,Blocks.SAND);

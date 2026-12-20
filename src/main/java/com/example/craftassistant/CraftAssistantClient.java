@@ -214,6 +214,7 @@ public final class CraftAssistantClient implements ClientModInitializer {
         }
         boolean keypad=key==GLFW.GLFW_KEY_KP_1
                 || (key==GLFW.GLFW_KEY_END && scan>0 && scan==GLFW.glfwGetKeyScancode(GLFW.GLFW_KEY_KP_1));
+        if (!keypad && com.example.craftassistant.ui.BuildingScreen.worldKey(client,key,action)) return true;
         boolean running=busy();
         // Keep the normal number row available when typing or choosing a hotbar
         // slot outside a task. The emergency keypad works in every screen.

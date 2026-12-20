@@ -18,7 +18,26 @@ import java.util.*;
 public final class BuildingScreen extends Screen{
  private static Blueprint preview;
  private static BuildingScreen worldEditor;
- private static final boolean[] pressed=new boolean[16];
+ private static BuildingScreen chestEditor;
+ private boolean choosing;
+ public static boolean choosingChests(){return chestEditor!=null;}
+ public static boolean worldKey(MinecraftClient c,int key,int action){
+  if(c.currentScreen!=null||c.world==null||c.player==null)return false;
+  boolean enter=key==257||key==335;
+  if(chestEditor!=null&&FarmEdit.selectingMaterials(c)&&enter){
+   var editor=chestEditor;chestEditor=null;
+   editor.message=FarmEdit.save(c);c.setScreen(editor);return true;
+  }
+  if(worldEditor==null||!scope.equals(StorageConfig.scope(c))||CraftAssistantClient.FARM.hasJob()||FarmAssistant.busyOther())return false;
+  if(enter||key==256){
+   var editor=worldEditor;worldEditor=null;c.setScreen(editor);return true;
+  }
+  for(int i=0;i<KEYS.length;i++)if(key==KEYS[i]){
+   if(action==1||i<6||i>=10)worldEditor.move(i);
+   return true;
+  }
+  return false;
+ }
  private static final int[] KEYS={263,262,265,264,266,267,90,88,77,76,49,50,51,52,53,54};
  private boolean picking;
  private int cut=-1;
@@ -29,11 +48,10 @@ public final class BuildingScreen extends Screen{
  private final Map<BuildPalette.Role,Block> palette=new EnumMap<>(BuildPalette.Role.class);
  private Block soil=Blocks.SAND;
  public static void editTick(MinecraftClient c){
+  if(chestEditor!=null&&(c.world==null||c.player==null||!FarmEdit.selectingMaterials(c)))chestEditor=null;
+  if(c.world==null||c.player==null)worldEditor=null;
   if(worldEditor==null||c.currentScreen!=null||c.player==null||c.world==null)return;
   if(!scope.equals(StorageConfig.scope(c))||CraftAssistantClient.FARM.hasJob()){worldEditor=null;return;}
-  if(net.minecraft.client.util.InputUtil.isKeyPressed(c.getWindow().getHandle(),257)){
-   var editor=worldEditor;worldEditor=null;c.setScreen(editor);return;
-  }
   boolean pick=org.lwjgl.glfw.GLFW.glfwGetMouseButton(c.getWindow().getHandle(),2)==1;
   if(pick&&!worldEditor.picking&&worldEditor.design.resizable()
       &&c.crosshairTarget instanceof BlockHitResult h&&h.getType()==HitResult.Type.BLOCK){
@@ -45,20 +63,21 @@ public final class BuildingScreen extends Screen{
    }else c.player.sendMessage(Text.literal("Выбери устойчивый полный блок"),true);
   }
   worldEditor.picking=pick;
-  for(int i=0;i<KEYS.length;i++){
-   boolean down=net.minecraft.client.util.InputUtil.isKeyPressed(c.getWindow().getHandle(),KEYS[i]);
-   if(down&&!pressed[i])worldEditor.move(i);
-   pressed[i]=down;
-  }
  }
- public static void stopEditing(){worldEditor=null;}
+ public static void stopEditing(){worldEditor=null;chestEditor=null;}
  public static boolean editingWorld(){return worldEditor!=null;}
  private void move(int i){
   if(origin==null)return;
   if(i>=10){
    if(!design.resizable())return;
    int step=(i%2==0?-1:1)*(hasShiftDown()?5:1);
-   if(design==Blueprint.Design.WALL)modules=Blueprint.wallSize(drawing.width()+(i<12?step:0),drawing.height()+(i>=14?step:0));
+   if(design==Blueprint.Design.WALL){
+    int w=drawing.width()+(i<12?step:0),d=drawing.depth()+(i==12||i==13?step:0),h=drawing.height()+(i>=14?step:0);
+    if(w*d*h>196608){
+     client.player.sendMessage(Text.literal("Предел стены • 196 608 блоков"),true);return;
+    }
+    modules=Blueprint.wallSize(w,d,h);
+   }
    else modules=Blueprint.size(drawing.width()+(i<12?step:0),drawing.depth()+(i==12||i==13?step:0),drawing.height()+(i>=14?step:0));
    cut=-1;rebuildPreview();return;
   }
@@ -72,6 +91,7 @@ public final class BuildingScreen extends Screen{
   message="";rebuildPreview();
  }
  @Override public boolean keyPressed(int key,int scanCode,int modifiers){
+  if(choosing){if(key==256){choosing=false;refresh();return true;}return super.keyPressed(key,scanCode,modifiers);}
   for(int i=0;i<KEYS.length;i++)if(key==KEYS[i]&&origin!=null){move(i);return true;}
   return super.keyPressed(key,scanCode,modifiers);
  }
@@ -111,6 +131,7 @@ public final class BuildingScreen extends Screen{
  }
  private void rebuildPreview(){
   drawing=Blueprint.create(design,modules,material,origin==null?BlockPos.ORIGIN:origin,turns,mirrored,soil,longCane,palette);
+  if(layer>=drawing.height()&&design.resizable())layer=0;
   if(origin!=null){preview=drawing;scope=StorageConfig.scope(client);}
  }
  @Override protected void init(){
@@ -124,16 +145,33 @@ public final class BuildingScreen extends Screen{
   }
   rebuildPreview();
   int half=(w-4)/2,third=(w-8)/3;
-  button(design.category+" ▾",left,0,half,()->{
-   var next=switch(design){case BAMBOO,CANE->Blueprint.Design.XP;case XP->Blueprint.Design.LOOT;case LOOT->Blueprint.Design.BLAZE;case BLAZE,BLAZE_WIDE->Blueprint.Design.HONEY;case HONEY,COMB->Blueprint.Design.AUTO_SPEED;case TURBO,AUTO_SPEED,BREW,BREW_ROW,BREW_BANK,LINE->Blueprint.Design.WALL;case WALL->Blueprint.Design.SKY;case SKY->Blueprint.Design.HUT;default->Blueprint.Design.BAMBOO;};
-   message="Выбран проект";select(next);
+  if(choosing){
+   var designs=Blueprint.Design.values();
+   int rows=(designs.length+1)/2;
+   step=Math.min(22,(height-28)/(rows+1));
+   button("Выбрать постройку   ▴",left,0,w,()->{choosing=false;refresh();});
+   for(int i=0;i<designs.length;i++){
+    var option=designs[i];
+    button((option==design?"✓ ":"")+option.label,left+(i/rows)*(half+4),1+i%rows,half,()->{
+     choosing=false;
+     if(option==design){refresh();return;}
+     message="";shopping=false;select(option);
+    });
+   }
+   return;
+  }
+  button("▾ "+design.label,left,0,half,()->{choosing=true;refresh();});
+  int count=CraftAssistantClient.FARM.config().construction(StorageConfig.scope(client)).size();
+  button("Сундуки стройки • "+count,left+half+4,0,half,()->{
+   FarmEdit.start(client,FarmEdit.Mode.MATERIALS,FarmRules.Crop.CARROT);
+   if(client.currentScreen==null&&FarmEdit.selectingMaterials(client))chestEditor=this;
+   else message="Сначала останови другую задачу";
   });
-  button(design.label+" ▾",left+half+4,0,half,()->{message="Выбран проект";select(switch(design){case BAMBOO->Blueprint.Design.CANE;case CANE->Blueprint.Design.BAMBOO;case HONEY->Blueprint.Design.COMB;case COMB->Blueprint.Design.HONEY;case BLAZE->Blueprint.Design.BLAZE_WIDE;case BLAZE_WIDE->Blueprint.Design.BLAZE;case BREW->Blueprint.Design.BREW_ROW;case BREW_ROW->Blueprint.Design.BREW_BANK;case BREW_BANK->Blueprint.Design.LINE;case LINE->Blueprint.Design.AUTO_SPEED;case AUTO_SPEED->Blueprint.Design.TURBO;case TURBO->Blueprint.Design.BREW;case HUT->Blueprint.Design.LODGE;case LODGE->Blueprint.Design.HUT;default->design;});});
   if(design.machine())button("Загрузка",left,1,half,()->{message="Сундуки • порошок, нарост, сахар, светопыль, 3–27 бутылок";visible=true;});
   else if(design.brewing())button("Варить скорость II",left,1,half,()->message=com.example.craftassistant.farm.BrewRun.start(client,preview));
   else if(design.resizable())button(drawing.dimensions()+" • Размер",left,1,half,()->{
    if(origin==null)anchorHere();
-   if(origin!=null&&!CraftAssistantClient.FARM.hasJob()){visible=true;worldEditor=this;Arrays.fill(pressed,false);client.setScreen(null);}
+   if(origin!=null&&!CraftAssistantClient.FARM.hasJob()){visible=true;worldEditor=this;client.setScreen(null);}
   });
   else button(((design.mobs()||design.blaze())?"Спавнеры":design==Blueprint.Design.CANE&&longCane?"Длина ×4":"Модули")+"  "+modules+" / "+design.limit(),left,1,half,()->{modules=modules%design.limit()+1;refresh();});
   if(design.machine())button("Подсказки в мире",left+half+4,1,half,()->{visible=true;message="Наведи на сундук • бутылки кратно 3, выход должен быть пуст";});
@@ -152,7 +190,7 @@ public final class BuildingScreen extends Screen{
   bottom("Назад",left,y,fifth,this::close);
   bottom("Двигать",left+fifth+4,y,fifth,()->{
    if(origin==null)anchorHere();
-   if(origin!=null&&!farm.hasJob()){visible=true;worldEditor=this;Arrays.fill(pressed,false);client.setScreen(null);}
+   if(origin!=null&&!farm.hasJob()){visible=true;worldEditor=this;client.setScreen(null);}
   });
   bottom("Начать",left+2*(fifth+4),y,fifth,()->{
    if(origin==null){message="Сначала выбери начало под прицелом";return;}
@@ -169,6 +207,7 @@ public final class BuildingScreen extends Screen{
  @Override public void render(DrawContext ctx,int mx,int my,float delta){
   renderBackground(ctx);ctx.fill(left-4,4,left+w+4,height-3,WarehouseButton.PANEL);
   ctx.drawCenteredTextWithShadow(textRenderer,title,width/2,10,0xFFE2ECE5);
+  if(choosing){super.render(ctx,mx,my,delta);return;}
   var plan=drawing;
   int top=26+4*step,bottom=height-42;
   if(shopping){
@@ -196,7 +235,7 @@ public final class BuildingScreen extends Screen{
   }
   String hint=message.isEmpty()&&!design.setup().isEmpty()?design.setup():message.isEmpty()?(origin==null?"Наведи прицел на северо-западный угол площадки":"Начало "+origin.toShortString()):message;
   ctx.drawCenteredTextWithShadow(textRenderer,textRenderer.trimToWidth(hint,w-4),width/2,height-37,0xFFFFDA98);
-  if(origin!=null&&!shopping)ctx.drawCenteredTextWithShadow(textRenderer,textRenderer.trimToWidth(CONTROLS,w),width/2,height-48,0xFFB7CFDC);
+  if(origin!=null&&!shopping)ctx.drawCenteredTextWithShadow(textRenderer,textRenderer.trimToWidth(design==Blueprint.Design.WALL?"1/2 длина • 3/4 толщина • 5/6 высота • Shift ×5":CONTROLS,w),width/2,height-48,0xFFB7CFDC);
   super.render(ctx,mx,my,delta);
  }
  @Override public void close(){client.setScreen(new CraftAssistantScreen());}

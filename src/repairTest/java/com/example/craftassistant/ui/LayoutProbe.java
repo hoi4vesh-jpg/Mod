@@ -7,6 +7,35 @@ import net.minecraft.client.gui.screen.Screen;
 
 public final class LayoutProbe {
     private LayoutProbe(){}
+    private static void press(Screen screen,String label){
+        for(var child:screen.children())if(child instanceof net.minecraft.client.gui.widget.ButtonWidget b
+                && b.getMessage().getString().contains(label)){b.onPress();return;}
+        throw new IllegalStateException("Missing button "+label);
+    }
+    public static void wallControls(MinecraftClient client){
+        var screen=new BuildingScreen();
+        client.setScreen(screen);
+        press(screen,"▾");
+        press(screen,"Отдельная");
+        press(screen,"Сундуки");
+        long window=client.getWindow().getHandle();
+        if(!com.example.craftassistant.CraftAssistantClient.handleGlobalKey(window,257,0,1)||client.currentScreen!=screen)
+            throw new IllegalStateException("Material editor return");
+        var old=client.crosshairTarget;
+        client.crosshairTarget=new net.minecraft.util.hit.BlockHitResult(client.player.getPos(),net.minecraft.util.math.Direction.UP,client.player.getBlockPos().down(),false);
+        press(screen,"Двигать");
+        client.crosshairTarget=old;
+        var before=BuildingScreen.overlay(client);
+        for(int key:new int[]{49,52,54,257})
+            if(!com.example.craftassistant.CraftAssistantClient.handleGlobalKey(window,key,0,1))
+                throw new IllegalStateException("Ignored key "+key);
+        var after=BuildingScreen.overlay(client);
+        if(client.currentScreen!=screen||after.width()!=before.width()-1||after.depth()!=2||after.height()!=before.height()+1)
+            throw new IllegalStateException("Resize failed "+after.dimensions());
+        press(screen,"Сброс");
+        client.setScreen(null);
+        System.out.println("WALL_CONTROLS_OK");
+    }
     public static void verify(MinecraftClient client,RecipeDefinition recipe){
         for(int[] size:new int[][]{{320,240},{480,270},{640,360},{960,540}}){
             for(Screen page:new Screen[]{new CraftAssistantScreen(),new CraftAssistantScreen(true,false,0,0),
